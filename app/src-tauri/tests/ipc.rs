@@ -522,11 +522,11 @@ fn every_command_is_wired() {
     // `quit`이 `app.exit`(mock에서 패닉)를 부르지 않게 종료 중으로 둔다(두 번째 `quit`은 아무것도 안 한다).
     f.app.state::<Quitting>().0.store(true, Ordering::SeqCst);
     for name in COMMANDS {
-        // pick_folder는 인자 없이 부르면 실제 폴더 선택 창을 연다: 잘못된 인자로 역직렬화에서 멈춘다.
-        let body = if *name == "pick_folder" {
-            json!({ "initial": 1 })
-        } else {
-            json!({})
+        // 고르는 창을 여는 셋은 잘못된 인자로 역직렬화에서 멈춘다(실제 창이 뜨면 시험이 멈춘다).
+        let body = match *name {
+            "pick_folder" => json!({ "initial": 1 }),
+            "relink_library_file" | "scan_library_folder" => json!({ "id": 1, "title": 1 }),
+            _ => json!({}),
         };
         if let Err(e) = invoke(&f.main, name, body) {
             let text = e.to_string();
@@ -564,6 +564,58 @@ fn pick_folder_keeps_its_js_argument_contract() {
         assert!(!e.contains("state"), "{e}");
         assert!(e.contains("title"), "{e}");
     }
+}
+
+#[test]
+fn library_commands_keep_their_js_argument_contract() {
+    // 받은 기록 command 여덟의 인자 이름과 답의 모양. 고르는 창 둘은 잘못된 `title`만 보낸다.
+    let f = fixture();
+    assert_eq!(
+        invoke(&f.main, "list_library", json!({})).unwrap(),
+        json!([])
+    );
+    for stage in ["hold", "undo", "commit"] {
+        assert_eq!(
+            invoke(
+                &f.main,
+                "remove_library_record",
+                json!({ "id": 9, "stage": stage })
+            )
+            .unwrap(),
+            Value::Null
+        );
+    }
+    let e = invoke(
+        &f.main,
+        "remove_library_record",
+        json!({ "id": 9, "stage": "drop" }),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("stage"), "{e}");
+    assert_eq!(
+        invoke(&f.main, "check_library_files", json!({ "ids": [] })).unwrap(),
+        json!([])
+    );
+    for name in ["open_library_file", "reveal_library_file"] {
+        let e = invoke(&f.main, name, json!({ "id": 9 })).unwrap_err();
+        assert_eq!(e["code"], json!("invalidInput"), "{name}");
+    }
+    for name in ["relink_library_file", "scan_library_folder"] {
+        let e = invoke(&f.main, name, json!({ "id": 9, "title": 1 }))
+            .unwrap_err()
+            .to_string();
+        assert!(!e.contains("not allowed"), "{name}: {e}");
+        assert!(e.contains("title"), "{name}: {e}");
+    }
+    // 로그인을 쓰지 않는 빌드는 볼 채널이 없다(채널 목록 command와 같다)
+    let e = invoke(
+        &f.main,
+        "link_channel_library",
+        json!({ "channelId": "0".repeat(32) }),
+    )
+    .unwrap_err();
+    assert_eq!(e["code"], json!("notLoggedIn"));
 }
 
 #[test]
@@ -678,6 +730,78 @@ fn channel_sink_delivers_job_events_and_queues_completion_notice() {
         Some(Notice::Completed("제목".into()))
     );
     assert!(f.notify_rx.try_recv().is_err());
+}
+
+/// 받은 기록이 바뀌면 main 창이 알고, 끝난 작업의 파일을 확인한 것은 완료 알림이 되지 않는다.
+#[test]
+fn library_changes_reach_the_page_and_file_checks_do_not_notify() {
+    let server = vod_server();
+    let mut f = fixture_on(&server);
+    let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let sink_events = events.clone();
+    let channel = Channel::new(move |body| {
+        sink_events
+            .lock()
+            .unwrap()
+            .push(body.deserialize::<Value>().unwrap());
+        Ok(())
+    });
+    let changed = Arc::new(AtomicUsize::new(0));
+    let seen = changed.clone();
+    f.main.listen(chzzk_app_lib::LIBRARY_CHANGED, move |_| {
+        seen.fetch_add(1, Ordering::SeqCst);
+    });
+    let notifier = f.app.state::<Notifier>().inner().clone();
+    let state = f.app.state::<App>();
+    chzzk_app_lib::watch_library(f.app.handle(), &state);
+    state
+        .manager
+        .subscribe(Box::new(ChannelSink::new(channel, notifier)));
+    let folder = f.dir.path().join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+    invoke(
+        &f.main,
+        "enqueue",
+        enqueue_body(VOD_NO, QUALITY, Some(&folder)),
+    )
+    .unwrap();
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait("완료 알림", &|| changed.load(Ordering::SeqCst) == 1);
+    let list = invoke(&f.main, "list_library", json!({})).unwrap();
+    let id = list[0]["id"].clone();
+    assert!(f.notify_rx.blocking_recv().is_some());
+
+    let check = |want: &str| {
+        let got = invoke(&f.main, "check_library_files", json!({ "ids": [id] })).unwrap();
+        assert_eq!(got, json!([{ "id": id, "state": want }]));
+    };
+    check("present");
+    events.lock().unwrap().clear();
+    std::fs::remove_file(list[0]["output"].as_str().unwrap()).unwrap();
+    check("missing");
+    let got = events.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0]["job"]["missing"], json!(true));
+    assert!(f.notify_rx.try_recv().is_err(), "파일 확인은 완료가 아니다");
+    assert_eq!(changed.load(Ordering::SeqCst), 1);
+
+    invoke(
+        &f.main,
+        "remove_library_record",
+        json!({ "id": id, "stage": "hold" }),
+    )
+    .unwrap();
+    wait("지움", &|| changed.load(Ordering::SeqCst) == 2);
+    assert_eq!(
+        invoke(&f.main, "list_library", json!({})).unwrap(),
+        json!([])
+    );
 }
 
 #[test]
@@ -1212,7 +1336,7 @@ fn gated_commands_reject_before_sign_in() {
         let e = invoke(&f.main, name, json!({})).unwrap_err();
         assert_eq!(e, want, "{name}");
     }
-    assert_eq!(n, 48); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
+    assert_eq!(n, 56); // 받은 기록 여덟(channel-library.md CL-5) · 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
 }
 
 /// 앱 상태가 없을 때(시작 실패, worker.md 구현 중 변경 55): 허용 목록 밖은 처리기 전에 notLoggedIn(fail closed)
@@ -1238,7 +1362,7 @@ fn gate_without_app_state_fails_closed() {
         n += 1;
         assert_eq!(invoke(&main, name, json!({})).unwrap_err(), want, "{name}");
     }
-    assert_eq!(n, 48); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
+    assert_eq!(n, 56); // 받은 기록 여덟(channel-library.md CL-5) · 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
     // 허용 목록은 게이트를 지나 처리기로 간다(상태가 없어 처리기 쪽 오류일 수는 있어도 notLoggedIn은 아니다)
     for name in ["app_info", "auth_status", "list_jobs"] {
         if let Err(e) = invoke(&main, name, json!({})) {
@@ -3105,6 +3229,11 @@ mod after_action_ipc {
 
     fn fake_running_job() -> chzzk_shell::dto::JobDto {
         chzzk_shell::dto::JobDto {
+            content: chzzk_core::ContentRef::Video { video_no: 1 },
+            live_id: None,
+            thumb: None,
+            broadcast_at: None,
+            recording_started_at: None,
             scheduled_at: None,
             id: JobId(9),
             url: "https://chzzk.naver.com/video/1".into(),
@@ -3336,6 +3465,7 @@ fn channel_lists_and_thumbnails_over_ipc() {
         "list_channel_videos",
         "list_channel_clips",
         "channel_live_status",
+        "link_channel_library",
     ] {
         let e = invoke(&f.main, name, json!({ "channelId": other })).unwrap_err();
         assert_eq!(e["code"], json!("notOwnContent"), "{name}");

@@ -291,3 +291,22 @@ describe('Select: 포인터와 닫기', () => {
     expect(down.defaultPrevented).toBe(true);
   });
 });
+
+describe('Select: 줄 모양과 덧붙는 글(ADR-0805)', () => {
+  const options = [
+    { value: 'a', label: '1080p', detail: '약 2.1GB' },
+    { value: 'b', label: '720p' },
+  ];
+  it('닫힌 칸에 라벨·값·덧붙는 글이 보이고 목록 항목의 이름에도 든다', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(Select, { label: '화질', variant: 'row', value: 'a', options, onchange });
+    const box = screen.getByRole('combobox', { name: '화질' });
+    expect(box).toHaveTextContent('화질');
+    expect(box.querySelector('.select-value')).toHaveTextContent('1080p · 약 2.1GB');
+    await user.click(box);
+    expect(screen.getByRole('option', { name: '1080p 약 2.1GB' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('option', { name: '720p' }));
+    expect(onchange).toHaveBeenCalledExactlyOnceWith('b');
+  });
+});

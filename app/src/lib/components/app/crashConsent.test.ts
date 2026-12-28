@@ -56,8 +56,6 @@ const dto = {
   useNaverCookies: false,
   naverCookiesSaved: false,
   lastQualityLabel: null,
-  lastUrl: null,
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -76,6 +74,8 @@ const dto = {
   askDownloadFolder: false,
   lastAskFolder: null,
   rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
+  guide: 'done',
+  guideTipSeen: true,
 } satisfies SettingsDto;
 
 const info = (over: Partial<AppInfo> = {}): AppInfo => ({

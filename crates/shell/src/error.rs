@@ -313,6 +313,11 @@ impl AppError {
         Self::shell(ErrorCode::Unsupported, "아직 쓸 수 없는 기능입니다", None)
     }
 
+    /// 받은 기록 파일(`library.json`)을 읽지 못했거나 고칠 수 없다. 경로는 싣지 않는다.
+    pub fn library_unavailable(message: impl Into<String>) -> Self {
+        Self::shell(ErrorCode::Settings, message, None)
+    }
+
     /// 있어서는 안 되는 상태.
     pub fn internal(message: impl Into<String>) -> Self {
         Self::shell(ErrorCode::Internal, message, None)

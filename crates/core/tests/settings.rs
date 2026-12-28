@@ -2,10 +2,10 @@
 //!
 //! 실제 사용자 파일(저장소 루트 `settings.json`, `dependent/`)은 읽지 않는다. Go 형식 JSON은 여기서 만든다.
 
-use chzzk_core::settings::{MAX_RECENT_VODS, SETTINGS_FILE};
+use chzzk_core::settings::SETTINGS_FILE;
 use chzzk_core::{
     CredentialStore, NaverCookies, RecentKind, RecentVod, SettingsStore, TextScale, Theme,
-    UserSettings, add_recent_vod, add_recent_vod_with,
+    UserSettings,
 };
 use std::path::Path;
 
@@ -27,32 +27,6 @@ fn bad_backups(dir: &Path) -> Vec<String> {
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.starts_with("settings.json.bad-"))
         .collect()
-}
-
-#[test]
-fn recent_vods() {
-    let mut s = UserSettings::default();
-    for i in 0..7 {
-        add_recent_vod(&mut s, &format!("u{i}"), &format!("t{i}"));
-    }
-    assert_eq!(s.recent_vods.len(), MAX_RECENT_VODS);
-    let urls: Vec<_> = s.recent_vods.iter().map(|v| v.url.as_str()).collect();
-    assert_eq!(urls, ["u6", "u5", "u4", "u3", "u2"]);
-    assert_eq!(s.last_url.as_deref(), Some("u6"));
-
-    // 같은 URL은 맨 앞으로 옮기고 제목을 바꾼다.
-    add_recent_vod(&mut s, "u3", "새 제목");
-    let urls: Vec<_> = s.recent_vods.iter().map(|v| v.url.as_str()).collect();
-    assert_eq!(urls, ["u3", "u6", "u5", "u4", "u2"]);
-    assert_eq!(s.recent_vods[0].title, "새 제목");
-
-    // 한글 51자 → 47자 + "..."(문자 기준). 50자는 그대로.
-    let long: String = "가".repeat(51);
-    add_recent_vod(&mut s, "k", &long);
-    assert_eq!(s.recent_vods[0].title, format!("{}...", "가".repeat(47)));
-    let fifty: String = "나".repeat(50);
-    add_recent_vod(&mut s, "k50", &fifty);
-    assert_eq!(s.recent_vods[0].title, fifty);
 }
 
 /// 설정 JSON을 파일로 쓰고 연다.
@@ -111,44 +85,33 @@ fn appearance_round_trips_and_reads_leniently() {
 
 #[test]
 fn recent_vod_kind_and_date_round_trip() {
-    let mut s = UserSettings::default();
-    add_recent_vod_with(
-        &mut s,
-        "u1",
-        "클립",
-        Some(RecentKind::Clip),
-        Some("2026-01-02"),
-    );
-    add_recent_vod_with(
-        &mut s,
-        "u2",
-        "다시보기",
-        Some(RecentKind::Rewind),
-        Some(" "),
-    );
-    add_recent_vod_with(&mut s, "u3", "일반", Some(RecentKind::Vod), None);
-    add_recent_vod(&mut s, "u4", "옛 방식");
-
+    let vod = |url: &str, kind, date: Option<&str>| RecentVod {
+        url: url.into(),
+        title: "제목".into(),
+        kind,
+        date: date.map(Into::into),
+    };
+    let s = UserSettings {
+        recent_vods: vec![
+            vod("u4", None, None),
+            vod("u3", Some(RecentKind::Vod), None),
+            vod("u2", Some(RecentKind::Rewind), None),
+            vod("u1", Some(RecentKind::Clip), Some("2026-01-02")),
+        ],
+        ..UserSettings::default()
+    };
     let json = serde_json::to_value(&s).unwrap();
     let vods = json["recentVods"].as_array().unwrap();
-    // 최신이 앞: u4, u3, u2, u1
+    // 없는 값은 키를 쓰지 않는다
     assert!(vods[0].get("kind").is_none() && vods[0].get("date").is_none());
     assert_eq!(vods[1]["kind"], "vod");
     assert!(vods[1].get("date").is_none());
     assert_eq!(vods[2]["kind"], "rewind");
-    assert!(vods[2].get("date").is_none(), "공백뿐인 날짜는 None");
     assert_eq!(vods[3]["kind"], "clip");
     assert_eq!(vods[3]["date"], "2026-01-02");
 
     let back: UserSettings = serde_json::from_value(json).unwrap();
     assert_eq!(back, s);
-    assert_eq!(back.recent_vods[3].kind, Some(RecentKind::Clip));
-    assert_eq!(back.recent_vods[3].date.as_deref(), Some("2026-01-02"));
-
-    // 같은 URL을 다시 넣으면 종류·날짜도 새 값으로 바뀐다
-    add_recent_vod_with(&mut s, "u1", "클립", Some(RecentKind::Vod), None);
-    assert_eq!(s.recent_vods[0].kind, Some(RecentKind::Vod));
-    assert_eq!(s.recent_vods[0].date, None);
 }
 
 #[test]
@@ -197,7 +160,7 @@ fn missing_file_is_default_and_update_creates_it() {
     let after = store
         .update(|s| {
             s.last_quality_label = Some("720p".into());
-            add_recent_vod(s, "https://chzzk.naver.com/video/1", "제목");
+            s.last_url = Some("https://chzzk.naver.com/video/1".into());
         })
         .unwrap();
     assert_eq!(store.get(), after);
@@ -253,29 +216,7 @@ fn corrupt_backed_up() {
     assert_eq!(bad_backups(dir.path()).len(), 2);
 }
 
-#[test]
-fn concurrent_updates_are_not_lost() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = std::sync::Arc::new(SettingsStore::open(dir.path().to_path_buf()).unwrap());
-    let handles: Vec<_> = (0..8)
-        .map(|i| {
-            let store = store.clone();
-            std::thread::spawn(move || {
-                store
-                    .update(|s| add_recent_vod(s, &format!("u{i}"), "t"))
-                    .unwrap();
-            })
-        })
-        .collect();
-    for h in handles {
-        h.join().unwrap();
-    }
-    assert_eq!(store.get().recent_vods.len(), MAX_RECENT_VODS);
-    let reopened = SettingsStore::open(dir.path().to_path_buf()).unwrap();
-    assert_eq!(reopened.get(), store.get());
-}
-
-/// 갱신 하나라도 잃으면 합이 모자란다(최근 VOD는 5개 상한이라 잃은 갱신을 가린다).
+/// 갱신 하나라도 잃으면 합이 모자란다. 다시 열어도 같은 값이다.
 #[test]
 fn concurrent_updates_all_survive() {
     let dir = tempfile::tempdir().unwrap();

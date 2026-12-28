@@ -8,10 +8,11 @@
 //! - 파일 이름은 해시라 주소의 글자가 경로에 들어가지 않는다.
 //! - 어떤 실패도 받기·녹화에 영향을 주지 않는다(로그만 남긴다).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use chzzk_core::channel::MAX_THUMBNAIL_BYTES;
@@ -68,9 +69,17 @@ impl ThumbKey {
         }
     }
 
+    /// 작업의 열쇠. 녹화는 방송 번호로 찾는다.
+    pub fn of_job(content: &ContentRef, live_id: Option<u64>) -> Option<Self> {
+        match content {
+            ContentRef::Live { .. } => live_id.map(ThumbKey::Live),
+            _ => Self::of(content),
+        }
+    }
+
     /// 받은 기록의 열쇠. 방송 번호를 모르는 옛 녹화는 `None`이다.
     pub fn of_record(r: &LibraryRecord) -> Option<Self> {
-        Self::of(&r.content).or_else(|| r.live?.live_id.map(ThumbKey::Live))
+        Self::of_job(&r.content, r.live.and_then(|l| l.live_id))
     }
 
     /// 주소의 경로.
@@ -125,6 +134,33 @@ fn read_image(path: &Path) -> Option<(Thumbnail, Duration)> {
         .and_then(|t| SystemTime::now().duration_since(t).ok())
         .unwrap_or_default();
     Some((t, age))
+}
+
+/// 남긴 그림의 파일 이름.
+fn kept_name(key: &ThumbKey) -> String {
+    format!("{}.img", hex(&key.path(), 16))
+}
+
+/// 폴더에 든 이름들. 폴더가 없으면 비었다.
+fn file_names(dir: &Path) -> HashSet<OsString> {
+    std::fs::read_dir(dir)
+        .map(|rd| rd.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default()
+}
+
+/// 지금 남겨 둔 그림들. 기록이 많아도 폴더를 한 번만 읽는다.
+pub struct SavedThumbs {
+    base: String,
+    names: HashSet<OsString>,
+}
+
+impl SavedThumbs {
+    /// 이 그림을 남겨 두었으면 화면에 줄 주소.
+    pub fn address(&self, key: &ThumbKey) -> Option<String> {
+        self.names
+            .contains(&OsString::from(kept_name(key)))
+            .then(|| format!("{}{}", self.base, key.path()))
+    }
 }
 
 fn write_image(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -219,6 +255,9 @@ struct Endpoints {
     app_origin: String,
 }
 
+/// 방송 그림을 남긴 뒤 부르는 것. 방송 번호를 준다.
+pub type LiveSavedFn = Box<dyn Fn(u64) + Send + Sync>;
+
 struct Inner {
     client: ClientFn<Chzzk>,
     gate: Arc<OwnershipGate>,
@@ -228,6 +267,11 @@ struct Inner {
     cache: Cache,
     /// 셸이 목록·조회에서 본 그림 주소(쿼리가 서명일 수 있어 로그에 찍지 않는다)
     known: Mutex<HashMap<ThumbKey, Url>>,
+    /// 남겨 둔 그림의 파일 이름. 열 때 폴더를 한 번 읽고 그 뒤로 남기거나 지운 것을 따라 적는다: 작업을 화면에 줄 때는 작업
+    /// 상태 잠금 안이라 디스크를 보지 않는다
+    kept_seen: Mutex<HashSet<OsString>>,
+    /// 방송 그림을 남긴 뒤 부를 것(방송 번호)
+    live_saved: OnceLock<LiveSavedFn>,
     fetches: Semaphore,
     endpoints: Mutex<Endpoints>,
 }
@@ -252,7 +296,8 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 }
 
 impl ThumbService {
-    /// `cache_dir`은 캐시 폴더(비워도 된다), `data_dir`은 데이터 폴더다. 폴더는 처음 쓸 때 만든다.
+    /// `cache_dir`은 캐시 폴더(비워도 된다), `data_dir`은 데이터 폴더다. 폴더는 처음 쓸 때 만든다. 남긴 그림의 폴더를 한 번
+    /// 읽는 막는 호출이다.
     pub fn new(
         client: ClientFn<Chzzk>,
         gate: Arc<OwnershipGate>,
@@ -262,19 +307,22 @@ impl ThumbService {
         cache_dir: PathBuf,
         cache_cap: u64,
     ) -> Self {
+        let kept = data_dir.join(KEPT_DIR);
         ThumbService {
             inner: Arc::new(Inner {
                 client,
                 gate,
                 library,
                 runtime,
-                kept: data_dir.join(KEPT_DIR),
+                kept_seen: Mutex::new(file_names(&kept)),
+                kept,
                 cache: Cache {
                     dir: cache_dir,
                     cap: cache_cap,
                     bytes: Mutex::new(None),
                 },
                 known: Mutex::new(HashMap::new()),
+                live_saved: OnceLock::new(),
                 fetches: Semaphore::new(MAX_FETCHES),
                 endpoints: Mutex::new(Endpoints {
                     base: "thumb://localhost".into(),
@@ -319,14 +367,38 @@ impl ThumbService {
             self.known().remove(&key);
             return None;
         };
-        let address = format!(
-            "{}{}?v={}",
-            self.endpoints().base,
-            key.path(),
-            hex(url.as_str(), 4)
-        );
+        let address = self.versioned(&key, url);
         self.known().insert(key, url.clone());
         Some(address)
+    }
+
+    fn versioned(&self, key: &ThumbKey, url: &Url) -> String {
+        let base = self.endpoints().base;
+        format!("{base}{}?v={}", key.path(), hex(url.as_str(), 4))
+    }
+
+    /// 지금 보일 수 있는 그림의 주소: 목록·조회에서 보았거나 남겨 둔 것. 매니저의 잠금 안에서 부르므로 메모리만 본다.
+    pub fn address(&self, key: &ThumbKey) -> Option<String> {
+        let url = self.known().get(key).cloned();
+        match url {
+            Some(url) => Some(self.versioned(key, &url)),
+            None => {
+                let kept = self.kept_seen().contains(&OsString::from(kept_name(key)));
+                kept.then(|| format!("{}{}", self.endpoints().base, key.path()))
+            }
+        }
+    }
+
+    /// 방송 그림을 남긴 뒤 부를 것을 정한다. 한 번만 정할 수 있다.
+    pub fn set_live_saved(&self, f: LiveSavedFn) {
+        let _ = self.inner.live_saved.set(f);
+    }
+
+    fn kept_seen(&self) -> MutexGuard<'_, HashSet<OsString>> {
+        self.inner
+            .kept_seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// 받기 전 조회에서 본 그림을 적는다. 조회 응답에 그림이 없으면 목록에서 본 것을 그대로 둔다.
@@ -356,9 +428,15 @@ impl ThumbService {
     }
 
     fn kept_path(&self, key: &ThumbKey) -> PathBuf {
-        self.inner
-            .kept
-            .join(format!("{}.img", hex(&key.path(), 16)))
+        self.inner.kept.join(kept_name(key))
+    }
+
+    /// 지금 남겨 둔 그림들(목록에서 본 그림 주소가 없어도 보일 수 있는 것). 막는 호출이다.
+    pub fn saved(&self) -> SavedThumbs {
+        SavedThumbs {
+            base: self.endpoints().base,
+            names: file_names(&self.inner.kept),
+        }
     }
 
     /// 받은 기록에 이 그림의 영상이 있는가.
@@ -432,8 +510,14 @@ impl ThumbService {
 
     async fn store_kept(&self, key: &ThumbKey, data: Vec<u8>) {
         let path = self.kept_path(key);
-        if let Some(Err(e)) = blocking(move || write_image(&path, &data)).await {
-            tracing::warn!(error = %e, "받은 영상의 썸네일을 저장하지 못했다");
+        match blocking(move || write_image(&path, &data)).await {
+            Some(Ok(())) => {
+                self.kept_seen().insert(kept_name(key).into());
+            }
+            Some(Err(e)) => {
+                tracing::warn!(error = %e, "받은 영상의 썸네일을 저장하지 못했다");
+            }
+            None => {}
         }
     }
 
@@ -504,6 +588,9 @@ impl ThumbService {
                 match client.fetch_thumbnail(&url).await {
                     Ok(t) => {
                         me.store_kept(&key, t.data).await;
+                        if let Some(f) = me.inner.live_saved.get() {
+                            f(live_id);
+                        }
                         return;
                     }
                     Err(e) => {
@@ -529,6 +616,7 @@ impl ThumbService {
             let _ = std::fs::remove_file(path);
         })
         .await;
+        self.kept_seen().remove(&OsString::from(kept_name(key)));
     }
 
     /// `thumb:` 요청 한 건. 주 창의 GET만, 로그인했을 때만 받는다. `<img>` 요청에는 `Origin`이 없고, 있으면 앱의 것이어야 한다.

@@ -1,6 +1,6 @@
 # 기반 토큰 (foundations.md)
 
-디자인 시스템 「무색」의 모든 토큰을 이름과 값으로 확정한다. `README.md`의 결정 표(D1~D72)가 "무엇을" 정했고, 이 문서는 그것을 "어떤 이름의 어떤 값"으로 코드에 내리는 단일 원천이다. 토큰은 여기 적힌 것만 존재한다. 여기 없는 값을 컴포넌트가 쓰면 `design-lint`가 막고, 여기 있는데 쓰지 않는 토큰은 `design-tokens`가 막는다.
+디자인 시스템 「무색」의 모든 토큰을 이름과 값으로 확정한다. `README.md`의 결정 표(D1~D79)가 "무엇을" 정했고, 이 문서는 그것을 "어떤 이름의 어떤 값"으로 코드에 내리는 단일 원천이다. 토큰은 여기 적힌 것만 존재한다. 여기 없는 값을 컴포넌트가 쓰면 `design-lint`가 막고, 여기 있는데 쓰지 않는 토큰은 `design-tokens`가 막는다.
 
 읽는 법:
 - 모든 길이는 **px**이고 루트 글자 크기는 **16px**이다. 어떤 토큰도 rem이 아니다. 문서의 숫자가 곧 화면의 숫자다(`A-VIS-01`, brief §6.2-4, ADR-0002. 강제 `design-tokens` DT4: rem 단위 0개, `html { font-size: 16px }` 고정).
@@ -17,11 +17,11 @@
 
 | 자리 | 허용 값 | DTCG `$type` | 예 |
 |---|---|---|---|
-| 속성 | `bg` `surface` `raised` `track` `fg` `separator` `border` `accent` `danger` `warning` `on` `focus` `scrim` `range` `frame` | `color` | `--fg` |
+| 속성 | `bg` `surface` `raised` `track` `fg` `separator` `border` `accent` `danger` `warning` `on` `focus` `scrim` `range` `frame` `stage` | `color` | `--fg` |
 | 속성 | `shadow` | `shadow` | `--shadow-menu` |
 | 속성 | `font` | `fontFamily` | `--font-sans` |
 | 속성 | `weight` | `fontWeight` | `--weight-strong` |
-| 속성 | `text` `leading` `space` `edge` `gap` `radius` `control` `row` `toolbar` `hit` `icon` `switch` `radio` `progress` `badge` `content` `reading` `dialog` `label` `pct` `watch` `timeline` `section` `wide` `doc` `docs` `feature` `card` `site` | `dimension` | `--space-8`, `--label-w` |
+| 속성 | `text` `leading` `space` `edge` `gap` `radius` `control` `row` `toolbar` `hit` `icon` `switch` `radio` `progress` `badge` `content` `reading` `dialog` `label` `pct` `watch` `timeline` `section` `wide` `doc` `docs` `feature` `card` `site` `download` `time` | `dimension` | `--space-8`, `--label-w` |
 | 속성 | `motion` `progress-tween` | `duration` | `--motion-fast` |
 | 속성 | `ease` | `cubicBezier` | `--ease-out` |
 | 속성 | `z` | `number` | `--z-menu` |
@@ -96,8 +96,6 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 | `--ref-black-a50` | 고정 | `rgba(0,0,0,.50)` | 다크 scrim |
 | `--ref-white-a10` | 고정 | `rgba(255,255,255,.10)` | 다크 separator·다크 대화상자 안쪽 선 |
 | `--ref-white-a8` | 고정 | `rgba(255,255,255,.08)` | 다크 메뉴·토스트 안쪽 선 |
-| `--ref-white-a60` | 고정 | `rgba(255,255,255,.60)` | 라이트 구간 편집 흐림(`--range-dim`, D67) |
-| `--ref-black-a45` | 고정 | `rgba(0,0,0,.45)` | 다크 구간 편집 흐림(`--range-dim`, D67) |
 
 전부 40개다(무채색 16, 파랑 7, 빨강 6, 호박 4, 알파 7). 성공 초록·종류 색(호박·파랑·보라 배지)·청록은 없다. 변환 골든(`scripts-test`)은 알파를 뺀 33색이다.
 
@@ -128,7 +126,8 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 | `--warning-soft` | `#FFF0D4` | `#433215` | 경고 안내 면, 서비스 공지 배너(block) | — |
 | `--focus` | = `--accent-ink` | = `--accent-ink` | `outline` 색 | — |
 | `--scrim` | `rgba(0,0,0,.30)` | `rgba(0,0,0,.50)` | 대화상자 뒤 | — |
-| `--range-dim` | `rgba(255,255,255,.60)` | `rgba(0,0,0,.45)` | 구간 편집 타임라인 **트랙 줄**(영상·소리)의 구간 밖 흐림 **[잠정]**(D67). 눈금 줄·범위 막대 줄은 덮지 않는다(눈금 글자 대비). 대비 증가에서도 α를 줄이지 않고 띠 두께로 구분한다(§2.5) | 글자 |
+| `--stage` · `--on-stage` | `#000000` · `#FFFFFF` | 같음 | 영상 자리의 바탕과 그 위 글자·아이콘(다운로드 창의 그림, 썸네일 진행 막대 바탕, 카드에 올리면 나오는 흰 단추). 영상은 테마를 따르지 않으므로 두 화면의 값이 같다 | 영상 밖 화면 |
+| `--stage-chip` | `rgba(0,0,0,.75)` | 같음 | 썸네일·영상 위 글자 조각의 바탕(길이, 상태 배지). 흰 그림 위에서도 `--on-stage` 글자가 10:1이다[계산] | 영상 밖 화면 |
 
 성공색이 없는 이유와 재검토 조건은 §2.1. 정보 톤은 `--surface-2` + ⓘ 아이콘(`--fg-muted`)이다(D10=C. `A-VIS-41`: 정보 = 브랜드 = CTA가 구별되지 않던 결함). 종류 배지(일반 VOD·빠른 다시보기·클립)와 성인 "19"는 `--surface-2` 면 + **`--fg`** 12px 600 글자다(D10=B, `A-VIS-31`, `G-ICON-2` "종류 배지에 아이콘 불필요". 글자가 `--fg`인 이유: 배지는 종류·연령의 유일한 신호라 12px `--fg-muted` 단독 금지(§3.2)에 걸린다).
 
@@ -136,14 +135,14 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 
 ### 2.4 대비 계산값
 
-편집 때 쓴 대조 스크립트(단계 (a)에서 `scripts/design/contrast.mjs`)가 WCAG 2.x 상대 휘도로 계산했다(라이트 54쌍·다크 54쌍 판정 모두 PASS, 테마마다 참고값 4행. 바탕 이름 `a+b`는 알파 색 b를 a 위에 합성한 불투명 색이다). `design-tokens` DT8은 같은 쌍 목록을 `design/tokens/contrast.tokens.json`에서 읽어 다시 계산한다. 쌍 목록을 줄이는 변경은 ADR이 필요하다.
+편집 때 쓴 대조 스크립트(단계 (a)에서 `scripts/design/contrast.mjs`)가 WCAG 2.x 상대 휘도로 계산했다(라이트 51쌍·다크 51쌍 판정 모두 PASS, 테마마다 참고값 4행. 바탕 이름 `a+b`는 알파 색 b를 a 위에 합성한 불투명 색이다). `design-tokens` DT8은 같은 쌍 목록을 `design/tokens/contrast.tokens.json`에서 읽어 다시 계산한다. 쌍 목록을 줄이는 변경은 ADR이 필요하다.
 
 주석:
 - 채움 `--accent`·`--danger`를 **상태 표시**(진행 채움·스위치 트랙)로 쓰는 바탕은 `bg`·`surface`·`track`뿐이다. `surface-2`·`raised`·`accent-soft` 위의 작은 표시(라디오 점·선택 ✓)는 `--accent-ink`로 그린다(다크 `accent / surface-2` 2.48, `/ raised` 2.76이라 3:1 미달). 강제 `design-gallery`(forced·다크 axe) + `R1`.
 - 채움 **버튼**의 윤곽에는 대비 요구가 없다. WCAG 1.4.11 Understanding: 글자로 식별되는 컴포넌트의 경계는 예외다. 글자 대비(`on-accent / accent`)만 본다.
 - 선택된 라디오의 상태 표시는 점(`--accent-ink`) ↔ 안쪽 고리(`--surface`)다(라이트 6.18·다크 6.11, `accent-ink / surface` 행). 고리 바깥 테두리 ↔ `--accent-soft` 면은 윤곽이라 요구가 없다.
 - 눌림 면(`--surface-pressed`) 위에는 `--fg` 글자와 `--fg-muted` 아이콘만 놓인다(위험 톤의 눌림 면은 `--danger-soft`라 기존 쌍이 덮는다).
-- 구간 편집 타임라인(`receive/EditorTimeline.svelte`, D67, 이전 구간 막대 D65를 대체)의 손잡이·띠는 `--accent-ink`다(`--accent`는 다크 회색 트랙 위 3:1 미달). 트랙 면 `surface-pressed`·`surface-2`와 그 위 흐림(`surface-pressed+range-dim`·`surface-2+range-dim`) 위에서 모두 3:1이다. 손잡이 테두리·그립 `--surface`는 `accent-ink` 면 위 3:1 쌍이다. 지금 위치선 `--fg`는 트랙·흐림 위 쌍이 판정하고, 띠 위 2px 교차점과 손잡이 위에는 쌍을 요구하지 않는다(라이트 2.79·다크 1.89라 3:1에 못 미친다): 선은 손잡이보다 아래에 그려 겹치지 않고, 띠 줄(2px 높이)은 선이 가로지르는 장식 경계라 선의 식별은 트랙 위 대비와 머리(12×8, UI 개편 M16부터 눈금 글자 칸 아래 눈금 줄 아랫변에 붙는다) 모양이 맡는다(WCAG 1.4.1: 색만이 아니다). 띠 선 `--accent-ink`는 안쪽 면·흐린 면 각각과 3:1 이상을 요구로 고정한다(DC-46, 하네스 `nontext/timeline-band`). forced에서는 칠(`Highlight`)이 생기므로 위치선 ↔ 바로 옆 면 3:1을 새로 요구한다: `CanvasText` 심 + `Canvas` 1px 윤곽이 칠 안·밖 어디서나 그 쌍을 만든다(§2.7 표, ADR-0082). 손잡이 눌림 면 `--accent-pressed`는 다크에서 `--surface` 위 2.29라 눌린 순간의 대비가 3:1 아래다. 눌림은 포인터를 쥔 동안만의 일시 상태이고 위치는 모양·테두리로 남으므로 참고값 행으로만 적는다.
+- 다운로드 창의 타임라인(`download/EditorTimeline.svelte`)의 손잡이·띠는 `--accent-ink`다(`--accent`는 다크 회색 트랙 위 3:1 미달). 트랙 면 `surface-pressed`·`surface-2`위에서 모두 3:1이다. 손잡이 테두리·그립 `--surface`는 `accent-ink` 면 위 3:1 쌍이다. 지금 위치선 `--fg`는 트랙·흐림 위 쌍이 판정하고, 띠 위 2px 교차점과 손잡이 위에는 쌍을 요구하지 않는다(라이트 2.79·다크 1.89라 3:1에 못 미친다): 선은 손잡이보다 아래에 그려 겹치지 않고, 띠 줄(2px 높이)은 선이 가로지르는 장식 경계라 선의 식별은 트랙 위 대비와 머리(12×8, UI 개편 M16부터 눈금 글자 칸 아래 눈금 줄 아랫변에 붙는다) 모양이 맡는다(WCAG 1.4.1: 색만이 아니다). 띠 선 `--accent-ink`는 안쪽 면·흐린 면 각각과 3:1 이상을 요구로 고정한다(DC-46, 하네스 `nontext/timeline-band`). forced에서는 칠(`Highlight`)이 생기므로 위치선 ↔ 바로 옆 면 3:1을 새로 요구한다: `CanvasText` 심 + `Canvas` 1px 윤곽이 칠 안·밖 어디서나 그 쌍을 만든다(§2.7 표, ADR-0082). 손잡이 눌림 면 `--accent-pressed`는 다크에서 `--surface` 위 2.29라 눌린 순간의 대비가 3:1 아래다. 눌림은 포인터를 쥔 동안만의 일시 상태이고 위치는 모양·테두리로 남으므로 참고값 행으로만 적는다.
 - Notice 아이콘(DC-16, ADR-0056)은 톤마다 정해진 색이 면 위 3:1 이상이어야 한다(WCAG 1.4.11). 쌍 목록은 `scripts/design/tokens.mjs` `NOTICE_ICON_PAIRS`이고, 판정 목록에서 빠지거나 최소가 3보다 낮으면 `design-tokens`가 모델 오류로 멈춘다(T16.5).
 - `--fg-disabled`는 1.4.3 비활성 예외라 참고값만 적었다. 면 단계(`surface / bg`, `surface-2 / surface`)는 장식이고 의미를 싣지 않는다.
 
@@ -205,10 +204,7 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 | `--surface-2` #E8E8E8 | `--surface` #FFFFFF | 1.23 | — | — | 면 단계(장식, 참고값) |
 | `--accent-pressed` #0056C5 | `--surface` #FFFFFF | 6.69 | — | — | 옛 구간 막대·타임라인 손잡이 눌림(참고값) |
 | `--accent-ink` #085DC7 | `--surface-pressed` #DBDBDB | 4.46 | 3 | PASS | 상태 표시(타임라인 영상 트랙 위 손잡이·띠) |
-| `--accent-ink` #085DC7 | `--surface-pressed+--range-dim` #F1F1F1 | 5.47 | 3 | PASS | 상태 표시(흐림 위 손잡이) |
-| `--accent-ink` #085DC7 | `--surface-2+--range-dim` #F6F6F6 | 5.71 | 3 | PASS | 상태 표시(흐림 위 손잡이) |
 | `--surface` #FFFFFF | `--accent-ink` #085DC7 | 6.18 | 3 | PASS | 손잡이 테두리·그립 |
-| `--fg` #1B1B1B | `--surface-pressed+--range-dim` #F1F1F1 | 15.25 | 3 | PASS | 지금 위치선 |
 
 separator `rgba(0,0,0,.10)` 합성값: bg 위 `#DBDBDB`(1.25:1), surface 위 `#E6E6E6`(1.25:1). 장식이라 요구가 없고, 선 하나로 의미를 전하지 않는다(brief §6.3-3).
 `--focus` / bg 5.57 · / surface 6.18 · / surface-2 5.04. 채움 버튼 위 포커스 링은 `outline-offset: 2px`의 틈으로 바탕이 보이므로 링의 인접 색은 바탕이다(§6.4).
@@ -271,10 +267,7 @@ separator `rgba(0,0,0,.10)` 합성값: bg 위 `#DBDBDB`(1.25:1), surface 위 `#E
 | `--surface-2` #3A3A3A | `--surface` #2B2B2B | 1.24 | — | — | 면 단계(장식, 참고값) |
 | `--accent-pressed` #085DC7 | `--surface` #2B2B2B | 2.29 | — | — | 옛 구간 막대·타임라인 손잡이 눌림(참고값, 아래 주석) |
 | `--accent-ink` #70ADFB | `--surface-pressed` #484848 | 3.95 | 3 | PASS | 상태 표시(타임라인 영상 트랙 위 손잡이·띠) |
-| `--accent-ink` #70ADFB | `--surface-pressed+--range-dim` #282828 | 6.36 | 3 | PASS | 상태 표시(흐림 위 손잡이) |
-| `--accent-ink` #70ADFB | `--surface-2+--range-dim` #202020 | 7.03 | 3 | PASS | 상태 표시(흐림 위 손잡이) |
 | `--surface` #2B2B2B | `--accent-ink` #70ADFB | 6.11 | 3 | PASS | 손잡이 테두리·그립 |
-| `--fg` #E8E8E8 | `--surface-pressed+--range-dim` #282828 | 12.03 | 3 | PASS | 지금 위치선 |
 
 separator `rgba(255,255,255,.10)` 합성값: bg 위 `#353535`(1.34:1), surface 위 `#404040`(1.37:1).
 `--focus` / bg 7.11 · / surface 6.11 · / surface-2 4.91.
@@ -325,8 +318,7 @@ macOS "대비 증가"와 GNOME 고대비는 `forced-colors`가 아니라 이 쿼
 | Spinner | `currentColor` 호 | — |
 | Kbd·Badge | `1px solid CanvasText` | — |
 | 드롭 오버레이 | `2px dashed CanvasText` | gradient·색이 사라진다 |
-| 구간 편집 화면(`EditorTimeline`·`RangeEditor`, D67; 옛 구간 막대 D65를 대체) | 트랙 `Canvas` + `1px solid CanvasText`(흐림은 그리지 않는다: `background` 무시). **UI 개편 M16(DC-46 ①, ADR-0082)**: 고른 구간 안쪽 트랙 면(영상·소리 트랙, 눈금 줄 제외) `Highlight` 칠·바깥 `Canvas`, 위아래 띠 선 `CanvasText`. 칠 옆 요소는 시스템 색 짝 규칙: 손잡이(한쪽만 밖인 칩 포함, 같은 쪽 밖 둘은 칠이 없어 현행 `Highlight` 몸통 + `CanvasText` 테두리 + `HighlightText` chevron) `ButtonFace` 몸통 + `ButtonText` 2px 테두리·그립·chevron(`Highlight`·`CanvasText` 몸통은 흰 고대비에서 칠과 약 1.4:1), 지금 위치선 `CanvasText` 심 + `Canvas` 1px 윤곽, 범위 막대 구간 위치 `Highlight`·엄지 `CanvasText` 테두리 + `Canvas` 1px 윤곽, 반복 토글 켜짐은 `Highlight` 면 + `HighlightText` 글자·아이콘(2px 윤곽은 포커스 outline과 같아 구별되지 않는다, RE-5) | 손잡이 모양(대괄호)·높이·가장자리 chevron이 위치를 말한다 |
-| WatchPanel 화면(`<video>`·열리는 중 자리) | `1px solid CanvasText` 윤곽(바탕색 `--surface-2`는 시스템 색으로 바뀐다) | 영상 자리의 경계를 잃지 않게 |
+| 다운로드 창의 타임라인(`EditorTimeline`) | 트랙 `Canvas` + `1px solid CanvasText`(흐림은 그리지 않는다: `background` 무시). **UI 개편 M16(DC-46 ①, ADR-0082)**: 고른 구간 안쪽 트랙 면(영상·소리 트랙, 눈금 줄 제외) `Highlight` 칠·바깥 `Canvas`, 위아래 띠 선 `CanvasText`. 칠 옆 요소는 시스템 색 짝 규칙: 손잡이(한쪽만 밖인 칩 포함, 같은 쪽 밖 둘은 칠이 없어 현행 `Highlight` 몸통 + `CanvasText` 테두리 + `HighlightText` chevron) `ButtonFace` 몸통 + `ButtonText` 2px 테두리·그립·chevron(`Highlight`·`CanvasText` 몸통은 흰 고대비에서 칠과 약 1.4:1), 지금 위치선 `CanvasText` 심 + `Canvas` 1px 윤곽, 범위 막대 구간 위치 `Highlight`·엄지 `CanvasText` 테두리 + `Canvas` 1px 윤곽, 반복 토글 켜짐은 `Highlight` 면 + `HighlightText` 글자·아이콘(2px 윤곽은 포커스 outline과 같아 구별되지 않는다, RE-5) | 손잡이 모양(대괄호)·높이·가장자리 chevron이 위치를 말한다 |
 
 강제: `design-gallery`가 `emulateMedia({ forcedColors: 'active' })`로 네 화면과 실패·일시정지 행을 찍고 axe를 돈다. 새 컴포넌트는 이 표에 행을 더한다(`R9`). 컴포넌트별 세부는 `components.md` §3.
 
@@ -501,12 +493,13 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--dialog-w` | 440px | **[취향]**(A, ADR-0009). 대화상자와 로그인 패널. 720 창에서 좌우 140(열 안쪽 680 기준 120) |
 | `--label-w` | 80px | Worker 관리 페이지의 라벨 열 폭 **[취향]**(A, ADR-0009). 앱 카드 폼(FieldRow)은 UI 개편 DC-21 21-1로 라벨이 늘 위라 쓰지 않는다(ADR-0051). 토큰은 Worker `site.css`가 쓰므로 남긴다 |
 | `--pct-w` | 40px | 작업 행 퍼센트 칸 폭 **[취향]**(A, ADR-0009). "100%" 네 글자 tabular 13px이 글꼴마다 달라 토큰으로 고정한다. 글자 크기 설정에서 52·80(§5.1 표, DC-86 86-3)이고 칸 안 글자는 한 줄(`white-space: nowrap`)이다 |
-| `--timeline-label-w` / `--timeline-lane-h` / `--timeline-lane-sm-h` | 64px / 48px / 32px | 구간 편집 타임라인의 이름 칸 폭, 영상 트랙·소리 트랙 높이 **[잠정]**(D67). 이름 칸은 좁은 레이아웃에서 접힌다(트랙 이름은 장식) |
-| `--timeline-handle-w` / `--timeline-band-w` | 12px / 2px | 손잡이의 보이는 폭(누름 폭은 `--hit-min`), 구간 띠 두께 **[잠정]**(D67). 대비 증가에서는 띠가 ×1.5(3px)로 굵어진다(`--range-dim`의 α는 그대로) |
-| `--control-h-xl` / `--site-header-h` | 48px / 56px | 웹 전용(ADR-0036): 랜딩 히어로 주 버튼 하나, 웹 머리글 최소 높이 |
-| `--watch-max-h` | 216px | 카드 안 미리보기 상자의 높이 상한(DC-37, ADR-0064). 상자 높이 = min(이 값, ⌊창 높이 × 0.3⌋, 카드 열 안쪽 폭 × 9/16), 16:9 상자는 열 왼쪽에 붙는다(남는 폭은 비운다). 360에서 조였다: 1366×768에서 상자 아래 화질 줄이 바닥 줄 위에 든다(T37.3) |
+| `--timeline-lane-sm-h` | 32px | 다운로드 창 타임라인의 트랙 높이 **[잠정]** |
+| `--timeline-handle-w` / `--timeline-band-w` | 12px / 2px | 손잡이의 보이는 폭(누름 폭은 `--hit-min`), 구간 띠 두께 **[잠정]**(D67). 대비 증가에서는 띠가 ×1.5(3px)로 굵어진다 |
+| `--control-h-xl` / `--site-header-h` | 48px / 56px | 랜딩 히어로 주 버튼 하나(ADR-0036)와 다운로드 창 그림 위 보기 단추 / 웹 머리글과 앱 위 막대의 최소 높이 |
+| `--download-h` / `--download-side-w` / `--download-side-sm-w` | 480px / 320px / 288px | 다운로드 창의 높이, 오른쪽 설정 면의 폭과 창 폭 800 이하에서의 폭(app.md 구현 중 변경 988). 창 폭은 `ModalWindow`의 `wide`가 정한다 |
+| `--time-field-w` | 86px | 다운로드 창의 시작·끝 시각 칸. "11:59:59"가 `--text-title` 600으로 든다. 큰 글자에서는 내용 폭을 따른다 |
 
-컴포넌트 전용 치수도 여기 토큰(`--label-w`·`--pct-w`·`--watch-max-h`·`--timeline-*`)이다. 그 밖의 치수는 위 토큰의 조합이고 산술은 §4의 `calc()` 정책 안에서만 한다(comp 층을 비운다는 원칙).
+컴포넌트 전용 치수도 여기 토큰(`--label-w`·`--pct-w`·`--timeline-*`)이다. 그 밖의 치수는 위 토큰의 조합이고 산술은 §4의 `calc()` 정책 안에서만 한다(comp 층을 비운다는 원칙).
 
 ---
 
@@ -556,8 +549,9 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--shadow-menu` | `0 0 0 1px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.14)` | `inset 0 0 0 1px rgba(255,255,255,.08), 0 4px 12px rgba(0,0,0,.40)` | 메뉴·팝업 목록 |
 | `--shadow-toast` | `0 0 0 1px rgba(0,0,0,.08), 0 6px 20px rgba(0,0,0,.16)` | `inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0,0,0,.45)` | 토스트(다크 안쪽 고리 = 다크 `--border-strong` 값, 3:1, ADR-0075) |
 | `--shadow-dialog` | `0 0 0 1px rgba(0,0,0,.10), 0 16px 40px rgba(0,0,0,.22)` | `inset 0 0 0 1px rgba(255,255,255,.10), 0 16px 40px rgba(0,0,0,.55)` | 대화상자 |
+| `--shadow-spotlight` | `0 0 0 9999px var(--scrim)` | 같음 | 처음 안내의 고리 하나. 떠 있는 면의 그림자가 아니라 짚은 자리만 남기고 덮는 막이다. 강제 색에서는 사라지고 고리만 남는다 |
 
-세 단(menu < toast < dialog)이고 수치는 **[취향]**(ADR-0009. Fluent 2겹 ambient+key 구조를 따랐다, `E-SCALE-B*`). 그림자는 이 세 토큰 외에 없다(C3 "그림자는 떠 있는 것에만", K10. 강제 `design-lint`: `box-shadow` 선언은 `var(--shadow-*)`와 라디오 안쪽 고리 `inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)` 하나만 허용).
+세 단(menu < toast < dialog)이고 수치는 **[취향]**(ADR-0009. Fluent 2겹 ambient+key 구조를 따랐다, `E-SCALE-B*`). 뜨는 면의 그림자는 이 세 토큰 외에 없다(C3 "그림자는 떠 있는 것에만", K10. 강제 `design-lint`: `box-shadow` 선언은 `var(--shadow-*)`와 라디오 안쪽 고리 `inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)` 하나만 허용).
 
 ---
 
@@ -585,13 +579,13 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
 | 토큰 | 값 | 주인 |
 |---|---|---|
-| `--z-sticky` | 10 | sticky 주소 입력줄(툴바는 스크롤 영역 `.main` 밖이라 층이 없다, `platform.md` §5) |
-| `--z-drop` | 30 | 드롭 오버레이 |
+| `--z-sticky` | 10 | sticky 주소 입력줄, 홈의 탭·거르기 줄(툴바는 스크롤 영역 `.main` 밖이라 층이 없다, `platform.md` §5) |
+| `--z-drop` | 30 | 드롭 오버레이, 주소 칸 아래 뜨는 면 |
 | `--z-toast` | 40 | 토스트 |
-| `--z-menu` | 45 | 메뉴·팝업 목록. 토스트 위다: 사용자가 방금 연 표면이 비모달 알림에 덮여 항목을 누를 수 없으면 안 된다(WCAG 2.4.11, UI 개편 개정 13 ①, ADR-0088). 하네스 `menu/covered` |
+| `--z-menu` | 45 | 메뉴·팝업 목록·말풍선. 토스트 위다: 사용자가 방금 연 표면이 비모달 알림에 덮여 항목을 누를 수 없으면 안 된다(WCAG 2.4.11, UI 개편 개정 13 ①, ADR-0088). 하네스 `menu/covered` |
 | `--z-dialog` | 50 | 대화상자 + scrim(가장 위. 모달 중 토스트는 scrim 뒤에 남고 오류 토스트는 닫을 때까지 남으므로 유실되지 않는다. 대화상자 안 동작의 실패는 토스트가 아니라 대화상자 안 인라인이다, patterns.md §1.2) |
 
-강제 `design-lint`(`z-index` 리터럴 금지) + `design-tokens`(각 토큰 사용처 정확히 1개 컴포넌트).
+강제 `design-lint`(`z-index` 리터럴 금지) + `design-tokens`(각 토큰을 쓰는 파일이 정확히 1개). 자기 CSS를 갖는 앱 부품은 토큰을 직접 쓰지 않고 `ui.css`의 `.layer-sticky`·`.layer-drop`·`.layer-menu`를 단다.
 
 ---
 
@@ -619,7 +613,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 선 굵기 | `--icon-stroke: 1.5px`를 CSS `stroke-width: var(--icon-stroke)` + `vector-effect: non-scaling-stroke`(path마다)로 화면 px 고정(16·20 공통) **[잠정]**. SVG 속성 `stroke-width="1.5"` 리터럴은 쓰지 않는다(앱·Worker 모두 CSS) | HIG "옆 글자 굵기에 맞춘다"(`E-APPLE-31`). 13px 400 한글 줄기 ≈ 1.1px, 600은 WKWebView 1.24px(`E-ID-K28b`). `G-ICON-4` 범위 16px 1.2 / 20px 1.25~1.5의 위쪽(뒤집음: 한 값). 16px·DPR1 번짐이 알려진 한계(`G-ICON-5`). 확인: `icons-blur.mjs` 측정("16·20px 수평선 최대 농도 ≥ .5, 두께합 ≥ 1.0")을 `design-gallery`에 넣고, 실패하면 16px만 1.25로 내린다 | `design-icons` DI3(stroke가 CSS 토큰이고 `size/24` 비례가 아님), `design-lint` DL14 예외(`--icon-stroke` 정의) |
 | 색 | `currentColor`만. fill 없음 | `G-A11Y-OS5` | `design-icons` |
 | 광학 보정 | 에셋 좌표 안에서(`download`·`play`·`chevron-*`). CSS `translate` 금지 | HIG icons(`E-APPLE-31`), g-icon §8.3 | `design-lint` + 리뷰 `R5` |
-| 글자 없는 아이콘 버튼 | 허용 목록(19개, 이 표가 유일한 원천): `x`(닫기) · `ellipsis`(더 보기) · `chevron-down` `chevron-up` `chevron-left` `chevron-right`(펼침·방향) · `eye` `eye-off`(값 보기 토글) · `arrow-left`(뒤로) · `settings`(툴바 톱니) · `scan`(구간 편집 타임라인 [전체 보기], D67). 구간 편집 화면의 미디어 조작 묶음(RE-5, D67): `skip-back` `skip-forward`(구간 처음으로·구간 끝으로 가기) · `rewind` `fast-forward`(N초 뒤로·앞으로 가기) · `play` `pause`(영상 보기 ↔ 일시정지, 한 단추에서 바뀐다) · `volume-2` `volume-x`(소리 끄기 토글, `aria-pressed`에 따라 모양이 바뀌고 이름은 고정, UI 개편 M15 DC-44). 시작 찍기·끝 찍기의 깃발은 보이는 글자가 있는 Button의 아이콘이라 이 목록에 없다(DC-45). 반복 토글의 반복 아이콘은 글자가 있는 Button의 아이콘이라 이 목록에 없다(아래 은유 표). 모두 `aria-label` + 툴팁 | NN/g icon usability, Lucide 접근성 문서(`G-ICON-6`) | `design-icons` DI7(IconButton `icon` prop 허용 목록) |
+| 글자 없는 아이콘 버튼 | 허용 목록(25개, 이 표가 유일한 원천): `x`(닫기) · `ellipsis`(더 보기) · `chevron-down` `chevron-up` `chevron-left` `chevron-right`(펼침·방향) · `eye` `eye-off`(값 보기 토글) · `arrow-left`(뒤로) · `settings`(툴바 톱니) · `scan`(구간 편집 타임라인 [전체 보기], D67). 구간 편집 화면의 미디어 조작 묶음(RE-5, D67): `skip-back` `skip-forward`(구간 처음으로·구간 끝으로 가기) · `rewind` `fast-forward`(N초 뒤로·앞으로 가기) · `play` `pause`(영상 보기 ↔ 일시정지, 한 단추에서 바뀐다) · `volume-2` `volume-x`(소리 끄기 토글, `aria-pressed`에 따라 모양이 바뀌고 이름은 고정, UI 개편 M15 DC-44). 채널 홈(ADR-0805): `folder` `download`(카드 위 흰 단추) · `rotate-cw`(목록 다시 부르기) · `zoom-in` `zoom-out`(타임라인 확대·축소) · `repeat`(구간 반복, 좁은 조작 줄). 시작 찍기·끝 찍기의 깃발은 보이는 글자가 있는 Button의 아이콘이라 이 목록에 없다(DC-45). 구간 편집 화면의 반복 토글은 글자가 있는 Button이다(아래 은유 표). 모두 `aria-label` + 툴팁 | NN/g icon usability, Lucide 접근성 문서(`G-ICON-6`) | `design-icons` DI7(IconButton `icon` prop 허용 목록) |
 
 ### 9.1 은유 표
 
@@ -654,6 +648,14 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 로그인 | `log-in` | [로그인] | 사람 실루엣 금지 |
 | 기기(관리 페이지) | `monitor` | "기기" | — |
 | 외부 열기 | `external-link` | [치지직 열기] | — |
+| 주소 넣기 | `link` | 글자 단추 | 채널 홈(ADR-0805) |
+| 찾기 | `search` | 입력칸의 이름 | 칸 앞의 장식. 단추가 아니다 |
+| 타임라인 확대 · 축소 | `zoom-in` · `zoom-out` | `aria-label` + 툴팁 | 허용 목록. 끝까지 가면 꺼짐 |
+| 일부만 받음 | `scissors` | 배지 글자 | 그림 위 배지에만. 자르는 동작이 아니라 상태다 |
+| 그림 없음(영상 · 녹화) | `image` · `video` | 없음(장식) | 썸네일 자리 |
+| 이름 바꾸기 | `pencil` | 글자 단추 또는 `aria-label` 단추 옆 글자 | — |
+| 카드 위 흰 단추(다운로드 · 폴더에서 보기) | `download` · `folder` | `aria-label` + 말풍선 | 허용 목록. 다운로드 쪽은 카드 전체의 동작을 그린 장식이고 단추는 제목이다 |
+| 목록 다시 부르기 | `rotate-cw` | `aria-label` + 툴팁 | 허용 목록. '다시 시도'와 같은 뜻(한 번 더) |
 | 종류(VOD·클립·빠른 다시보기)·성인 | 없음 | 글자 배지, "19" | 아이콘 불필요 |
 | 주소 재취득(자동 복구) | 없음 | "주소를 새로 받는 중"(`받다` 겹침 위험, `content.md` §16-5) | 사용자 동작이 아니다 |
 
@@ -764,7 +766,6 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --ref-black-a8: rgba(0, 0, 0, 0.08);
   --ref-black-a10: rgba(0, 0, 0, 0.10); --ref-black-a30: rgba(0, 0, 0, 0.30); --ref-black-a50: rgba(0, 0, 0, 0.50);
   --ref-white-a8: rgba(255, 255, 255, 0.08); --ref-white-a10: rgba(255, 255, 255, 0.10);
-  --ref-white-a60: rgba(255, 255, 255, 0.60); --ref-black-a45: rgba(0, 0, 0, 0.45);
 
   /* sys: 색(라이트) */
   --bg: var(--ref-gray-965);        --surface: var(--ref-white);      --surface-2: var(--ref-gray-930);
@@ -778,11 +779,12 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --danger: var(--ref-red-53);      --danger-ink: var(--ref-red-52);  --danger-soft: var(--ref-red-95);
   --warning-ink: var(--ref-amber-51); --warning-soft: var(--ref-amber-96);
   --focus: var(--accent-ink);       --scrim: var(--ref-black-a30);
-  --range-dim: var(--ref-white-a60);
+  --stage: #000000;                 --on-stage: #FFFFFF;              --stage-chip: rgba(0, 0, 0, 0.75);
   --shadow-card:   0 0 0 1px var(--ref-black-a8), 0 1px 3px rgba(0, 0, 0, 0.08);
   --shadow-menu:   0 0 0 1px var(--ref-black-a8), 0 4px 12px rgba(0, 0, 0, 0.14);
   --shadow-toast:  0 0 0 1px var(--ref-black-a8), 0 6px 20px rgba(0, 0, 0, 0.16);
   --shadow-dialog: 0 0 0 1px var(--ref-black-a10), 0 16px 40px rgba(0, 0, 0, 0.22);
+  --shadow-spotlight: 0 0 0 9999px var(--scrim);
 
   /* 글꼴 */
   --font-sans: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR',
@@ -813,12 +815,13 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --control-h-sm: 24px; --control-h: 28px; --control-h-lg: 36px; --control-h-xl: 48px; --row-h: 36px; --toolbar-h: 44px; --site-header-h: 56px; --hit-min: 24px;
   --icon-sm: 16px; --icon-md: 20px; --icon-stroke: 1.5px;
   --switch-w: 54px; --switch-h: 24px; --switch-knob: 20px; --radio-size: 16px;
-  --progress-h: 6px; --badge-h: 18px; --label-w: 80px; --pct-w: 40px; --watch-max-h: 216px;
-  --timeline-label-w: 64px; --timeline-lane-h: 48px; --timeline-lane-sm-h: 32px; --timeline-handle-w: 12px; --timeline-band-w: 2px;
+  --progress-h: 6px; --badge-h: 18px; --label-w: 80px; --pct-w: 40px;
+  --timeline-lane-sm-h: 32px; --timeline-handle-w: 12px; --timeline-band-w: 2px;
 
   /* 레이아웃 */
   --content-max: 800px; --reading-max: 680px; --doc-shell-max: 1160px;
   --docs-nav-w: 208px; --docs-toc-w: 192px; --feature-min: 400px; --card-min: 240px; --dialog-w: 440px;
+  --download-h: 480px; --download-side-w: 320px; --download-side-sm-w: 288px; --time-field-w: 86px;
 
   /* 모션 */
   --motion-fast: 100ms; --motion-base: 200ms; --motion-slow: 300ms; --motion-spin: 800ms;
@@ -844,11 +847,12 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --danger: var(--ref-red-56);      --danger-ink: var(--ref-red-75);  --danger-soft: var(--ref-red-33);
   --warning-ink: var(--ref-amber-78); --warning-soft: var(--ref-amber-33);
   --scrim: var(--ref-black-a50);
-  --range-dim: var(--ref-black-a45);
+  --stage: #000000;                 --on-stage: #FFFFFF;              --stage-chip: rgba(0, 0, 0, 0.75);
   --shadow-card:   inset 0 0 0 1px var(--ref-white-a8), 0 1px 3px rgba(0, 0, 0, 0.40);
   --shadow-menu:   inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
   --shadow-toast:  inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-spotlight: 0 0 0 9999px var(--scrim);
 }
 :root:where([data-theme="light"]) { color-scheme: light; }
 :root:where([data-theme="dark"])  { color-scheme: dark; }
@@ -909,7 +913,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 }
 ```
 
-`--ref-black-a8: rgba(0, 0, 0, 0.08)`은 그림자 전용 ref이고 위 ref 알파 줄에 함께 생성된다(그림자 토큰이 리터럴 대신 ref를 참조하므로 `--ref-white-a8`도 쓰인다). 웹 전용 토큰(ADR-0036: `--text-section`·`--text-sub`·`--text-lead`·`--text-small`과 짝 행간, `--space-48`·`--space-64`·`--space-96`·`--section-gap`, 셸 폭 여섯, `--control-h-xl`·`--site-header-h`·`--frame-edge`)은 두 생성물의 `:root`에 함께 생기지만 미사용 판정(DT3)은 Worker 소스만 센다(`check-tokens.mjs`의 Worker 전용 이름 목록). `--text-hero`·`--leading-hero`는 reading 블록에서만 정의된다(앱에서는 미정의 토큰이므로 앱 컴포넌트가 쓰면 `design-tokens`가 막는다). 생성기는 reading 블록을 Worker 생성물에만, `data-text-scale` 블록과 글자 크기 × 터치 블록(`text-scale-coarse`)을 앱 생성물에만 포함한다. 그 둘을 뺀 나머지는 두 생성물에서 바이트까지 같다. 단계 (a)의 `/* legacy */` 별칭 블록은 앱 생성물 끝에만 있고 검사에서 뺀다(§12-18).
+`--ref-black-a8: rgba(0, 0, 0, 0.08)`은 그림자 전용 ref이고 위 ref 알파 줄에 함께 생성된다(그림자 토큰이 리터럴 대신 ref를 참조하므로 `--ref-white-a8`도 쓰인다). 웹 전용 토큰(ADR-0036: `--text-section`·`--text-sub`·`--text-lead`·`--text-small`과 짝 행간, `--space-48`·`--space-64`·`--space-96`·`--section-gap`, 셸 폭 다섯, `--control-h-xl`·`--frame-edge`)은 두 생성물의 `:root`에 함께 생기지만 미사용 판정(DT3)은 Worker 소스만 센다(`check-tokens.mjs`의 Worker 전용 이름 목록). `--text-hero`·`--leading-hero`는 reading 블록에서만 정의된다(앱에서는 미정의 토큰이므로 앱 컴포넌트가 쓰면 `design-tokens`가 막는다). 생성기는 reading 블록을 Worker 생성물에만, `data-text-scale` 블록과 글자 크기 × 터치 블록(`text-scale-coarse`)을 앱 생성물에만 포함한다. 그 둘을 뺀 나머지는 두 생성물에서 바이트까지 같다. 단계 (a)의 `/* legacy */` 별칭 블록은 앱 생성물 끝에만 있고 검사에서 뺀다(§12-18).
 
 ---
 
@@ -921,17 +925,22 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 |---|---|---|---|---|---|
 | `BREAKPOINT_NARROW` | 600 | [잠정] | 생성기 상수(`tokens.mjs`) | §8 분기(`max-width: 599px`) | Windows 텍스트 225% 리플로우(`platform.md` §21 M16) |
 | `LOADER_DELAY_MS` / `LOADER_MIN_MS` | 300 / 400 | [제안] | `app/src/lib/timing.ts` | 로딩 표시 지연·최소 유지(`patterns.md` §2.2) | 디자인 시스템 수렴값(`E-DESK-L*`), 표준 아님. `G-LAUNCH-R4` |
-| `VIDEO_MIN_H` | 90 | [잠정] | `app/src/lib/rangeView.ts` | 구간 편집 화면 영상 상자의 최소 높이(px, range-editor.md §6.2 `monitorSize`). 조작 줄 최소 폭은 `controlsMinW(--control-h)` = 7×`--control-h` + 184(28 → 380, coarse 40 → 464)로 같은 파일에서 계산한다 | D67, M-RE-9(갤러리 측정으로 조인다) |
-| `MIN_VIEW_SECS` / `SNAP_SECS` | 20 / 0.5 | [잠정] | `app/src/lib/rangeView.ts` | 구간 편집 타임라인 확대 하한(초)과 "거의 전체"를 전체로 맞추는 허용치(`clampView`) | D67, range-editor.md §7.1·§7.2. 960 창 트랙 856px에서 1초 ≈ 43px, 12px 손잡이로 1초를 맞출 수 있다. M-RE-2로 조인다 |
-| `SEEK_STEP_SECS` | 5 | [잠정] | `app/src/lib/rangeEdit.ts` | 구간 편집 조작 줄 [N초 뒤로·앞으로 가기]와 ←/→ 한 번의 이동량(초). 문구는 `{n}` 자리표시로 받는다 | D67, range-editor.md §8.1. 영상 컨트롤의 기본 이동량과 맞췄다. M-RE로 조인다 |
+| `MIN_VIEW_SECS` / `SNAP_SECS` | 20 / 0.5 | [잠정] | `app/src/lib/rangeView.ts` | 다운로드 창 타임라인 확대 하한(초)과 "거의 전체"를 전체로 맞추는 허용치(`clampView`) | D67, range-editor.md §7.1·§7.2. 960 창 트랙 856px에서 1초 ≈ 43px, 12px 손잡이로 1초를 맞출 수 있다. M-RE-2로 조인다 |
+| `SEEK_STEP_SECS` | 5 | [잠정] | `app/src/lib/rangeEdit.ts` | 다운로드 창의 구간 조작 줄 [N초 뒤로·앞으로 가기]와 ←/→ 한 번의 이동량(초). 문구는 `{n}` 자리표시로 받는다 | D67, range-editor.md §8.1. 영상 컨트롤의 기본 이동량과 맞췄다. M-RE로 조인다 |
 | `TICK_MIN_PX` / `TICK_LABEL_PX` | 80 / 56 | [잠정] | `rangeView.ts` | 눈금 사이 최소 px, 눈금 글자(`formatClock` 7자 12px 고정폭)의 폭. 글자가 트랙 오른쪽 밖으로 넘치는 눈금은 그리지 않는다(`visibleTicks`) | D67, §7.6 |
 | `LINE_PX` / `KEY_ZOOM_FACTOR` | 16 / 2 | [잠정] | `rangeView.ts` | 휠 `deltaMode` 줄 단위의 px 환산, 키 `+`·`-`의 확대 배율(휠은 `exp(−dy × 0.002)`, 한 이벤트당 [0.5, 2]) | D67, §7.2·§7.3. M-RE-3(트랙패드 연속 이벤트) |
-| `EDITOR_KEYS` | `+` `-` `0` | 고정 | `app/src/lib/platform.ts` | 구간 편집 화면 확대·축소·전체 보기 키 글자. OS와 무관한 코드 상수라 deck 문자열이 아니다(DC9는 deck만 본다). 문구는 `{zoomIn}`·`{zoomOut}`·`{fit}` 자리표시로 받는다 | D67, range-editor.md §11. RE-5가 나머지 키(I·O·Space·←·→)를 더한다 |
+| `EDITOR_KEYS` | `+` `-` `0` | 고정 | `app/src/lib/platform.ts` | 다운로드 창 타임라인의 확대·축소·전체 보기 키 글자. OS와 무관한 코드 상수라 deck 문자열이 아니다(DC9는 deck만 본다). 문구는 `{zoomIn}`·`{zoomOut}`·`{fit}` 자리표시로 받는다 | D67, range-editor.md §11. RE-5가 나머지 키(I·O·Space·←·→)를 더한다 |
 | `TOAST_MS` | 6000 | [취향] | `timing.ts` | 정보 토스트 수명 = [되돌리기] 지연 삭제 창(README D37) | D62 V8 |
 | `TOAST_MAX` / `TOAST_KEPT_FLOOR` | 3 / 2 | [잠정] | `app/src/lib/stores/toast.svelte.ts` | 토스트 묶음에 보이는 장 수 상한, 기본 레이아웃에서 동작·danger 장의 보이는 수 하한(그 두 장이 높이 상한 B 안일 때만. 좁은 레이아웃은 하한 1) | ADR-0075, DC-60 ①·③ |
 | `TOAST_GAP` | 16 | [잠정] | `app/src/lib/stores/toast.svelte.ts` | 쌓인 토스트 장 사이 간격(px). CSS는 `.toast-band`의 `gap: var(--space-16)`이고 store가 묶음 높이를 계산할 때 같은 값을 쓴다 | ADR-0075, DC-60 ② |
 | `QUIT_FLUSH_MS` | 5000 | [잠정] | `timing.ts` | D1 [닫기]가 남은 토스트의 지연 삭제 요청(작업 `remove_job`·편집자 `editors_remove`)을 기다리는 상한. 넘기면 기다리지 않고 종료한다(D70, ADR-0033) | 근거 없음. Worker 요청이 멈춰도 종료가 묶이지 않게. ADR-0009 묶음 |
 | `HIGHLIGHT_MS` | 1000 | [취향] | `timing.ts` | 새 항목 `--accent-soft` 강조(`patterns.md` §1.2) | app.md §8.10 |
+| `CARD_TIP_MS` | 400 | [취향] | `timing.ts` | 카드 위 흰 단추의 말풍선이 뜨기까지(components.md §2.48) | 시안 값, 근거 없음 |
+| `CONTROLS_IDLE_MS` | 2000 | [취향] | `timing.ts` | 보는 동안 다운로드 창의 영상 위 조작 줄이 물러나기까지 움직임이 없는 시간(patterns.md §6.6) | 시안 값, 근거 없음 |
+| `LIBRARY_RELOAD_MS` | 200 | [제안] | `timing.ts` | 받은 기록 알림(`library-changed`)을 묶어 다시 읽는 창 | 근거 없음. 여러 파일을 한 번에 이을 때 목록을 되풀이해 읽지 않게 |
+| `HOME_SAVE_MS` | 250 | [제안] | `timing.ts` | 채널 홈의 탭·거르기·찾는 말이 바뀐 뒤 새로고침용으로 적기까지(ADR-0809) | 근거 없음. 글자마다 적지 않게 |
+| `DELEGATION_FRESH_SECS` | 60 | [제안] | `timing.ts` | 초. 채널 메뉴를 열 때 맡은 채널을 다시 묻지 않는 시간(ADR-0809) | 근거 없음. 메뉴를 여닫을 때마다 묻지 않게 |
+| `SEARCH_SAY_MS` | 500 | [제안] | `timing.ts` | 찾기 칸에 치다가 멈춘 뒤 맞는 수를 읽기까지(ADR-0809) | 근거 없음. 글자마다 읽지 않게 |
 | `COPIED_LABEL_MS` | 2000 | [취향] | `timing.ts` | "복사했어요" 라벨 전환 | D37 |
 | `STICKY_RELEASE` / `STICKY_RESTORE` | 0.50 / 0.45 | [우리 값] | `app/src/lib/stickyBars.ts` | 고정 줄 예산: 툴바 + 주소 줄 + 카드 바닥 줄 합이 창 높이 × 0.50을 넘으면 둘 다 풀고 × 0.45 이하에서 다시 고정(이력, `patterns.md` §14.1) | ADR-0060, e2e `card.spec.ts` T34.2 |
 | `ETA_REFRESH_MS` | 1000 | [취향] | `timing.ts` | 속도·남은 시간 갱신 | D50 |
@@ -960,7 +969,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `WINDOWS_PATH_MAX_UTF16` | 259 | 사실 | Rust | 경로 길이 차단 | `MAX_PATH` 260 − 널 |
 | `FILENAME_MAX_BYTES` / `SIDECAR_MAX_BYTES` | 200 / 221 | 기존 코드 / 유도 | Rust(core `naming`) | 파일 이름 길이 불변식 | `naming.rs`, `G-SAVE-R13` |
 | `MAX_TEMPLATE_BYTES` | 100 | [잠정] | Rust(core naming) | 파일 이름 규칙 템플릿 길이 상한(설정 입력 검증, 너무 길면 `tooLong`과 이 값을 함께 준다) | `filename-template.md` T4·§5.1, 근거: 가장 긴 고정 토큰 `{prefix}` 23바이트를 더해도 제목 몫 60바이트가 남는 여유. ADR-0009 묶음 |
-| `COMPLETED_FOLD_AT` / `STALE_DAYS` / `RECENT_MAX` | 11 / 30 / 5 | [취향] | `timing.ts` + Rust | 완료 접힘·멈춘 지 30일·최근 영상 개수(D39) | `G-REPEAT-R2`·`G-REPEAT-R3`·`G-REPEAT-R9` |
+| `COMPLETED_FOLD_AT` / `STALE_DAYS` | 11 / 30 | [취향] | `timing.ts` + Rust | 완료 접힘·멈춘 지 30일(D39) | `G-REPEAT-R2`·`G-REPEAT-R3` |
 | `NOTICE_TTL_H` / `NOTICE_CACHE_H` / `NOTICE_MAX_CHARS` / `CIRCUIT_FAILURES` | 72 / 24 / 80 / 3 | [잠정] | Worker + Rust | 서비스 공지(D41)·서킷(`patterns.md` §10.4) | `G-OUTAGE-R4`·`G-OUTAGE-R6`·`G-OUTAGE-R11`(측정 근거 없음) |
 | `INVITE_TTL_MS` / `EDITORS_MAX` / `DELEGATIONS_MAX` | 7일 / 10 / 20 | [잠정] | Worker(`worker/src/store/delegation.ts`) | 초대 주소 기한·채널 주인 한 명의 편집자 수(기다리는 중 포함)·편집자 한 명의 맡은 채널 수(`docs/design/features/delegation.md` §8) | 근거 없음. ADR-0009 묶음, ADR-0026 |
 | `INVITE_CLAIMED_KEEP_MS` / `REVOKED_DELEGATION_KEEP_MS` | 30일 / 30일 | [잠정] | Worker(`worker/src/store/delegation.ts`) | 허가를 기다리는 청구 초대 보존·빼거나 그만둔 위임 행 보존(청소 `store/sweep.ts`, `/privacy` 보관 기간) | 근거 없음. ADR-0009 묶음 |

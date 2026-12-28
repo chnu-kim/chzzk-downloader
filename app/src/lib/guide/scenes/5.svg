@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g4" x2=".5" y2="1"><stop stop-color="#3a1d17"/>
+<stop offset="1" stop-color="#93492a"/></linearGradient></defs>
+<rect width="320" height="180" fill="url(#g4)"/>
+<rect x="136" y="70" width="110" height="80" rx="6" fill="#24100c"/>
+<path d="M191 84q28 30 14 58h-30q-14-26 16-58z" fill="#ff9f43"/>
+<path d="M190 108q14 16 6 34h-14q-8-16 8-34z" fill="#ffe08a"/>
+<rect y="150" width="320" height="30" fill="#1d0d0a"/>
+<g transform="translate(14 118)"><rect width="54" height="50" rx="6" fill="hsl(176 32% 82%)"/>
+<circle cx="27" cy="24" r="11" fill="#f3d3bd"/>
+<path d="M10 50q2-15 17-15t17 15z" fill="hsl(176 45% 42%)"/>
+<path d="M15 24q0-15 12-15t12 15q-6-7-12-7t-12 7z" fill="hsl(176 30% 24%)"/></g>
+<rect x="80" y="128" width="34" height="7" rx="3.5" fill="#ffffff99"/>
+<rect x="80" y="141" width="34" height="7" rx="3.5" fill="#ffffff99"/>
+<rect x="80" y="154" width="34" height="7" rx="3.5" fill="#ffffff99"/></svg>

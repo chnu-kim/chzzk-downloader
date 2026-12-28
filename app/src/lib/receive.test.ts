@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { audioQuality, check, liveResolved, quality, resolved, vodResolved } from '../test/fixtures';
-import type { TimeRangeDto } from './bindings';
+import type { ErrorCode, ResolvedDto, TimeRangeDto } from './bindings';
 import { t } from './copy/ko';
 import { formatClock } from './format/duration';
 import {
@@ -12,7 +12,6 @@ import {
   CHECK_DEBOUNCE_MS,
   bestQualityIndex,
   downloadBlock,
-  recentSecondLine,
   DEFAULT_CHOICES,
   askFolderBeforeDownload,
   askBypassesBlock,
@@ -23,17 +22,14 @@ import {
   canDownload,
   checkKey,
   kindTone,
-  metaParts,
   notices,
-  qualityFps,
   qualitySize,
   RANGE_FORMAT_EXAMPLE_SECS,
-  applyDraft,
-  draftOf,
-  lengthLine,
-  rangeSummary,
   effectiveRange,
   fileExt,
+  footerReasonText,
+  ownershipBlocks,
+  urlFieldInvalid,
   savedFileName,
   rangeChip,
   rangeError,
@@ -52,25 +48,7 @@ describe('표시', () => {
     expect(kindTone('video', 'live')).toBe('live');
   });
 
-  it('메타 줄: 방송 날짜가 있으면 방송, 없으면 업로드, 길이 H:MM:SS', () => {
-    expect(metaParts(resolved())).toEqual(['채널이름', '2026. 10. 3. 오후 9:00 방송', '3:12:45']);
-    const r = resolved();
-    r.meta.liveOpenDate = null;
-    r.meta.durationSecs = null;
-    expect(metaParts(r)).toEqual(['채널이름', '2026. 10. 4. 업로드']);
-    r.meta.publishDate = null;
-    expect(metaParts(r)).toEqual(['채널이름']);
-  });
-
-  it('생방송 메타 줄: 길이가 없고 화질 예상 크기도 없다(길이를 모른다)', () => {
-    const r = liveResolved();
-    expect(metaParts(r)).toEqual(['채널이름', '2026. 10. 16. 오후 9:00 방송']);
-    expect(qualitySize(r.qualities[0], r.meta.durationSecs)).toBeNull();
-  });
-
-  it('화질 fps·예상 크기', () => {
-    expect(qualityFps(quality())).toBe('60fps');
-    expect(qualityFps(quality({ frameRate: null }))).toBeNull();
+  it('화질 예상 크기', () => {
     // 8 Mbps × 3600초 / 8 = 3.6e9 B
     expect(qualitySize(quality(), 3600)).toBe('약 3.6GB');
     expect(qualitySize(quality(), 3600, 1024)).toBe('약 3.3GB'); // 1024 진법은 두 단계 자르기(DC-68): floor(floor(3.6e9/1024²)·10/1024) = 33
@@ -284,18 +262,6 @@ describe('shouldSuggestClipboard', () => {
   });
 });
 
-describe('recentSecondLine', () => {
-  it('종류와 날짜 / 종류만 / 종류 없음', () => {
-    expect(recentSecondLine({ kind: 'rewind', date: '2026-10-03 21:00:00' })).toBe(
-      t('recent.meta', { kind: t('kind.liveRewind'), date: '2026. 10. 3.' }),
-    );
-    expect(recentSecondLine({ kind: 'clip', date: null })).toBe(t('kind.clip'));
-    // 모양이 다른 날짜는 날짜 없음과 같다
-    expect(recentSecondLine({ kind: 'vod', date: '어제' })).toBe(t('kind.vod'));
-    expect(recentSecondLine({ kind: null, date: '2026-10-03 21:00:00' })).toBeNull();
-  });
-});
-
 describe('bestQualityIndex', () => {
   it('목록 순서가 아니라 해상도가 가장 높은 행, 같으면 대역폭', () => {
     const q = [
@@ -337,7 +303,6 @@ describe('오디오만 행', () => {
   it('크기 예상은 대역폭 × 길이(128kbps, 1시간)', () => {
     expect(qualitySize(audioQuality(), 3600)).toBe('약 57.6MB');
     expect(qualitySize(audioQuality(), null)).toBeNull();
-    expect(qualityFps(audioQuality())).toBeNull();
   });
 
   it('요청은 화질 키 audio와 문구 deck의 라벨을 싣는다(코어 라벨 "audio"를 저장하지 않는다)', () => {
@@ -400,6 +365,42 @@ describe('downloadBlock', () => {
 
   it('BLOCK_REASON_ID는 넷 모두 다른 id', () => {
     expect(new Set(Object.values(BLOCK_REASON_ID)).size).toBe(4);
+  });
+});
+
+describe('바닥 글과 막힘', () => {
+  it('바닥의 까닭은 본문에 있는 글을 그대로 쓴다', () => {
+    const titles = { ownership: '소유권 제목', checkError: '검사 실패 제목' };
+    expect(footerReasonText('ownership', titles)).toBe('소유권 제목');
+    expect(footerReasonText('emptyName', titles)).toBe(t('filename.empty.help'));
+    expect(footerReasonText('duplicate', titles)).toBe(t('conflict.inQueue'));
+    expect(footerReasonText('noFreeName', titles)).toBe(t('conflict.noFreeName.body'));
+    expect(footerReasonText(null, titles)).toBe('검사 실패 제목');
+    expect(footerReasonText(null, { ownership: null, checkError: null })).toBeNull();
+  });
+
+  it('소유권으로 막는 것은 notOwn·unknown뿐이다', () => {
+    const all: Record<ResolvedDto['ownership'], boolean> = { notOwn: true, unknown: true, own: false, unchecked: false, delegated: false, adminOverride: false };
+    for (const [o, blocks] of Object.entries(all)) expect(ownershipBlocks(o as ResolvedDto['ownership']), o).toBe(blocks);
+  });
+
+  it('충돌 선택의 기본은 늘 아무것도 지우지 않는 쪽이다', () => {
+    expect(DEFAULT_CHOICES).toEqual({ existing: 'number', partialFresh: false, partialOtherFresh: false });
+  });
+
+  it('주소 칸을 지목하는 오류는 형식 오류 하나다', () => {
+    // 오류 코드가 늘면 형 검사가 이 표를 채우게 한다
+    const all: Record<ErrorCode, boolean> = {
+      invalidUrl: true,
+      ...{ api: false, http: false, authRequired: false, noPlayback: false, notLive: false, nothingRecorded: false, encrypted: false },
+      ...{ noQualities: false, qualityNotFound: false, playbackChanged: false, sourceChanged: false, rangeOutOfBounds: false },
+      ...{ rangeUnsupported: false, refreshExhausted: false, unsupported: false, parse: false, lengthMismatch: false, network: false },
+      ...{ diskFull: false, fileTooLarge: false, fileLocked: false, partialRecording: false, io: false, settings: false, cancelled: false },
+      ...{ jobNotFound: false, duplicateOutput: false, invalidInput: false, fileMissing: false, notLoggedIn: false, notOwnContent: false },
+      ...{ ownershipUnknown: false, internal: false },
+    };
+    for (const [code, own] of Object.entries(all)) expect(urlFieldInvalid(code as ErrorCode), code).toBe(own);
+    expect(urlFieldInvalid(null)).toBe(false);
   });
 });
 
@@ -530,142 +531,12 @@ describe('구간 받기 순수 함수(range.md §5)', () => {
   });
 });
 
-describe('metaParts: 맡은 채널 조각(RV7)', () => {
-  it('delegated면 채널 이름 다음에 `맡은 채널` 조각이 붙는다', () => {
-    expect(metaParts(resolved({ ownership: 'delegated' }))).toEqual([
-      '채널이름',
-      t('delegated.title'),
-      '2026. 10. 3. 오후 9:00 방송',
-      '3:12:45',
-    ]);
-  });
-  it('own·unchecked면 없다', () => {
-    expect(metaParts(resolved({ ownership: 'own' }))).not.toContain(t('delegated.title'));
-    expect(metaParts(resolved({ ownership: 'unchecked' }))).not.toContain(t('delegated.title'));
-  });
-});
-
 describe('savedFileName (저장되는 이름)', () => {
   it('이미 확장자로 끝나면 더 붙이지 않는다(셸 output_path_ext와 같다)', () => {
     expect(savedFileName('x', '.m4a')).toBe('x.m4a');
     expect(savedFileName('x.m4a.m4a', '.m4a')).toBe('x.m4a.m4a');
     expect(savedFileName('x.M4A', '.m4a')).toBe('x.M4A');
     expect(savedFileName('x.mp4.mp4', '.mp4')).toBe('x.mp4.mp4');
-  });
-});
-
-describe('구간 편집 모델(range-editor.md §5.2·§5.3, RE-1)', () => {
-  const D = 5400;
-  const ok = (applied: unknown) => ({ ok: true, applied });
-  it('applyDraft §5.2 표', () => {
-    const a = (s: string, e: string, d: number | null) => applyDraft({ start: s, end: e }, d);
-    expect(a('', '', D)).toEqual(ok(null));
-    expect(a('', '', null)).toEqual(ok(null));
-    expect(a('0:10:00', '0:40:00', D)).toEqual(ok({ startMs: 600000, endMs: 2400000 }));
-    expect(a('', '0:40:00', D)).toEqual(ok({ startMs: 0, endMs: 2400000 }));
-    expect(a('0:00:00', '1:30:00', D)).toEqual(ok(null));
-    expect(a('0:10:00', '', D)).toEqual(ok({ startMs: 600000, endMs: 5400000 }));
-    expect(a('0:10:00', '2:00:00', D)).toEqual(ok({ startMs: 600000, endMs: 5400000 }));
-    expect(a('0:10:00', '', null)).toEqual(ok({ startMs: 600000, endMs: null }));
-    expect(a('abc', '', D)).toEqual({ ok: false, error: { field: 'start', kind: 'format' } });
-    expect(a('0:10:00', 'xyz', D)).toEqual({ ok: false, error: { field: 'end', kind: 'format' } });
-    expect(a('0:40:00', '0:10:00', D)).toEqual({ ok: false, error: { field: 'end', kind: 'order' } });
-    expect(a('0:10:00', '0:10:00', D)).toEqual({ ok: false, error: { field: 'end', kind: 'order' } });
-    expect(a('2:00:00', '', D)).toEqual({ ok: false, error: { field: 'start', kind: 'beyond' } });
-    expect(a('2:00:00', '', null)).toEqual(ok({ startMs: 7200000, endMs: null }));
-  });
-  it('applyDraft: 오류는 앞 칸이 먼저', () => {
-    expect(applyDraft({ start: 'abc', end: 'xyz' }, D)).toEqual({ ok: false, error: { field: 'start', kind: 'format' } });
-  });
-  it('applyDraft: 올림 길이(5400.4)에서 끝 칸이 내림 길이이면 영상 끝까지', () => {
-    expect(applyDraft({ start: '0:10:00', end: '1:30:00' }, 5400.4)).toEqual(ok({ startMs: 600000, endMs: 5401000 }));
-  });
-
-  it('draftOf: null → 빈 두 칸, 시작 0 → 빈칸, 끝 없음 → 빈칸', () => {
-    expect(draftOf(null, D)).toEqual({ start: '', end: '' });
-    expect(draftOf({ startMs: 0, endMs: 2400000 }, D)).toEqual({ start: '', end: '0:40:00' });
-    expect(draftOf({ startMs: 600000, endMs: null }, null)).toEqual({ start: '0:10:00', end: '' });
-    expect(draftOf({ startMs: 600000, endMs: 2400000 }, D)).toEqual({ start: '0:10:00', end: '0:40:00' });
-  });
-  it('draftOf: 끝 = 올림 길이이면 빈칸(A21)', () => {
-    expect(draftOf({ startMs: 600000, endMs: 5401000 }, 5400.4)).toEqual({ start: '0:10:00', end: '' });
-    expect(draftOf({ startMs: 600000, endMs: 5400000 }, D)).toEqual({ start: '0:10:00', end: '' });
-  });
-  it('draftOf → applyDraft 왕복이 같은 applied', () => {
-    const cases: Array<[TimeRangeDto | null, number | null]> = [
-      [null, D],
-      [{ startMs: 600000, endMs: 2400000 }, D],
-      [{ startMs: 0, endMs: 2400000 }, D],
-      [{ startMs: 600000, endMs: 5400000 }, D],
-      [{ startMs: 600000, endMs: 5401000 }, 5400.4],
-      [{ startMs: 600000, endMs: null }, null],
-      [{ startMs: 7200000, endMs: null }, null],
-    ];
-    for (const [applied, d] of cases) expect(applyDraft(draftOf(applied, d), d)).toEqual({ ok: true, applied });
-  });
-
-  it('rangeSummary §5.3 표', () => {
-    expect(rangeSummary(null, D)).toBeNull();
-    expect(rangeSummary({ startMs: 600000, endMs: 2400000 }, D)).toEqual({ range: '0:10:00~0:40:00', length: '0:30:00' });
-    expect(rangeSummary({ startMs: 600000, endMs: 5400000 }, D)).toEqual({ range: '0:10:00~1:30:00', length: '1:20:00' });
-    expect(rangeSummary({ startMs: 600000, endMs: null }, null)).toEqual({ range: '0:10:00~', length: null });
-  });
-  it('rangeSummary: 올림 끝은 내림 길이로 보인다', () => {
-    expect(rangeSummary({ startMs: 600000, endMs: 5401000 }, 5400.4)).toEqual({ range: '0:10:00~1:30:00', length: '1:20:00' });
-  });
-  it('rangeSummary: 시작이 내림·올림 길이 사이이면 길이 0 대신 올림 끝을 보인다', () => {
-    // 시작이 내림 길이와 올림 길이 사이이면 길이 0 구간 대신 올림 끝을 그대로 보인다
-    expect(rangeSummary({ startMs: 5400000, endMs: 5401000 }, 5400.4)).toEqual({ range: '1:30:00~1:30:01', length: '0:00:01' });
-  });
-  // UI 개편 DC-42 T42.4: 카드 구간 줄 끝 = 저장될 이름·파일 이름·MP4 제목 끝. Rust naming::range_suffix와 같은 벡터 파일을 읽는다
-  it('rangeSummary: 공유 벡터(crates/core/testdata/range-name-end-vectors.json)의 카드 끝·길이와 이름 끝 숫자가 같다', () => {
-    const v = JSON.parse(readFileSync(resolve(__dirname, '../../../crates/core/testdata/range-name-end-vectors.json'), 'utf8')) as {
-      rows: { startMs: number; endMs: number | null; durationSecs: number | null; card: string; length: string | null; suffix: string }[];
-    };
-    expect(v.rows.length).toBeGreaterThanOrEqual(6);
-    for (const r of v.rows) {
-      const got = rangeSummary({ startMs: r.startMs, endMs: r.endMs }, r.durationSecs);
-      expect(got, JSON.stringify(r)).toEqual({ range: r.card, length: r.length });
-      // 이름 접미사의 끝 숫자(H.MM.SS)는 카드 끝(H:MM:SS)과 같은 시각이다
-      expect(r.suffix.replace(/^ \(|\)$/g, '').replace(/\./g, ':'), JSON.stringify(r)).toBe(r.card);
-    }
-  });
-  it('rangeSummary: 길이를 몰라도 끝이 있으면 그대로', () => {
-    expect(rangeSummary({ startMs: 600000, endMs: 1200000 }, null)).toEqual({ range: '0:10:00~0:20:00', length: '0:10:00' });
-  });
-
-  describe('lengthLine (옛 카드 lengthText 분기)', () => {
-    const size = (secs: number) => `${secs}s크기`;
-    const noSize = () => null;
-    it('전체 + 크기', () => {
-      expect(lengthLine({ error: null, range: null, durationSecs: 600, size })).toBe(
-        t('range.wholeLengthSize.label', { length: formatClock(600), size: '600s크기' }),
-      );
-    });
-    it('전체, 크기 없음', () => {
-      expect(lengthLine({ error: null, range: null, durationSecs: 600, size: noSize })).toBe(
-        t('range.wholeLength.label', { length: formatClock(600) }),
-      );
-    });
-    it('전체 길이 미상 → range.whole.label', () => {
-      expect(lengthLine({ error: null, range: null, durationSecs: null, size })).toBe(t('range.whole.label'));
-      expect(lengthLine({ error: null, range: null, durationSecs: 0, size })).toBe(t('range.whole.label'));
-    });
-    it('구간 + 크기 / 크기 없음', () => {
-      const range = { startMs: 600000, endMs: 1200000 };
-      expect(lengthLine({ error: null, range, durationSecs: 5400, size })).toBe(
-        t('range.lengthSize.label', { length: formatClock(600), size: '600s크기' }),
-      );
-      expect(lengthLine({ error: null, range, durationSecs: 5400, size: noSize })).toBe(
-        t('range.length.label', { length: formatClock(600) }),
-      );
-    });
-    it('끝 미상 구간 → null', () => {
-      expect(lengthLine({ error: null, range: { startMs: 600000, endMs: null }, durationSecs: null, size })).toBeNull();
-    });
-    it('오류 → null (오류 칸에 전체 길이를 말하지 않는다)', () => {
-      expect(lengthLine({ error: { field: 'start', kind: 'format' }, range: null, durationSecs: 600, size })).toBeNull();
-    });
   });
 });
 
@@ -744,9 +615,10 @@ describe('f5 묻기 함수', () => {
     await expect(askFolderBeforeDownload({ start: undefined, cardFolder: '/c', before: base, choices: DEFAULT_CHOICES, pick, recheck: vi.fn() })).rejects.toThrow('창 실패');
   });
 
-  // AC-F5-05 [grep]: 묻기 함수는 정의 하나 + 호출처는 [받기](ResolveCard)뿐이다(예약 등록 f7 F7-M3가 같은 함수를 부른다).
-  // 묻기 제목으로 폴더 창을 여는 곳도 그 카드 하나다(행 [이어받기]·[다시 시작]·모아 받기는 묻지 않는다, DC-F5.4)
-  it('AC-F5-05 묻기 함수 호출처: 정의 1 + ResolveCard 1, 묻기 창 제목은 ResolveCard에만', () => {
+  // AC-F5-05 [grep]: 묻기 함수는 정의 하나 + 호출처는 다운로드 창 하나뿐이다(예약도 같은 함수를 부른다).
+  // 묻기 제목으로 폴더 창을 여는 곳도 거기뿐이다(행 [이어받기]·[다시 시작]·모아 받기는 묻지 않는다, DC-F5.4)
+  it('AC-F5-05 묻기 함수 호출처: 정의 1 + 다운로드 창 1, 묻기 창 제목도 거기에만', () => {
+    const asks = ['components/download/DownloadForm.svelte'];
     const root = fileURLToPath(new globalThis.URL('.', import.meta.url).href);
     const files: string[] = [];
     const walk = (d: string) => {
@@ -758,9 +630,9 @@ describe('f5 묻기 함수', () => {
     };
     walk(root);
     const hits = (re: RegExp) =>
-      files.flatMap((p) => [...readFileSync(p, 'utf8').matchAll(re)].map(() => p.replace(root, '').replaceAll('\\', '/')));
+      files.flatMap((p) => [...readFileSync(p, 'utf8').matchAll(re)].map(() => p.replace(root, '').replaceAll('\\', '/'))).sort();
     expect(hits(/export async function askFolderBeforeDownload\(/g)).toEqual(['receive.ts']);
-    expect(hits(/(?<!function )askFolderBeforeDownload\(/g)).toEqual(['components/receive/ResolveCard.svelte']);
-    expect(hits(/t\('pickFolder\.askTitle'/g)).toEqual(['components/receive/ResolveCard.svelte']);
+    expect(hits(/(?<!function )askFolderBeforeDownload\(/g)).toEqual(asks);
+    expect(hits(/t\('pickFolder\.askTitle'/g)).toEqual(asks);
   });
 });

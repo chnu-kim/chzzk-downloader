@@ -31,8 +31,6 @@ const dto: SettingsDto = {
   useNaverCookies: true,
   naverCookiesSaved: true,
   lastQualityLabel: '1080p',
-  lastUrl: 'https://chzzk.naver.com/video/1',
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -51,6 +49,8 @@ const dto: SettingsDto = {
   askDownloadFolder: false,
   lastAskFolder: null,
   rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
+  guide: 'done',
+  guideTipSeen: true,
 };
 
 const info: AppInfo = {

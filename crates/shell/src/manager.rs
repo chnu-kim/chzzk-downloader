@@ -9,8 +9,8 @@
 //! - **이벤트 순서**: 상태를 바꾸고 저장할 목록을 넘기고 이벤트를 보내는 일을 모두 상태 잠금 안에서 한다. 그래서
 //!   `Added` → `Status(running)` → `Progress`… → `Status(끝)` 순서가 실제 전이 순서와 같고, `subscribe`의
 //!   스냅샷과 그 뒤 이벤트 사이에 빠지거나 겹치는 것이 없다. 잠금 순서는 상태 → sink 하나뿐이다.
-//! - **저장**: `jobs.json`은 상태가 바뀔 때만 쓴다(진행률 틱마다 쓰지 않는다). 잠금 안에서는 목록을 바이트로
-//!   만들어 쓰기 스레드(`writer`)에 넘기기만 하고, `fsync`와 Windows rename 재시도(최대 약 3초 sleep)는 잠금
+//! - **저장**: `jobs.json`은 상태가 바뀔 때만 쓴다(진행률 틱마다 쓰지 않는다). 잠금 안에서는 목록을 복사해
+//!   쓰기 스레드(`writer`)에 넘기기만 하고, 직렬화·`fsync`와 Windows rename 재시도(최대 약 3초 sleep)는 잠금
 //!   밖에서 한다. 디스크가 느려도 진행률 콜백과 command가 상태 잠금에서 기다리지 않는다. 쓰기 스레드는 가장
 //!   최근 목록만 쓴다. 쓰기 실패는 로그만 남기고 작업을 멈추지 않는다(메모리 상태가 기준이고, 다음 전이 때
 //!   다시 쓴다). `quit`은 마지막에 `flush`해 종료 전에 디스크에 닿게 한다.
@@ -27,7 +27,7 @@
 //!   부른다. 끝나는 태스크가 같은 잠금을 잡으므로 잡은 채 기다리면 교착이고, 먼저 지우면 `.part` 잠금 때문에
 //!   `FileLocked`다(코어가 취소 뒤 체크포인트를 쓰는 중일 수도 있다).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
@@ -94,6 +94,10 @@ pub enum JobMoment {
 /// `JobMoment`를 받는 함수. 받기 태스크에서 부르므로 **기다리지 않고** 할 일을 띄우기만 해야 한다.
 pub type JobHook = Arc<dyn Fn(JobMoment) + Send + Sync>;
 
+/// 작업의 그림 주소를 주는 함수(컨텐츠, 녹화한 방송 번호). 상태 잠금 안에서 부르므로 매니저를 다시 부르거나 오래 걸리면
+/// 안 된다.
+pub type JobThumb = Arc<dyn Fn(&ContentRef, Option<u64>) -> Option<String> + Send + Sync>;
+
 /// 벽시계(unix 초). 창 닫기 확인의 예약 수가 읽는다. 시험이 `set_clock`으로 바꿔 끼워 시각을 읽는 순간을 잡는다.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
@@ -111,6 +115,9 @@ pub const MAX_FINISHED: usize = 100;
 
 /// 동시에 녹화할 수 있는 생방송 수(VOD 슬롯과 별개 lane).
 pub const MAX_LIVE: usize = 3;
+
+/// 마친 녹화의 길이를 읽는 제한 시간. 종료가 기다리는 [`QUIT_TIMEOUT`]보다 넉넉히 짧아야 한다.
+const LENGTH_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// 동시 작업 수 범위(코어 `settings::MAX_PARALLEL_DOWNLOADS`와 같다).
 pub const MIN_PARALLEL: u8 = 1;
@@ -333,6 +340,8 @@ struct State {
     next_id: u64,
     next_seq: u64,
     sink: Option<Box<dyn EventSink>>,
+    /// 화면에 주는 작업마다 그림 주소를 채운다(앱이 한 번 넣는다)
+    thumb: Option<JobThumb>,
     max_running: usize,
     scheduler_enabled: bool,
     /// 마지막 `quit`이 멈춘(그때 `running`이던) 작업. `cancel_quit`이 이것만 되살린다(A4, D7)
@@ -349,8 +358,40 @@ struct State {
 
 impl State {
     fn emit(&mut self, e: JobEvent) {
+        let e = self.with_thumb(e);
+        self.deliver(|s| s.send(e));
+    }
+
+    /// 상태가 바뀌지 않은 레코드 갱신([`EventSink::refresh`]).
+    fn emit_refresh(&mut self, e: JobEvent) {
+        let e = self.with_thumb(e);
+        self.deliver(|s| s.refresh(e));
+    }
+
+    /// 화면에 줄 작업. 그림 주소는 작업에 저장하지 않고 줄 때마다 채운다.
+    fn shown(&self, mut job: JobDto) -> JobDto {
+        job.thumb = self
+            .thumb
+            .as_ref()
+            .and_then(|f| f(&job.content, job.live_id));
+        job
+    }
+
+    fn with_thumb(&self, e: JobEvent) -> JobEvent {
+        match e {
+            JobEvent::Added { job } => JobEvent::Added {
+                job: self.shown(job),
+            },
+            JobEvent::Status { job } => JobEvent::Status {
+                job: self.shown(job),
+            },
+            e @ (JobEvent::Progress { .. } | JobEvent::Removed { .. } | JobEvent::Chat { .. }) => e,
+        }
+    }
+
+    fn deliver(&mut self, send: impl FnOnce(&dyn EventSink) -> bool) {
         if let Some(s) = &self.sink
-            && !s.send(e)
+            && !send(&**s)
         {
             tracing::debug!("이벤트 구독자가 사라져 비운다");
             self.sink = None;
@@ -362,6 +403,8 @@ impl State {
             v: JOBS_VERSION,
             next_id: self.next_id,
             jobs: self.jobs.values().map(|j| j.rec.clone()).collect(),
+            // 저장할 때 쓰기 스레드가 채운다
+            unrecorded: Vec::new(),
         }
     }
 
@@ -371,7 +414,7 @@ impl State {
     }
 
     fn snapshot(&self) -> Vec<JobDto> {
-        self.jobs.values().map(Job::dto).collect()
+        self.jobs.values().map(|j| self.shown(j.dto())).collect()
     }
 
     /// 사용자에게 보이는 작업(지우는 중이 아닌 것).
@@ -514,12 +557,94 @@ pub fn output_key(p: &Path) -> String {
     }
 }
 
+/// 목록에서 빠졌지만 받은 기록에 저장된 것을 아직 확인하지 못한 완료 작업. 상태 잠금을 쥔 채 잠가도 된다(반대는 안 된다).
+#[derive(Clone, Default)]
+struct Unrecorded(Arc<Mutex<Vec<JobRecord>>>);
+
+impl Unrecorded {
+    fn lock(&self) -> MutexGuard<'_, Vec<JobRecord>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// 받은 기록이 디스크에 닿기를 기다린다. 닿지 못했으면 남은 완료를 `file`에 함께 적는다.
+    fn settle(&self, library: &Library, file: &mut JobsFile) {
+        let waiting = self.lock().clone();
+        match library.flush_checked() {
+            Ok(()) => self
+                .lock()
+                .retain(|j| !waiting.iter().any(|w| same_completion(w, j))),
+            Err(_) => file.unrecorded = self.lock().clone(),
+        }
+    }
+}
+
+/// 완료 작업의 파일 자리를 바꾼다. 받다 만 채팅이 있으면 그 자리가 `output`에서 나오므로 그대로 두고 `false`다.
+fn move_record(rec: &mut JobRecord, to: &Path) -> bool {
+    let chat_pending = rec.chat.as_ref().is_some_and(|c| {
+        c.partial_bytes.is_some() || matches!(c.phase, ChatPhase::Waiting | ChatPhase::Running)
+    });
+    if rec.status != JobStatus::Completed || chat_pending {
+        return false;
+    }
+    rec.output = to.to_path_buf();
+    rec.missing = false;
+    rec.output_replaced = false;
+    true
+}
+
+/// 완료 작업의 자리를 그 기록의 자리로 맞추고 바뀐 작업을 준다. 기록이 디스크에 닿은 뒤에만 작업을 옮기므로 둘이 다르면 기록이
+/// 새것이다. `relinked`는 방금 이은 기록이고, 앱을 열 때는(`None`) 자리가 다른 것 모두다(기록만 저장되고 꺼졌다).
+/// 채팅 때문에 옛 자리에 남는 작업은 `Library::fill`이 건너뛴다.
+fn follow_records(
+    jobs: &mut BTreeMap<JobId, Job>,
+    records: &[Arc<LibraryRecord>],
+    relinked: Option<&[u64]>,
+) -> Vec<JobDto> {
+    let mut moved = Vec::new();
+    for j in jobs.values_mut().filter(|j| !j.removing && !j.chat_alive) {
+        if let Some(r) = record_of(&j.rec, records)
+            && !r.replaced
+            && relinked.map_or(r.output != j.rec.output, |ids| ids.contains(&r.id))
+            && move_record(&mut j.rec, &r.output)
+        {
+            moved.push(j.dto());
+        }
+    }
+    moved
+}
+
+/// 이 완료의 기록: 이 완료가 만든 것, 없으면 같은 파일을 다시 받아 이 완료를 대신한 것.
+fn record_of<'a>(
+    j: &JobRecord,
+    records: &'a [Arc<LibraryRecord>],
+) -> Option<&'a Arc<LibraryRecord>> {
+    if j.status != JobStatus::Completed {
+        return None;
+    }
+    let finished_at = j.finished_at.unwrap_or(j.created_at);
+    let key = output_key(&j.output);
+    records
+        .iter()
+        .find(|r| r.job_id == j.id.0 && r.finished_at == finished_at)
+        .or_else(|| {
+            records.iter().rev().find(|r| {
+                r.same_content(&j.content, j.range)
+                    && (output_key(&r.output) == key || r.was_at(&j.output, finished_at))
+            })
+        })
+}
+
+fn same_completion(a: &JobRecord, b: &JobRecord) -> bool {
+    a.id == b.id && a.finished_at == b.finished_at
+}
+
 struct Inner<B> {
     client: ClientFn<B>,
     runtime: Handle,
     state: Mutex<State>,
-    writer: Writer<Vec<u8>>,
+    writer: Writer<JobsFile>,
     library: Option<Library>,
+    unrecorded: Unrecorded,
     /// 속도 상한 값(rate-limit.md §3.3). 꺼져 있어도 늘 작업에 붙여, 받는 중에 켜도 다음 조각부터 걸린다.
     total_knob: RateKnob,
     job_knob: RateKnob,
@@ -600,6 +725,7 @@ impl<B: Backend> DownloadManager<B> {
             next_id: file.next_id,
             next_seq: 0,
             sink: None,
+            thumb: None,
             max_running: clamp_parallel(cfg.max_parallel),
             scheduler_enabled: true,
             quit_stopped: Vec::new(),
@@ -620,16 +746,23 @@ impl<B: Backend> DownloadManager<B> {
         }
         // 자동 이어받기로 새 완료가 생겨 오래된 완료를 밀어내기 전에 옮긴다
         if let Some(l) = &cfg.library {
-            l.fill(st.jobs.values().map(|j| &j.rec));
+            follow_records(&mut st.jobs, &l.records(), None);
+            l.fill(
+                file.unrecorded
+                    .iter()
+                    .chain(st.jobs.values().map(|j| &j.rec)),
+            );
         }
+        let unrecorded = Unrecorded(Arc::new(Mutex::new(file.unrecorded)));
         let writer = {
             let (store, library) = (cfg.store, cfg.library.clone());
-            Writer::spawn("jobs-writer", "작업 목록", move |bytes: Vec<u8>| {
+            let unrecorded = unrecorded.clone();
+            Writer::spawn("jobs-writer", "작업 목록", move |mut file: JobsFile| {
                 // 받은 기록이 먼저 디스크에 닿는다: 목록에서 뺀 완료가 어디에도 없는 순간을 만들지 않는다
                 if let Some(l) = &library {
-                    l.flush();
+                    unrecorded.settle(l, &mut file);
                 }
-                store.write_bytes(&bytes)
+                store.save(&file)
             })
         };
         let total_knob = RateKnob::new(rate_value(cfg.total_rate_limit));
@@ -639,6 +772,7 @@ impl<B: Backend> DownloadManager<B> {
             state: Mutex::new(st),
             writer,
             library: cfg.library,
+            unrecorded,
             shared: Throttle::new(total_knob.clone()),
             total_knob,
             job_knob: RateKnob::new(rate_value(cfg.job_rate_limit)),
@@ -669,22 +803,21 @@ impl<B: Backend> DownloadManager<B> {
         self.inner.library.as_ref()
     }
 
-    /// 받은 기록 `r`과 같은 파일을 만든 완료 작업. 기록을 지울 때 함께 목록에서 빼지 않으면 다음 시작이 되살린다.
+    /// 받은 기록 `r`과 같은 파일을 만든 완료 작업.
     pub(crate) fn completed_of(&self, r: &LibraryRecord) -> Vec<JobId> {
-        let key = output_key(&r.output);
-        self.inner
-            .lock()
-            .jobs
+        let st = self.inner.lock();
+        let records = self.library().map(Library::records).unwrap_or_default();
+        st.jobs
             .values()
-            .map(|j| &j.rec)
-            .filter(|j| {
-                j.status == JobStatus::Completed
-                    && (j.id.0 == r.job_id
-                        && j.finished_at.unwrap_or(j.created_at) == r.finished_at
-                        || r.same_content(&j.content, j.range) && output_key(&j.output) == key)
-            })
-            .map(|j| j.id)
+            .filter(|j| record_of(&j.rec, &records).is_some_and(|o| o.id == r.id))
+            .map(|j| j.rec.id)
             .collect()
+    }
+
+    /// 받은 기록을 지운 완료 작업들을 목록에서 뺀다. 채팅을 받고 있거나 받다 만 작업은 남긴다: 이어받을 파일이 있다
+    /// (`clear_finished`와 같은 판정). 디스크의 파일은 아무것도 건드리지 않는다.
+    pub(crate) fn drop_completed(&self, ids: &[JobId]) {
+        self.drop_records(|j| j.rec.status == JobStatus::Completed && ids.contains(&j.rec.id));
     }
 
     /// 지금 목록(재동기화용 스냅샷, id 순).
@@ -732,6 +865,32 @@ impl<B: Backend> DownloadManager<B> {
     pub fn set_job_hook(&self, hook: JobHook) {
         if self.inner.job_hook.set(hook).is_err() {
             tracing::warn!("작업 알림 함수를 이미 넣었다");
+        }
+    }
+
+    /// 작업의 그림 주소를 주는 함수를 넣는다(앱이 `App::open`에서 한 번).
+    pub fn set_job_thumb(&self, thumb: JobThumb) {
+        self.inner.lock().thumb = Some(thumb);
+    }
+
+    /// 녹화한 방송의 그림을 남긴 뒤 부를 함수: 그 방송의 작업을 화면에 다시 보낸다. 매니저를 붙잡지 않는다(그림 서비스가
+    /// 쥐고 있어도 앱이 닫힌다).
+    pub(crate) fn live_thumb_saved(&self) -> impl Fn(u64) + Send + Sync + use<B> {
+        let inner = Arc::downgrade(&self.inner);
+        move |live_id| {
+            let Some(inner) = inner.upgrade() else {
+                return;
+            };
+            let mut st = inner.lock();
+            let jobs: Vec<JobDto> = st
+                .jobs
+                .values()
+                .filter(|j| !j.removing && j.is_live() && j.rec.facts.live_id == Some(live_id))
+                .map(Job::dto)
+                .collect();
+            for job in jobs {
+                st.emit_refresh(JobEvent::Status { job });
+            }
         }
     }
 
@@ -1005,7 +1164,7 @@ impl<B: Backend> DownloadManager<B> {
         self.inner.save(&st);
         st.emit(JobEvent::Added { job: dto });
         self.inner.pump(&mut st);
-        Ok(st.jobs[&id].dto())
+        Ok(st.shown(st.jobs[&id].dto()))
     }
 
     /// 최종 경로와 충돌을 미리 본다(§6.4). 폴더 규칙은 `enqueue`와 같다.
@@ -1639,7 +1798,7 @@ impl<B: Backend> DownloadManager<B> {
             };
             if records_only {
                 st.chat.remove(id);
-                st.jobs.remove(&id);
+                self.inner.drop_job(&mut st, id);
                 self.inner.save(&st);
                 st.emit(JobEvent::Removed { id });
                 return Ok(());
@@ -1706,7 +1865,7 @@ impl<B: Backend> DownloadManager<B> {
                     tracing::info!(job = id.0, "다른 작업의 .part라 레코드만 지웠다");
                 }
                 st.chat.remove(id);
-                if st.jobs.remove(&id).is_some() {
+                if self.inner.drop_job(&mut st, id) {
                     self.inner.save(&st);
                     st.emit(JobEvent::Removed { id });
                 }
@@ -1744,18 +1903,23 @@ impl<B: Backend> DownloadManager<B> {
 
     /// `completed`·`skipped`를 모두 지운다(파일은 둔다). 받은 `.part`가 남은 `skipped`는 남긴다(`Job::clearable`).
     pub fn clear_finished(&self) {
+        self.drop_records(|_| true);
+    }
+
+    /// 레코드만 지워도 되는 작업(`Job::clearable`) 중 `pick`이 고른 것을 목록에서 뺀다.
+    fn drop_records(&self, pick: impl Fn(&Job) -> bool) {
         let mut st = self.inner.lock();
         let ids: Vec<JobId> = st
             .jobs
             .values()
-            .filter(|j| j.clearable())
+            .filter(|j| j.clearable() && pick(j))
             .map(|j| j.rec.id)
             .collect();
         if ids.is_empty() {
             return;
         }
         for id in ids {
-            st.jobs.remove(&id);
+            self.inner.drop_job(&mut st, id);
             st.emit(JobEvent::Removed { id });
         }
         self.inner.save(&st);
@@ -1770,7 +1934,7 @@ impl<B: Backend> DownloadManager<B> {
 
     /// 완료 작업의 최종 파일이 있는지 [열기]·[폴더에서 보기]가 본 결과를 적는다(UI 개편 DC-55 (4)). 값이 바뀔 때만 작업 이벤트를
     /// 한 번 보낸다(같은 결과를 되풀이해 눌러도 이벤트 0). 완료가 아니거나 지우는 중이면 아무것도 하지 않는다.
-    /// `missing`은 저장하지 않는다(`serde(skip)`): 재시작 뒤에는 `reconcile`이 다시 계산한다.
+    /// `missing`은 저장하지 않는다(`serde(skip)`): 재시작 뒤에는 연 다음의 파일 확인(`library_files`)이 다시 적는다.
     pub fn set_missing(&self, id: JobId, missing: bool) {
         let mut st = self.inner.lock();
         let Ok(job) = st.visible(id) else {
@@ -1781,7 +1945,54 @@ impl<B: Backend> DownloadManager<B> {
         }
         job.rec.missing = missing;
         let dto = job.dto();
-        st.emit(JobEvent::Status { job: dto });
+        st.emit_refresh(JobEvent::Status { job: dto });
+    }
+
+    /// 완료 작업의 최종 파일 자리(지우는 중인 것 제외). 시작 뒤의 파일 확인이 쓴다.
+    pub(crate) fn completed_outputs(&self) -> Vec<PathBuf> {
+        self.inner
+            .lock()
+            .jobs
+            .values()
+            .filter(|j| !j.removing && j.rec.status == JobStatus::Completed)
+            .map(|j| j.rec.output.clone())
+            .collect()
+    }
+
+    /// 파일을 확인한 결과를 그 자리의 완료 작업에 적는다. 열쇠는 [`output_key`], 값은 파일이 없는가다. 확인하는 사이 자리가
+    /// 바뀐 작업은 열쇠가 맞지 않아 그대로다.
+    pub(crate) fn note_files(&self, missing: &HashMap<String, bool>) {
+        if missing.is_empty() {
+            return;
+        }
+        let ids: Vec<(JobId, bool)> = {
+            let st = self.inner.lock();
+            st.jobs
+                .values()
+                .filter(|j| j.rec.status == JobStatus::Completed)
+                .filter_map(|j| Some((j.rec.id, *missing.get(&output_key(&j.rec.output))?)))
+                .collect()
+        };
+        for (id, missing) in ids {
+            self.set_missing(id, missing);
+        }
+    }
+
+    /// 다시 이은 받은 기록 `ids`의 완료 작업을 그 기록의 **지금** 자리로 옮겨 적는다(파일은 건드리지 않는다). 부르는 쪽이 이은
+    /// 자리를 받지 않는다: 그 사이 사용자가 다른 파일을 골랐으면 그것이 새것이고, 누가 늦게 불러도 결과가 같다.
+    pub(crate) fn follow_relinked(&self, ids: &[u64]) {
+        let Some(library) = self.library() else {
+            return;
+        };
+        let mut st = self.inner.lock();
+        let moved = follow_records(&mut st.jobs, &library.records(), Some(ids));
+        if moved.is_empty() {
+            return;
+        }
+        self.inner.save(&st);
+        for job in moved {
+            st.emit_refresh(JobEvent::Status { job });
+        }
     }
 
     /// 앱 종료 준비. 새 작업을 시작하지 않고, 받는 중인 작업을 모두 멈춰 최대 `timeout`까지 기다린다.
@@ -2002,6 +2213,7 @@ impl<B: Backend> Inner<B> {
     /// 멈춘 작업을 다시 줄 세운다.
     fn requeue(&self, job: &mut Job, seq: u64, restart: bool) {
         job.admit_on_start = false;
+        self.keep_unrecorded(&job.rec);
         let r = &mut job.rec;
         if r.status == JobStatus::Skipped {
             r.on_existing = OnExisting::Overwrite;
@@ -2017,6 +2229,14 @@ impl<B: Backend> Inner<B> {
                     restart: true,
                     ..ChatState::waiting(c.subtitle, c.on_existing)
                 };
+            }
+        }
+        // 녹화는 이어받지 않는다: 다음 실행은 받은 만큼 마무리하거나 처음부터 새로 녹화한다. 앞선 실행의 진행률이 남으면 화면이
+        // 마무리를 '녹화 중'으로, 시작 시각이 남으면 새 녹화를 마무리로 읽는다(생방송 탭, app.md 992)
+        if matches!(r.content, ContentRef::Live { .. }) {
+            job.last_progress = None;
+            if r.partial_bytes.is_none() {
+                r.recording_started_at = None;
             }
         }
         r.set_status(JobStatus::Queued, 0);
@@ -2035,11 +2255,24 @@ impl<B: Backend> Inner<B> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// 목록을 바이트로 만들어 쓰기 스레드에 넘긴다(잠금 안에서 불러 제출 순서 = 전이 순서). 막지 않는다.
+    /// 목록을 쓰기 스레드에 넘긴다(잠금 안에서 불러 제출 순서 = 전이 순서). 막지 않는다.
     fn save(&self, st: &State) {
-        match JobStore::encode(&st.file()) {
-            Ok(bytes) => self.writer.submit(bytes),
-            Err(e) => tracing::warn!(error = %e, "작업 목록을 직렬화하지 못했다"),
+        self.writer.submit(st.file());
+    }
+
+    /// 작업을 목록에서 뺀다. 있었으면 `true`.
+    fn drop_job(&self, st: &mut State, id: JobId) -> bool {
+        let Some(job) = st.jobs.remove(&id) else {
+            return false;
+        };
+        self.keep_unrecorded(&job.rec);
+        true
+    }
+
+    /// 완료가 작업 목록에서 사라지기 직전에 부른다. 받은 기록에 저장된 것을 확인할 때까지 따로 둔다.
+    fn keep_unrecorded(&self, rec: &JobRecord) {
+        if rec.status == JobStatus::Completed && self.library.is_some() {
+            self.unrecorded.lock().push(rec.clone());
         }
     }
 
@@ -2176,6 +2409,16 @@ impl<B: Backend> Inner<B> {
         }
     }
 
+    /// 마친 녹화의 길이. `finish`가 받은 기록에 옮긴다.
+    fn note_recorded_length(&self, id: JobId, run: u64, secs: f64) {
+        let mut st = self.lock();
+        if let Some(j) = st.jobs.get_mut(&id)
+            && j.run == run
+        {
+            j.rec.facts.duration_secs = Some(secs);
+        }
+    }
+
     fn on_progress(&self, id: JobId, run: u64, p: &Progress) {
         let dto = ProgressDto::from(p);
         let mut st = self.lock();
@@ -2189,6 +2432,7 @@ impl<B: Backend> Inner<B> {
         // 이번 실행이 첫 조각을 받았다. 끊긴 녹화를 마무리하는 실행은 `live`가 없어 앞선 시작 시각을 지킨다
         let started = p.live.is_some() && !std::mem::replace(&mut j.live_started, true);
         let mut moment = None;
+        let mut shown = None;
         if started {
             j.rec.recording_started_at = Some(now_secs());
             if let (ContentRef::Live { channel_id }, Some(live_id)) =
@@ -2199,7 +2443,12 @@ impl<B: Backend> Inner<B> {
                     live_id,
                 });
             }
+            shown = Some(j.dto());
             self.save(&st);
+        }
+        // 진행률만으로는 화면이 녹화를 시작한 시각을 모른다
+        if let Some(job) = shown {
+            st.emit_refresh(JobEvent::Status { job });
         }
         st.emit(JobEvent::Progress { id, progress: dto });
         drop(st);
@@ -2219,6 +2468,7 @@ impl<B: Backend> Inner<B> {
     /// 멈췄으면(`paused`) 그 상태를 그대로 둔다(80).
     fn finish(self: &Arc<Self>, id: JobId, run: u64, end: End) {
         let mut completed = None;
+        let mut recorded = false;
         let mut st = self.lock();
         if let Some(job) = st.jobs.get_mut(&id) {
             if job.run != run {
@@ -2316,9 +2566,7 @@ impl<B: Backend> Inner<B> {
             }
             let dto = job.dto();
             // 정리(`prune_finished`)보다 먼저 적는다. 완료가 아니면 아무것도 하지 않는다
-            if let Some(l) = &self.library {
-                l.add(&job.rec);
-            }
+            recorded = self.library.as_ref().is_some_and(|l| l.add(&job.rec));
             if job.rec.status == JobStatus::Completed && !job.is_live() {
                 completed = Some(JobMoment::Completed(job.rec.content.clone()));
             }
@@ -2348,6 +2596,9 @@ impl<B: Backend> Inner<B> {
         self.pump(&mut st);
         self.chat_pump(&mut st);
         drop(st);
+        if recorded && let Some(l) = &self.library {
+            l.notify();
+        }
         self.notify(completed);
     }
 
@@ -2616,7 +2867,7 @@ impl<B: Backend> Inner<B> {
         finished.sort_unstable();
         let extra = finished.len() - MAX_FINISHED;
         for (_, id) in finished.into_iter().take(extra) {
-            st.jobs.remove(&id);
+            self.drop_job(st, id);
             st.emit(JobEvent::Removed { id });
         }
     }
@@ -2680,12 +2931,38 @@ fn stage_of(last: Option<&ProgressDto>) -> Stage {
     }
 }
 
+/// 마친 녹화 파일의 길이(초). 생방송은 조회로 길이를 알 수 없어 만든 파일에서 읽는다. 읽지 못하면 `None`이고 녹화는
+/// 그대로 완료다.
+///
+/// 멈춘 드라이브에서 돌아오지 않는 읽기가 런타임의 스레드를 차지하지 않게 따로 띄운다.
+async fn recorded_length(path: PathBuf) -> Option<f64> {
+    let (tx, read) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("recorded-length".into())
+        .spawn(move || {
+            let _ = tx.send(chzzk_core::read_duration(&path));
+        })
+        .map_err(|e| tracing::warn!(error = %e, "녹화한 파일의 길이를 읽을 스레드를 띄우지 못했다"))
+        .ok()?;
+    match tokio::time::timeout(LENGTH_TIMEOUT, read).await {
+        Ok(Ok(Ok(secs))) => secs,
+        Ok(Ok(Err(e))) => {
+            tracing::warn!(kind = ?e.kind(), "녹화한 파일의 길이를 읽지 못했다");
+            None
+        }
+        Ok(Err(_)) | Err(_) => {
+            tracing::warn!("녹화한 파일의 길이를 제한 시간 안에 읽지 못했다");
+            None
+        }
+    }
+}
+
 /// 코어를 부르기 전에 할 일.
 struct Before {
     /// "처음부터": `.part`를 지운다
     discard: bool,
     /// 새 녹화: 주인 기록의 저장을 확인한다
-    confirm: Option<Flusher<Vec<u8>>>,
+    confirm: Option<Flusher<JobsFile>>,
     /// "처음부터"인 채팅 작업의 영상 번호: 받다 만 채팅 파일도 지운다
     chat_video: Option<u64>,
     /// 예약이 풀려 시작하는 작업: 받기 전에 다시 하는 판정(f7 DC-F7.14)
@@ -2755,6 +3032,7 @@ async fn run_download<B: Backend>(
         }
         inner.discarded(id, run);
     }
+    let live = matches!(req.content, ContentRef::Live { .. });
     let cb = Arc::clone(&inner);
     let on_progress = move |p: Progress| cb.on_progress(id, run, &p);
     let outcome = match prefetched {
@@ -2765,6 +3043,12 @@ async fn run_download<B: Backend>(
         }
         None => client.download(req, cancel, &on_progress).await,
     };
+    if live
+        && let Ok(DownloadOutcome::Completed { path, .. }) = &outcome
+        && let Some(secs) = recorded_length(path.clone()).await
+    {
+        inner.note_recorded_length(id, run, secs);
+    }
     match outcome {
         Ok(o) => End::Done(o),
         Err(Error::Cancelled) => End::Cancelled,

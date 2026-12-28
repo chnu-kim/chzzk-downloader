@@ -190,6 +190,11 @@ mod tests {
 
     fn job(id: u64, status: JobStatus) -> JobDto {
         JobDto {
+            content: chzzk_core::ContentRef::Video { video_no: id },
+            live_id: None,
+            thumb: None,
+            broadcast_at: None,
+            recording_started_at: None,
             scheduled_at: None,
             id: JobId(id),
             url: String::new(),

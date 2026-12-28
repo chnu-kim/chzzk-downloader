@@ -1,5 +1,5 @@
-// 받기 화면 테스트용 DTO.
-import type { OutputCheck, QualityDto, ResolvedDto } from '../lib/bindings';
+// 화면 테스트용 DTO.
+import type { LibraryRecordDto, OutputCheck, QualityDto, ResolvedDto, SettingsDto } from '../lib/bindings';
 
 export function quality(over: Partial<QualityDto> = {}): QualityDto {
   return {
@@ -53,6 +53,7 @@ export function resolved(over: Partial<ResolvedDto> = {}): ResolvedDto {
     defaultQualityIndex: 0,
     suggestedFileName: '[251003] 채널이름 - 금요 노가리 방송',
     ownership: 'unchecked',
+    thumb: null,
     ...over,
   };
 }
@@ -90,6 +91,68 @@ export function liveResolved(over: Partial<ResolvedDto> = {}): ResolvedDto {
     suggestedFileName: '[생방송 261016-2100] 채널이름 - 오늘 저녁 생방송',
     ...over,
   });
+}
+
+/** 설정 기본값. 처음 안내는 끝난 것으로 둔다(안내 카드가 다른 화면을 덮지 않게) */
+export function settingsDto(over: Partial<SettingsDto> = {}): SettingsDto {
+  return {
+    downloadFolder: null,
+    effectiveDownloadFolder: '/Movies/VOD Clip Downloader',
+    useNaverCookies: false,
+    naverCookiesSaved: false,
+    lastQualityLabel: null,
+    segmentConcurrency: 4,
+    maxParallelDownloads: 2,
+    autoResumeInterrupted: false,
+    importedFrom: null,
+    textScale: 'default',
+    theme: 'system',
+    keepAwake: true,
+    embedMetadata: true,
+    saveChat: false,
+    chatSubtitle: 'ass',
+    fileNameTemplate: null,
+    totalRateLimit: null,
+    jobRateLimit: null,
+    notifyCompleted: true,
+    notifyProblems: true,
+    askDownloadFolder: false,
+    lastAskFolder: null,
+    rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
+    guide: 'done',
+    guideTipSeen: true,
+    ...over,
+  };
+}
+
+/** 받은 기록 하나: 영상 전체를 다운로드한 파일. 영상 번호와 작업 번호는 기록 번호와 같다 */
+export function libraryRecord(id: number, over: Partial<LibraryRecordDto> = {}): LibraryRecordDto {
+  return {
+    id,
+    jobId: id,
+    content: { kind: 'video', videoNo: id },
+    channelId: null,
+    channelName: '채널이름',
+    title: `영상 ${id}`,
+    origin: 'downloaded',
+    playbackKind: 'progressive',
+    qualityLabel: '1080p',
+    audioOnly: false,
+    range: null,
+    rangeUnknown: false,
+    output: `/v/${id}.mp4`,
+    drive: null,
+    bytes: 1_073_741_824,
+    finishedAt: 1_767_322_800 + id,
+    broadcastAt: null,
+    publishedAt: null,
+    durationSecs: 3600,
+    live: null,
+    replaced: false,
+    thumb: null,
+    linkedVideo: null,
+    ...over,
+  };
 }
 
 export function check(over: Partial<OutputCheck> = {}): OutputCheck {

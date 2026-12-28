@@ -42,8 +42,6 @@ const settings: SettingsDto = {
   useNaverCookies: true,
   naverCookiesSaved: true,
   lastQualityLabel: '1080p',
-  lastUrl: 'https://example.invalid/video/1',
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -63,6 +61,8 @@ const settings: SettingsDto = {
   lastAskFolder: 'D:\\Picked',
   // 시각은 다른 값과 겹치지 않는 수로 둔다(본문에 나오지 않는지 본다, DC-F7.14)
   rateWindow: { enabled: true, start: 1381, end: 361, totalRateLimit: 2097152 },
+  guide: 'done',
+  guideTipSeen: true,
 };
 
 const st = (...s: JobStatus[]) => s.map((status) => ({ status }));
@@ -116,6 +116,8 @@ const GOLDEN = [
   '  notifyProblems: off',
   '  askDownloadFolder: on',
   '  rateWindow: on, totalRateLimit 2097152',
+  '  guide: done',
+  '  guideTipSeen: on',
   'time: 2026-10-05T00:00:00.000Z',
 ];
 
@@ -243,6 +245,11 @@ function leakyJob(i: number, status: JobStatus): JobDto {
     chat: null,
     // 예약 시각(f7): 진단에 싣지 않는다(DC-F7.14 deny). 본문에서 찾을 수 있게 다른 숫자와 겹치지 않는 값
     scheduledAt: SCHEDULE_MARK + i,
+    content: { kind: 'clip', clipId: MARK },
+    liveId: null,
+    thumb: `thumb://localhost/${MARK}`,
+    broadcastAt: MARK,
+    recordingStartedAt: SCHEDULE_MARK + i,
   };
 }
 
@@ -256,15 +263,13 @@ describe('누출 표지(AC-F3-01, DC-F3.1·F3.7)', () => {
       dataDir: path,
       logDir: path,
       defaultDownloadFolder: path,
-      legacyCandidate: { dir: path, recentCount: 1, hasCookies: true, cookiesOff: false },
+      legacyCandidate: { dir: path, hasCookies: true, cookiesOff: false },
     };
     const leakySettings: SettingsDto = {
       ...settings,
       downloadFolder: path,
       effectiveDownloadFolder: path,
       lastQualityLabel: `${MARK}p`,
-      lastUrl: `https://example.invalid/${MARK}`,
-      recentVods: [{ url: `https://example.invalid/${MARK}`, title: `${MARK} vod`, kind: null, date: MARK }],
       importedFrom: path,
       fileNameTemplate: `{title}-${MARK}`,
       // 묻기 창에서 고른 폴더(f5 AC-F5-16)

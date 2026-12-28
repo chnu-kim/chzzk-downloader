@@ -2,10 +2,13 @@
 // 값 저장·화면별 흐름은 settings·rate-window·schedule·after-done.spec.ts가 본다.
 import type { Locator, Page } from '@playwright/test';
 import { resolved } from '../src/test/fixtures';
+import { job } from '../src/test/jobFixtures';
 import { t } from './copy';
-import { expect, test, type App } from './fixtures';
+import { dialogOf } from './download-window';
+import { expect, openDownload, openJobs, openWithJobs, test, type App } from './fixtures';
 import { activeOption, listOf } from './select';
 
+const paused = job(1, { title: '멈춘 영상', status: 'paused', partialBytes: 1_288_490_189 });
 const combo = (p: Page, name: string) => p.getByRole('combobox', { name, exact: true });
 async function openSettings({ page }: App) {
   await page.getByRole('button', { name: t('header.settings') }).click();
@@ -94,7 +97,8 @@ test('키보드 전 과정: Tab으로 닿아 열고, 움직이고, 글자로 찾
   expect(await app.args('update_settings')).toEqual([{ patch: { totalRateLimit: 1_000_000 } }, { patch: { totalRateLimit: 2_000_000 } }]);
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Escape');
-  await expect(page.getByLabel(t('url.label'))).toBeFocused();
+  // 들어온 단추로 돌아온다
+  await expect(page.getByRole('button', { name: t('header.settings') })).toBeFocused();
 });
 
 test('마우스: 올리기는 값을 바꾸지 않고, 칸 다시 누르기·바깥 누르기·휠 스크롤·창 크기 바꾸기로 닫힌다', async ({ app }) => {
@@ -131,7 +135,7 @@ test('마우스: 올리기는 값을 바꾸지 않고, 칸 다시 누르기·바
 
 test('폭: 어떤 값을 골라도 칸 폭이 그대로이고 가장 긴 선택지가 잘리지 않는다', async ({ app }) => {
   const { page } = app;
-  await app.open({ resolve: { [resolved().url]: resolved() } });
+  await openWithJobs(app, { jobs: [paused] });
   const sel = combo(page, t('afterDone.label'));
   const width = async () => (await sel.boundingBox())!.width;
   const w = await width();
@@ -177,22 +181,26 @@ for (const c of [
   });
 }
 
-test('카드의 예약 시각과 목록 제목 줄: 최소 창에서 목록이 고정 줄에 덮이지 않는다', async ({ app }) => {
+test('다운로드 창의 예약 시각과 목록 제목 줄: 최소 창에서 목록이 고정 줄에 덮이지 않는다', async ({ app }) => {
   const { page } = app;
   await page.setViewportSize({ width: 720, height: 520 });
   const r = resolved();
-  await app.open({ resolve: { [r.url]: r } });
-  await page.getByLabel(t('url.label')).fill(r.url);
-  await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: t('card.schedule') }).click();
+  await app.open({ resolve: { [r.url]: r }, jobs: [paused] });
+  await openDownload(app, r.url);
+  const when = dialogOf(app).getByRole('combobox', { name: new RegExp(`^${t('download.when')}`) });
+  await when.click();
+  await expectListInView(when);
+  await listOf(when).getByRole('option', { name: t('schedule.confirm') }).click();
   const hour = combo(page, t('schedule.hour'));
   await hour.click();
   await expectListInView(hour);
-  // Esc는 목록만 닫고 펼침은 남는다, 한 번 더면 펼침이 닫힌다
+  // Esc는 목록만 닫고 창은 남는다, 한 번 더면 창이 닫힌다
   await page.keyboard.press('Escape');
+  await expect(listOf(hour)).toHaveCount(0);
   await expect(hour).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(hour).toHaveCount(0);
+  await expect(dialogOf(app)).toHaveCount(0);
+  await openJobs(app);
   const after = combo(page, t('afterDone.label'));
   await after.scrollIntoViewIfNeeded();
   await after.click();

@@ -21,8 +21,6 @@ const settingsDto: SettingsDto = {
   useNaverCookies: false,
   naverCookiesSaved: false,
   lastQualityLabel: null,
-  lastUrl: null,
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -41,6 +39,8 @@ const settingsDto: SettingsDto = {
   askDownloadFolder: false,
   lastAskFolder: null,
   rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
+  guide: 'done',
+  guideTipSeen: true,
 };
 
 const info = (legacy: boolean) => ({
@@ -57,7 +57,7 @@ const info = (legacy: boolean) => ({
   webviewVersion: '131.0.2903.70',
   textScale: 'default',
   theme: 'system',
-  legacyCandidate: legacy ? { dir: '/old', recentCount: 2, hasCookies: false, cookiesOff: false } : null,
+  legacyCandidate: legacy ? { dir: '/old', hasCookies: false, cookiesOff: false } : null,
   crashReportAuto: false,
   crashNotice: null,
   autoResumeSettling: false,
@@ -88,6 +88,7 @@ vi.mock('../../api', () => ({
   onAutoResumeSettled: vi.fn(async () => () => {}),
   onCompletionBatch: vi.fn(async () => () => {}),
   openWebPage: vi.fn(),
+  editorsList: vi.fn(async () => ({})),
   onCloseRequested: vi.fn(),
   importLegacy: vi.fn(),
   updateCheck: vi.fn(),
@@ -932,7 +933,7 @@ describe('AccountSlot', () => {
     expect(btn).toHaveAttribute('data-account-button');
     expect(btn.querySelector('svg')).not.toBeNull();
     await user.click(btn);
-    expect(screen.getByRole('menu')).toHaveAccessibleName(t('account.menu'));
+    expect(screen.getByRole('menu')).toHaveAccessibleName(t('account.channels'));
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent?.trim())).toEqual([t('account.logout')]);
     expect(go).not.toHaveBeenCalled();
     expect(ui.view).toBe('home');

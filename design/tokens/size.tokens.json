@@ -96,7 +96,7 @@
         "value": 56,
         "unit": "px"
       },
-      "$description": "웹 머리글 최소 높이 (Worker 전용, ADR-0036)"
+      "$description": "위 막대 최소 높이: 웹 머리글(ADR-0036), 앱 위 막대"
     },
     "hit-min": {
       "$type": "dimension",
@@ -243,30 +243,6 @@
           "textScale": true
         }
       }
-    },
-    "watch-max-h": {
-      "$type": "dimension",
-      "$value": {
-        "value": 216,
-        "unit": "px"
-      },
-      "$description": "받기 전 미리보기 16:9 상자 높이 상한. 높이 = min(이 값, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16) (D64, DC-37)"
-    },
-    "timeline-label-w": {
-      "$type": "dimension",
-      "$value": {
-        "value": 64,
-        "unit": "px"
-      },
-      "$description": "구간 편집 타임라인 이름 칸 폭(좁은 레이아웃은 layout.css가 0) [잠정] (D67)"
-    },
-    "timeline-lane-h": {
-      "$type": "dimension",
-      "$value": {
-        "value": 48,
-        "unit": "px"
-      },
-      "$description": "구간 편집 타임라인 영상 트랙 높이 [잠정] (D67)"
     },
     "timeline-lane-sm-h": {
       "$type": "dimension",

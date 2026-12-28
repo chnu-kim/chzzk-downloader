@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use chzzk_core::chat::SubtitleFormat;
 use chzzk_core::{
@@ -24,19 +25,20 @@ use crate::auth::{
 use crate::channels::ChannelService;
 use crate::dto::{
     AppFolder, AppInfo, AuthStatusDto, EditorsDto, EnqueueRequest, Features,
-    FileNameTemplatePreview, HelpId, InviteDto, JobDto, MyChannelDto, OnExisting, OutputCheck,
-    ResolvedDto, SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto,
-    UpdateInstallDto, WebPage,
+    FileNameTemplatePreview, HelpId, InviteDto, JobDto, LibraryRecordDto, LibraryRemoveStage,
+    MyChannelDto, OnExisting, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, TimeRangeDto,
+    UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WebPage,
 };
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
 use crate::jobs::JobStore;
 use crate::library::Library;
+use crate::library_files::{Disk, LibraryFiles, Limits};
 use crate::manager::{DownloadManager, JobMoment, ManagerConfig, StartCheck};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
 use crate::system_info;
-use crate::thumbs::{CACHE_CAP, ThumbService};
+use crate::thumbs::{CACHE_CAP, ThumbKey, ThumbService};
 use crate::update::{InstallHost, UpdateSource, Updates, auto_check_due};
 use crate::watch::{RecheckFn, WatchService};
 
@@ -151,6 +153,10 @@ pub struct App {
     pub channels: ChannelService,
     /// 썸네일과 `thumb:` 주소(channel-library.md §5.5)
     pub thumbs: ThumbService,
+    /// 받은 기록의 파일: 확인·다시 잇기·폴더에서 찾기(channel-library.md §5.6)
+    pub files: LibraryFiles<Chzzk>,
+    /// 연 뒤 완료한 파일이 있는지 보는 스레드(`wait_opening_check`)
+    opening_check: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// 로그인 서비스. `None`이면 로그인을 쓰지 않는 빌드
     pub auth: Option<Arc<AppAuth>>,
     /// 로그인에 쓰는 Worker 출처(`auth`와 함께 `Some`). 업데이트 주소·출처 대조에 쓴다(A4)
@@ -192,6 +198,9 @@ pub struct ChatCheck {
     /// 없으면 지금 설정 `chatSubtitle`
     pub subtitle: Option<SubtitleFormat>,
 }
+
+/// 앱을 끝낼 때 받은 기록의 마지막 저장을 기다리는 상한.
+pub const LIBRARY_EXIT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// `reveal_output`이 보여 줄 것.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,12 +343,29 @@ impl App {
                 JobMoment::Completed(content) => thumbs.keep_completed(content),
             })
         });
+        manager.set_job_thumb({
+            let thumbs = thumbs.clone();
+            Arc::new(move |content, live_id| thumbs.address(&ThumbKey::of_job(content, live_id)?))
+        });
+        thumbs.set_live_saved(Box::new(manager.live_thumb_saved()));
         let channels = ChannelService::new(
             settings.client_fn(),
             gate.clone(),
             thumbs.clone(),
             paths.cache.join("lists"),
         );
+        let files = LibraryFiles::new(manager.clone(), Arc::new(Disk), Limits::default());
+        // 멈춘 드라이브가 있어도 앱이 뜨도록 연 뒤에 뒤에서 본다
+        let opening_check = {
+            let files = files.clone();
+            std::thread::Builder::new()
+                .name("library-check".into())
+                .spawn(move || files.check_completed_jobs())
+                .map_err(|e| {
+                    tracing::warn!(error = %e, "완료한 파일을 확인할 스레드를 띄우지 못했다");
+                })
+                .ok()
+        };
         Ok(App {
             settings,
             manager,
@@ -348,6 +374,8 @@ impl App {
             watch,
             channels,
             thumbs,
+            files,
+            opening_check: Mutex::new(opening_check),
             auth,
             worker_base,
             updates: Updates::default(),
@@ -598,11 +626,15 @@ impl App {
         .await
     }
 
-    /// `resolve`: 주소를 풀고 본인 영상 판정을 붙인다(A5).
+    /// `resolve`: 주소를 풀고 본인 영상 판정과 그림 주소를 붙인다(A5).
     pub async fn resolve(&self, url: &str) -> Result<ResolvedDto, AppError> {
-        self.settings
+        let mut r = self
+            .settings
             .resolve_checked(url, &self.gate, || self.recheck())
-            .await
+            .await?;
+        let live_id = self.settings.facts_of(&r.content).live_id;
+        r.thumb = ThumbKey::of_job(&r.content, live_id).and_then(|k| self.thumbs.address(&k));
+        Ok(r)
     }
 
     /// 판정 직전 맡은 채널 자동 확인(간격 5분·오프라인이면 건너뛴다). 결과는 로그인 상태와 디스크 목록에 반영되고
@@ -637,30 +669,82 @@ impl App {
             .resume_checked(id, restart, same_content(content, owner))
     }
 
-    /// 받은 기록 하나를 지운다(파일은 그대로 둔다). 없는 번호면 아무것도 하지 않는다.
-    ///
-    /// 이 파일을 만든 완료 작업도 목록에서 뺀다. 남겨 두면 다음 시작이 목록에서 빠진 기록을 채우며 되살린다.
-    /// 목록이 먼저 디스크에 닿은 뒤 기록을 지운다(그 사이 꺼지면 기록이 남을 뿐 되살아나지는 않는다).
-    pub async fn remove_library_record(&self, id: u64) -> Result<(), AppError> {
+    /// `list_library`: 받은 기록 전부, 최근 것부터. 지울 것으로 표시한 것은 뺀다. 기록 파일을 읽지 못했으면 다시 열어 보고,
+    /// 그래도 안 되면 빈 목록이 아니라 `settings` 오류다. 막는 호출이다.
+    pub fn list_library(&self) -> Result<Vec<LibraryRecordDto>, AppError> {
+        let records = match self.manager.library() {
+            Some(l) => l.list()?,
+            None => Vec::new(),
+        };
+        let saved = self.thumbs.saved();
+        let mut out: Vec<LibraryRecordDto> = records
+            .iter()
+            .map(|r| LibraryRecordDto {
+                thumb: ThumbKey::of_record(r).and_then(|k| saved.address(&k)),
+                ..LibraryRecordDto::from(&**r)
+            })
+            .collect();
+        out.sort_by_key(|r| std::cmp::Reverse((r.finished_at, r.id)));
+        Ok(out)
+    }
+
+    /// `remove_library_record`. `hold`·`undo`는 목록에서만 넣고 빼고, `commit`이 지운다. 없는 번호도 성공이다.
+    pub async fn library_remove(&self, id: u64, stage: LibraryRemoveStage) -> Result<(), AppError> {
         let Some(library) = self.manager.library() else {
             return Ok(());
         };
-        let Some(rec) = library.records().into_iter().find(|r| r.id == id) else {
-            return Ok(());
+        match stage {
+            LibraryRemoveStage::Hold => library.hold(id),
+            LibraryRemoveStage::Undo => {
+                library.undo(id);
+                Ok(())
+            }
+            LibraryRemoveStage::Commit => remove_records(&self.manager, &self.thumbs, &[id]).await,
+        }
+    }
+
+    /// 받은 기록 하나를 지운다(파일은 그대로 둔다, `remove_records`).
+    pub async fn remove_library_record(&self, id: u64) -> Result<(), AppError> {
+        remove_records(&self.manager, &self.thumbs, &[id]).await
+    }
+
+    /// 앱을 연 뒤의 파일 확인이 끝날 때까지 막는다. 시험용.
+    #[doc(hidden)]
+    pub fn wait_opening_check(&self) {
+        let check = self
+            .opening_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(t) = check {
+            let _ = t.join();
+        }
+    }
+
+    /// 앱을 끝내기 직전에 부른다(작업 목록의 마지막 쓰기 앞). 지울 것으로 표시한 기록을 지우고 밀린 쓰기를 끝낸다.
+    /// `timeout`을 넘기면 기다리지 않는다: 표시한 기록이 남을 뿐 잃는 것은 없다.
+    pub fn settle_library(&self, timeout: Duration) {
+        let Some(library) = self.manager.library().cloned() else {
+            return;
         };
-        for job in self.manager.completed_of(&rec) {
-            self.manager.remove(job).await?;
+        let (manager, thumbs) = (self.manager.clone(), self.thumbs.clone());
+        let runtime = self.runtime.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("library-settle".into())
+            .spawn(move || {
+                let ids = library.held();
+                if !ids.is_empty()
+                    && let Err(e) = runtime.block_on(remove_records(&manager, &thumbs, &ids))
+                {
+                    tracing::warn!(code = ?e.code, "지우려던 받은 기록을 지우지 못했다");
+                }
+                library.flush();
+                let _ = tx.send(());
+            });
+        if spawned.is_err() || rx.recv_timeout(timeout).is_err() {
+            tracing::warn!("받은 기록 저장을 기다리지 못했다");
         }
-        let m = self.manager.clone();
-        if tokio::task::spawn_blocking(move || m.flush())
-            .await
-            .is_err()
-        {
-            tracing::warn!("작업 목록 저장을 기다리지 못했다");
-        }
-        library.remove(id);
-        self.thumbs.on_record_removed(&rec).await;
-        Ok(())
     }
 
     /// `open_output`이 열 파일. 최종 파일이 없으면 `fileMissing`.
@@ -683,16 +767,61 @@ impl App {
     /// `open_target`과 같이 본 결과를 적는다: `Reveal::Item`이면 `missing = false`, `Reveal::Folder`·폴더 없음이면 `missing = true`(DC-55 (4)).
     pub fn reveal_target(&self, id: JobId) -> Result<Reveal, AppError> {
         let (path, _) = self.manager.output_of(id)?;
-        if path.is_file() {
-            self.manager.set_missing(id, false);
-            return Ok(Reveal::Item(path));
-        }
-        self.manager.set_missing(id, true);
-        match path.parent() {
-            Some(dir) if dir.is_dir() => Ok(Reveal::Folder(dir.to_path_buf())),
-            Some(dir) => Err(AppError::file_missing(dir)),
-            None => Err(AppError::file_missing(&path)),
-        }
+        let r = reveal(path);
+        self.manager
+            .set_missing(id, !matches!(r, Ok(Reveal::Item(_))));
+        r
+    }
+}
+
+/// 받은 기록들을 지운다(파일은 그대로 둔다). 없는 번호는 건너뛴다.
+///
+/// 받은 기록이 저장된 때 지운 것이다(`Library::remove`). 저장하지 못했거나 고칠 수 없는 파일이면 아무것도 지우지 않고 오류를
+/// 돌려주며, 지울 것으로 표시했던 기록은 다시 보인다.
+/// 이 파일을 만든 완료 작업은 그다음에 목록에서 뺀다. 받다 만 채팅이 있는 작업은 남아 이어받을 수 있고, 목록에 남거나 목록을
+/// 저장하지 못해도 지운 기록은 되살아나지 않는다.
+async fn remove_records(
+    manager: &DownloadManager<Chzzk>,
+    thumbs: &ThumbService,
+    ids: &[u64],
+) -> Result<(), AppError> {
+    let Some(library) = manager.library() else {
+        return Ok(());
+    };
+    let records: Vec<_> = library
+        .records()
+        .into_iter()
+        .filter(|r| ids.contains(&r.id))
+        .collect();
+    let jobs: Vec<JobId> = records
+        .iter()
+        .flat_map(|r| manager.completed_of(r))
+        .collect();
+    let (l, gone) = (library.clone(), ids.to_vec());
+    let done = tokio::task::spawn_blocking(move || l.remove(&gone))
+        .await
+        .map_err(|_| AppError::internal("받은 기록 저장을 기다리지 못했습니다"))
+        .flatten();
+    if done.is_err() {
+        ids.iter().for_each(|id| library.undo(*id));
+        return done;
+    }
+    manager.drop_completed(&jobs);
+    for r in &records {
+        thumbs.on_record_removed(r).await;
+    }
+    Ok(())
+}
+
+/// 파일이 있으면 파일을, 없으면 폴더를. 폴더도 없으면 `fileMissing`(폴더 경로)
+fn reveal(path: PathBuf) -> Result<Reveal, AppError> {
+    if path.is_file() {
+        return Ok(Reveal::Item(path));
+    }
+    match path.parent() {
+        Some(dir) if dir.is_dir() => Ok(Reveal::Folder(dir.to_path_buf())),
+        Some(dir) => Err(AppError::file_missing(dir)),
+        None => Err(AppError::file_missing(&path)),
     }
 }
 
@@ -707,6 +836,14 @@ impl App {
         match &self.auth {
             None => AuthStatusDto::disabled(),
             Some(a) => AuthStatusDto::from_status(&a.status()),
+        }
+    }
+
+    /// `link_channel_library`([`ChannelService::link_library`]).
+    pub async fn link_channel_library(&self, channel_id: &str) -> Result<u32, AppError> {
+        match self.manager.library() {
+            Some(l) => self.channels.link_library(l, channel_id).await,
+            None => Ok(0),
         }
     }
 
@@ -1159,15 +1296,15 @@ impl App {
 
 /// 클립보드 글에서 치지직 VOD·클립 주소 하나를 찾는다(§16 클립보드 감지).
 ///
-/// 공백으로 나눈 토큰 중 `parse_content_url`이 받아들이는 첫 토큰을 앞뒤 공백 없이 돌려준다. 그 밖의 글은
-/// 돌려주지 않으므로 클립보드의 다른 내용(비밀번호 등)은 웹뷰에 닿지 않는다. 너무 긴 글은 보지 않는다.
+/// 공백으로 나눈 토큰 중 `parse_content_url`이 받아들이는 첫 토큰의 공개 페이지 주소를 돌려준다(쿼리에
+/// 섞인 인증 값이 화면에 닿지 않게). 그 밖의 글은 돌려주지 않으므로 클립보드의 다른 내용(비밀번호 등)은 웹뷰에 닿지 않는다. 너무 긴 글은 보지 않는다.
 pub fn chzzk_link(text: &str) -> Option<String> {
     if text.len() > MAX_CLIPBOARD_SCAN {
         return None;
     }
     text.split_whitespace()
-        .find(|t| parse_content_url(t).is_ok())
-        .map(str::to_string)
+        .find_map(|t| parse_content_url(t).ok())
+        .map(|c| chzzk_core::url::public_page_url(&c))
 }
 
 /// `open_content_page`: 컨텐츠의 공개 페이지 주소를 `ContentRef`에서 만든다(preview.md PV19).
@@ -1216,11 +1353,20 @@ mod tests {
         );
         assert_eq!(
             chzzk_link("이거 봐 chzzk.naver.com/clips/abc_D-1 재밌음"),
-            Some("chzzk.naver.com/clips/abc_D-1".into())
+            Some("https://chzzk.naver.com/clips/abc_D-1".into())
         );
         assert_eq!(
             chzzk_link("https://example.com/video/1 https://m.chzzk.naver.com/video/9"),
-            Some("https://m.chzzk.naver.com/video/9".into())
+            Some("https://chzzk.naver.com/video/9".into())
+        );
+    }
+
+    /// 복사한 주소에 섞인 인증 값은 화면의 제안에 닿지 않는다
+    #[test]
+    fn chzzk_link_drops_the_query() {
+        assert_eq!(
+            chzzk_link("https://chzzk.naver.com/video/123?hdnts=SYNTHETIC-SECRET#x").as_deref(),
+            Some("https://chzzk.naver.com/video/123")
         );
     }
 

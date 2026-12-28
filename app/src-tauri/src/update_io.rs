@@ -17,6 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use chzzk_core::Secret;
 use chzzk_shell::App;
+use chzzk_shell::app::LIBRARY_EXIT_TIMEOUT;
 use chzzk_shell::crash::{CrashRun, ExitPath};
 use chzzk_shell::dto::UpdateProgressEvent;
 use chzzk_shell::update::{CHECK_TIMEOUT, FoundUpdate, InstallHost, SourceError, UpdateSource};
@@ -49,6 +50,7 @@ fn kind(e: &tauri_plugin_updater::Error) -> &'static str {
 /// 종료 경로 표 시험(`tests/exit_paths.rs`)이 mock 런타임에서 부르려고 공개한다
 pub fn before_exit<R: Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<App>() {
+        state.settle_library(LIBRARY_EXIT_TIMEOUT);
         state.manager.flush();
     }
     // 정상 종료 표지(DC-F1.3): 이 길은 `RunEvent::Exit`를 지나지 않는다

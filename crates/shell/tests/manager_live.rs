@@ -10,6 +10,7 @@ use chzzk_core::{
 };
 use chzzk_shell::ErrorCode;
 use chzzk_shell::dto::{self, JobStatus, LiveEndDto};
+use chzzk_shell::jobs::ContentFacts;
 use chzzk_shell::manager::MAX_LIVE;
 use common::fake::{Script, progress};
 use common::harness::{Harness, live_request, request, until};
@@ -114,6 +115,12 @@ async fn stop_job_finalizes_recording() {
     let p = h.job(id).progress.unwrap();
     assert_eq!(p.live_recorded_secs, Some(20.0));
     assert_eq!(p.live_gaps, Some(1));
+    // 녹화를 시작한 시각도 실린다: 받는 중인 녹화와 줄 선 녹화를 화면이 가른다. 화면은 이벤트로만 안다
+    assert!(h.job(id).recording_started_at.is_some());
+    assert!(h.rec.events().iter().any(|e| matches!(
+        e,
+        dto::JobEvent::Status { job } if job.recording_started_at.is_some()
+    )));
 
     h.mgr.stop_job(id).unwrap();
     assert_eq!(h.status(id), JobStatus::Pausing);
@@ -134,6 +141,8 @@ async fn stop_job_finalizes_recording() {
         h.rec.trace(id),
         [
             "added:queued",
+            "status:running",
+            // 첫 조각을 받았다: 녹화를 시작한 시각이 실린다
             "status:running",
             "progress",
             "status:pausing",
@@ -173,6 +182,50 @@ async fn restarted_live_end_survives_reopen() {
     let got = m.list().into_iter().find(|j| j.id == id).unwrap();
     assert_eq!(got.status, JobStatus::Completed);
     assert_eq!(got.live_end, want);
+}
+
+/// 녹화를 마치면 만든 파일의 길이가 받은 기록에 남는다. 길이를 읽지 못해도 완료이고, 방송 정보도 그대로다.
+/// 일반 영상은 조회에서 안 길이를 그대로 쓴다(파일을 읽지 않는다).
+#[tokio::test(start_paused = true)]
+async fn finished_recording_has_its_length() {
+    let mp4 = include_bytes!("../../../testdata/hls/full2_flat.mp4");
+    let facts = ContentFacts {
+        live_id: Some(9000003),
+        live_open_date: Some("2026-01-02 12:00:00".into()),
+        ..ContentFacts::default()
+    };
+    for (bytes, want) in [(&mp4[..], Some(0.166)), (b"broken", None)] {
+        let h = Harness::new(1);
+        let out = h.output("l");
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        h.fake.script_for(&out, Script::new().write(&out, bytes));
+        let id = h
+            .mgr
+            .enqueue_with(live_request("l"), &h.defaults(), facts.clone())
+            .unwrap()
+            .id;
+        until("완료", || h.status(id) == JobStatus::Completed).await;
+        let r = h.mgr.library().unwrap().records()[0].clone();
+        assert_eq!(r.duration_secs, want);
+        assert_eq!(r.broadcast_at.as_deref(), Some("2026-01-02 12:00:00"));
+    }
+
+    let h = Harness::new(1);
+    let out = h.output("v");
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    h.fake.script_for(&out, Script::new().write(&out, &mp4[..]));
+    let known = ContentFacts {
+        duration_secs: Some(90.0),
+        ..ContentFacts::default()
+    };
+    let id = h
+        .mgr
+        .enqueue_with(request("v"), &h.defaults(), known)
+        .unwrap()
+        .id;
+    until("완료", || h.status(id) == JobStatus::Completed).await;
+    let r = h.mgr.library().unwrap().records()[0].clone();
+    assert_eq!(r.duration_secs, Some(90.0));
 }
 
 /// VOD 완료에는 끝 정보가 없다.
@@ -487,6 +540,53 @@ async fn manual_resume_live_with_media_does_not_resolve() {
     h.mgr.resume(id, false).unwrap();
     until("마무리", || h.status(id) == JobStatus::Completed).await;
     assert_eq!(h.fake.resolve_count(), before);
+}
+
+/// 받다 만 녹화를 마무리하는 실행은 앞선 실행의 진행률을 들고 다니지 않는다. 화면은 녹화 길이가 있는지로 녹화하는 실행과
+/// 마무리하는 실행을 가르므로(생방송 탭), 남아 있으면 끝난 방송이 다시 '녹화 중'으로 보인다.
+#[tokio::test(start_paused = true)]
+async fn finishing_run_drops_old_progress() {
+    let h = Harness::new(2);
+    h.fake.script_for(
+        h.output("a"),
+        Script::new()
+            .progress(live_progress(48, 20.0, 0))
+            .live_part(16, 32)
+            .fails(http_503()),
+    );
+    let id = h.enqueue_live("a").id;
+    until("실패", || h.status(id) == JobStatus::Failed).await;
+    h.fake
+        .script_for(h.output("a"), Script::new().until_stopped());
+    h.mgr.resume(id, false).unwrap();
+    until("마무리 시작", || h.status(id) == JobStatus::Running).await;
+    let j = h.job(id);
+    assert_eq!(j.progress, None);
+    assert!(j.recording_started_at.is_some(), "녹화한 적은 있다");
+    h.mgr.stop_job(id).unwrap();
+}
+
+/// 받은 것이 없는 녹화를 다시 줄 세우면 새 녹화다: 앞선 시작 시각이 남으면 화면이 마무리로 읽는다.
+#[tokio::test(start_paused = true)]
+async fn retry_without_media_forgets_start_time() {
+    let h = Harness::new(2);
+    h.fake.script_for(
+        h.output("a"),
+        Script::new()
+            .progress(live_progress(16, 0.0, 0))
+            .live_part(16, 0)
+            .fails(http_503()),
+    );
+    let id = h.enqueue_live("a").id;
+    until("실패", || h.status(id) == JobStatus::Failed).await;
+    assert!(h.job(id).recording_started_at.is_some());
+    h.fake
+        .script_for(h.output("a"), Script::new().until_stopped());
+    h.mgr.resume(id, false).unwrap();
+    until("다시 시작", || h.status(id) == JobStatus::Running).await;
+    let j = h.job(id);
+    assert_eq!((j.progress, j.recording_started_at), (None, None));
+    h.mgr.stop_job(id).unwrap();
 }
 
 /// 끝난 녹화는 `check_output`의 중복이 아니다(`partial.recording`으로 알린다).

@@ -1,9 +1,16 @@
-// copy deck(docs/design/system/content.md §2·§15.1). 화면 문구는 여기에만 둔다.
+// copy deck(docs/design/system/content.md §2·§15.1). 화면 문구는 여기와 조각 파일(`download`·`files`·`home`·`live`·`guide`)에만 둔다.
+// 웹뷰 밖(Rust)·E2E가 글자로 읽는 키(`notify.*`·`cli.*`·`card.download`·`auth.login`·`auth.pending.body`)는 이 파일에 둔다.
 // 해요체. `{name}` 자리는 `t(key, { name })`가 채운다. 값은 content.md §15.1의 굵은 글자 그대로다(design-copy DC10이 비교한다).
 // 같은 문구는 키 하나다(`common.*`). 숫자·날짜·크기는 `lib/format/`이 만들고 문구에는 변수만 둔다.
 // 웹뷰 밖 문구(OS 알림 `crates/shell/src/notify.rs`, 시작 실패 창 `app/src-tauri/src/lib.rs`)는 Rust 상수이고, `tauri` gate가 이 값과 비교한다.
 
-export const ko = {
+import { downloadCopy } from './download';
+import { filesCopy } from './files';
+import { guideCopy } from './guide';
+import { homeCopy } from './home';
+import { liveCopy } from './live';
+
+const base = {
   'app.title': 'VOD 클립 다운로더',
   'header.settings': '설정',
   'header.back': '뒤로',
@@ -24,8 +31,6 @@ export const ko = {
   'switch.state.off': '끔',
 
   // OS 분기(platform.md §20, design-copy DC9: OS별 글자는 이 `platform.*` 키에만). `lib/platform.ts`가 고른다
-  'platform.mac.paste': '⌘V',
-  'platform.other.paste': 'Ctrl+V',
   'platform.mac.submit': '⌘↩',
   'platform.other.submit': 'Ctrl+Enter',
   'platform.mac.zoomMod': '⌘',
@@ -54,18 +59,10 @@ export const ko = {
   // 칸 위 보이는 라벨이자 자리 글(placeholder)이다: 같은 글이라 키 하나(decisions 개정 21, DC11)
   'url.label': '치지직 영상 주소',
   'url.dropHere': '여기에 놓으면 불러와요',
-  'url.pasteHint': '{paste}로 붙여넣으면 바로 불러와요',
-  // 빈 주소 칸의 막힌 [불러오기] 이유(DC-13, 문구 C-13-1, #340)
-  'url.loadBlocked': '주소를 넣으면 불러올 수 있어요.',
   'url.clipboard.title': '복사한 주소가 있어요',
-
-  'recent.title': '최근 영상',
-  'recent.reopen': '다시 열기',
-  'recent.meta': '{kind} · {date}',
 
   'resolve.loading': '영상 정보를 불러오는 중',
 
-  'card.title': '불러온 영상',
   'card.download': '다운로드',
   // 검사가 돌아오기 전·큐에 넣는 중 잠깐 막힌 [다운로드]의 이유(DC-13, 문구 C-13-1, #340)
   'card.download.checking': '저장 위치를 확인하는 중이에요.',
@@ -76,12 +73,10 @@ export const ko = {
   'card.live.body': '지금 방송 중이에요. 녹화하기를 누르면 방송이 끝나거나 녹화 마치기를 누를 때까지 녹화해요.',
   // 카드 인라인 예약(f7 DC-F7.11, 문구표 C-f7-5·6·2·7·15). 펼침을 여는 단추라 `…` 없음
   'card.schedule': '다운로드 예약',
-  'schedule.group': '다운로드 시작 시각',
   // 시각 칸의 시·분 라벨(문구표 C-f7-2, 설정 시간대 칸과 같은 키)
   'schedule.hour': '시',
   'schedule.minute': '분',
   'schedule.confirm': '예약',
-  'schedule.collapse': '접기',
   // 고른 시각이 다음 날이면 실제 시작 예정(C-f7-15, {when} = formatWhen)
   'schedule.startsAt': '시작 예정: {when}',
 
@@ -109,36 +104,13 @@ export const ko = {
   'range.help.unknown': '앞뒤로 몇 초 더 다운로드될 수 있어요.',
   'range.chip': '{start}~{end}',
   'range.chipToEnd': '{start}~',
-  'range.length.label': '구간 길이: {length}',
-  'range.lengthSize.label': '구간 길이: {length} · {size}',
-  'range.wholeLength.label': '전체 길이: {length}',
-  'range.wholeLengthSize.label': '전체 길이: {length} · {size}',
-  'range.whole.label': '전체 구간',
   'range.error.format': '시각은 {example}처럼 적어 주세요.',
   'range.error.order': '끝 시각이 시작 시각보다 뒤여야 해요.',
   'range.error.beyond': '시작 시각이 영상 길이보다 뒤예요.',
-  'range.edit.label': '구간 편집…',
-  'range.clear.label': '구간 지우기',
-  'range.summary.label': '{range} · 길이 {length}',
-  'range.summaryWhole.label': '전체',
-  'range.applied.body': '다운로드할 구간을 정했어요.',
-  'range.appliedWhole.body': '영상 전체를 다운로드해요.',
-  'range.cleared.body': '구간을 지웠어요. 영상 전체를 다운로드해요.',
 
-  'rangeEditor.title': '구간 편집',
-  'rangeEditor.context.label': '{kind} · {title}',
-  'rangeEditor.apply.label': '구간 적용하기',
-  // 초안이 바뀐 채 [닫기]·Esc(UI 개편 DC-48 ①②, 문구표 C-48-1~4)
-  'rangeEditor.discard.title': '구간을 적용하지 않고 닫을까요?',
-  'rangeEditor.discard.body': '바꾼 구간은 적용되지 않고 사라져요.',
-  'rangeEditor.discard.confirm': '적용하지 않고 닫기',
-  'rangeEditor.discard.keep': '계속 편집',
   'rangeEditor.timeline.title': '타임라인',
   'rangeEditor.timeline.help': '휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.',
-  'rangeEditor.timeline.keys': '{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.',
-  'rangeEditor.track.video.label': '영상',
-  'rangeEditor.track.audio.label': '소리',
-  'rangeEditor.fit.label': '전체 보기',
+  'rangeEditor.timeline.keys': '{zoomIn} 키나 타임라인 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.',
   'rangeEditor.viewport.label': '보이는 범위',
   'rangeEditor.viewport.value.label': '{from}부터 {to}까지',
   'rangeEditor.offscreen.label': '{time} · 보이는 범위 밖',
@@ -155,7 +127,6 @@ export const ko = {
   'rangeEditor.uncoupled.body': '이 영상은 타임라인과 칸으로만 구간을 고를 수 있어요.',
   'rangeEditor.noLength.body': '영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.',
 
-  'watch.toggle': '미리 보기',
   'watch.start.label': '영상 보기',
   'watch.start.a11y': '‘{title}’ 영상 보기',
   'watch.error.body': '미리 보기를 열 수 없어요.',
@@ -170,7 +141,6 @@ export const ko = {
 
   'filename.label': '파일 이름',
   'filename.reset': '원래 이름으로',
-  'filename.willSaveAs': '저장될 이름: {name}',
   'filename.empty.help': '파일 이름을 넣으면 다운로드할 수 있어요.',
   'filename.reason.cleaned': '쓸 수 없는 글자를 바꿨어요.',
   'filename.reason.truncated': '이름이 길어 뒷부분을 잘랐어요.',
@@ -291,8 +261,6 @@ export const ko = {
   'a11y.cancelJob': '‘{title}’ 다운로드 취소',
   // 생방송 행의 [취소] 접근 이름(DC-26 ②, 문구표 부록 A-2)
   'a11y.cancelLive': '‘{title}’ 녹화 취소',
-  'a11y.reopen': '‘{title}’ 다시 열기',
-  'a11y.removeRecent': '‘{title}’ 최근 영상에서 지우기',
   'a11y.resolved': '‘{title}’ 영상 정보를 불러왔어요',
   'a11y.removeEditor': '‘{name}’ 편집자 빼기',
   'a11y.leaveDelegation': '‘{name}’ 채널의 편집자 그만두기',
@@ -415,7 +383,6 @@ export const ko = {
   'dialog.legacy.body': '예전 명령줄 버전에서 찾은 것이에요.',
   // 가져올 것의 항목이자 같은 글자를 쓰는 화면의 라벨(저장 폴더 필드, 쿠키 섹션 머리)이다: 같은 문구는 키 하나(content.md §2)
   'dialog.legacy.item.folder': '저장 폴더',
-  'dialog.legacy.item.recent': '최근 영상 {n}개',
   'dialog.legacy.item.cookies': '네이버 로그인 정보',
   'dialog.legacy.cookiesOff.help': '네이버 로그인 정보는 꺼진 채로 가져와요. 설정 › 계정의 네이버 로그인 정보에서 켤 수 있어요.',
   'dialog.legacy.import': '가져오기',
@@ -442,7 +409,7 @@ export const ko = {
   'settings.storage': '저장 위치',
   'settings.defaultFolder': '기본 저장 폴더',
   'settings.askFolder': '다운로드할 때마다 저장 폴더 묻기',
-  'settings.askFolder.help': '카드에서 다운로드를 누를 때만 물어요. 고른 폴더는 그 다운로드에만 쓰고 기본 저장 폴더는 바뀌지 않아요.',
+  'settings.askFolder.help': '다운로드 창에서 다운로드를 누를 때만 물어요. 고른 폴더는 그 다운로드에만 쓰고 기본 저장 폴더는 바뀌지 않아요.',
   'settings.parallel': '동시에 다운로드하는 영상 수',
   'settings.parallel.help': '둘 이상이면 빨라질 수 있지만 인터넷을 더 많이 써요.',
   'settings.segments': '한 번에 다운로드하는 조각 수',
@@ -511,7 +478,7 @@ export const ko = {
 
   'settings.legacy.title': '예전 설정',
   'settings.legacy.label': '예전 명령줄 버전의 설정',
-  'settings.legacy.body': '예전 명령줄 버전의 설정과 최근 영상을 가져와요.',
+  'settings.legacy.body': '예전 명령줄 버전의 설정을 가져와요.',
   'settings.legacy.pick': '폴더 고르기…',
   'settings.legacy.last': '마지막 가져오기: {path}',
 
@@ -527,7 +494,7 @@ export const ko = {
   'settings.about.checkUntrusted': '새 버전 정보를 확인할 수 없어요',
   // 정보 절 [문제 보고용 정보 복사] 아래 펼침(F3 C-f3-2·C-f3-3, DC-F3.3)
   'about.preview.title': '복사할 내용',
-  'about.preview.caption': '저장 폴더 경로, 영상 주소, 최근 영상 목록, 네이버 로그인 정보는 넣지 않아요.',
+  'about.preview.caption': '저장 폴더 경로, 영상 주소, 네이버 로그인 정보는 넣지 않아요.',
 
   'auth.signedOut.title': '로그인이 필요해요',
   'auth.consent':
@@ -659,7 +626,22 @@ export const ko = {
   'cli.paused.body': '멈췄어요. 같은 명령을 다시 실행하면 이어서 다운로드해요.',
   'cli.exists.label': '이미 있어요: {path}',
   'cli.liveUnsupported.body': '생방송은 앱에서 녹화해 주세요.',
+
+  // 채널 홈·내 파일·다운로드 창이 함께 쓰는 말
+  'kind.replay': '지난 방송',
+  'kind.upload': '업로드한 영상',
+  'common.kind': '종류',
+  'common.sort': '정렬',
+  'common.channel': '채널',
+  'sort.published': '업로드한 날 순',
+  'sort.finished': '다운로드한 날 순',
+  'library.scan': '폴더에서 찾기…',
+  'library.scan.help': '예전에 다운로드한 mp4를 찾아 기록에 더해요.',
+  'file.drive': '{drive} 드라이브가 연결되지 않았어요',
+  'file.notFound': '파일을 찾을 수 없어요',
 } as const;
+
+export const ko = { ...base, ...downloadCopy, ...filesCopy, ...homeCopy, ...liveCopy, ...guideCopy } as const;
 
 export type CopyKey = keyof typeof ko;
 export type CopyVars = Record<string, string | number>;

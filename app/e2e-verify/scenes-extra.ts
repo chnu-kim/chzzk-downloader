@@ -8,11 +8,11 @@
 import type { Locator, Page } from '@playwright/test';
 import type { AppError, AuthStatusDto, CrashNoticeDto, EditorsDto, ErrorCode, JobDto, Os, ResolvedDto, UpdateInfoDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
-import { job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
+import { job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, prog } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
-import { zoomEditor, type Env } from '../e2e/screens-data';
+import { downloadGo, downloadWindow, zoomEditor, type Env } from '../e2e/screens-data';
 import { jobRowName } from '../src/test/jobRow';
 import type { Hook } from './ipc-hook';
 import { CLOCK_START_MS, CLOCK_YEAR_END_MS, TIMED_TITLE } from './flows';
@@ -77,12 +77,20 @@ const loadCard = async (app: App, url: string) => {
   await app.page.getByLabel(t('url.label')).fill(url);
   await btn(app.page, t('common.load')).click();
 };
-const editorDialog = (page: Page) => page.getByRole('dialog', { name: t('rangeEditor.title') });
-const openEditor = async (app: App, env: Env, url: string) => {
+/** 다운로드 창에서 [구간]을 고른다(구간은 따로 화면이 없다, ADR-0807) */
+const openRange = async (app: App, env: Env, url: string) => {
   await loadCard(app, url);
+  await downloadWindow(app.page).waitFor();
   await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-  await btn(app.page, t('range.edit.label')).click();
-  await editorDialog(app.page).waitFor();
+  await downloadWindow(app.page).getByText(t('range.label'), { exact: true }).first().click();
+  await downloadWindow(app.page).getByRole('textbox', { name: t('download.start'), exact: true }).waitFor();
+};
+/** 파일 이름 줄을 눌러 고치는 칸을 연다 */
+const editName = async (app: App): Promise<Locator> => {
+  await downloadWindow(app.page).getByRole('button', { name: new RegExp(`^${t('filename.label')}`) }).click();
+  const field = downloadWindow(app.page).getByRole('textbox', { name: t('filename.label') });
+  await field.waitFor();
+  return field;
 };
 const openSettings = async (app: App) => {
   await btn(app.page, t('header.settings')).click();
@@ -120,7 +128,7 @@ async function focusLikeKeyboard(field: Locator) {
 
 /** 라디오를 키보드처럼 고른다: focus()로 scroll-padding을 지켜 스크롤한 뒤 Space */
 async function selectRadioLikeKeyboard(app: App, name: string) {
-  const radio = app.page.locator('.video-card').getByRole('radio', { name });
+  const radio = downloadWindow(app.page).getByRole('radio', { name });
   await focusLikeKeyboard(radio);
   await app.page.keyboard.press('Space');
 }
@@ -175,14 +183,14 @@ const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra:
     await after?.(app, env);
   },
   // 막힌 이유가 이어질 때까지(디바운스 뒤 파일 확인 → [받기]의 aria-describedby). 없으면 카드만
-  ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : p.getByRole('region', { name: r.meta.title })),
+  ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : downloadWindow(p)),
 });
 
 /** 카드를 불러와 검사가 끝나 [받기]가 열리면 Mod+Enter(Linux Ctrl)로 받는다(키보드 조작이라 돌아온 포커스의 링이 보인다, f5) */
 const submitCardByKey = async (app: App, env: Env, url: string) => {
   await loadCard(app, url);
   await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-  await btn(app.page, t('card.download')).and(app.page.locator(':not([aria-disabled="true"])')).waitFor();
+  await downloadGo(app.page).and(app.page.locator(':not([aria-disabled="true"])')).waitFor();
   await app.page.keyboard.press('Control+Enter');
 };
 
@@ -199,23 +207,7 @@ const loginScene = (slug: string, id: string, ref: string, a: AuthStatusDto, tit
 });
 
 // ── 홈 입력(UI 개편 M6, DC-29·DC-30·DC-31) ──
-const SLOW_URL = 'https://chzzk.naver.com/video/7777777';
 const CLIP_URL = 'https://chzzk.naver.com/video/9999999';
-const RECENT_ROWS = [
-  { url: 'https://chzzk.naver.com/video/1111111', title: SAME_PREFIX_TITLES[0], kind: 'rewind' as const, date: '2026-10-03 21:00:00' },
-  { url: 'https://chzzk.naver.com/video/2222222', title: SAME_PREFIX_TITLES[1], kind: 'vod' as const, date: '2026-10-02 20:00:00' },
-  { url: 'https://chzzk.naver.com/clips/3333333', title: '짧은 클립', kind: 'clip' as const, date: null },
-  { url: 'https://chzzk.naver.com/video/4444444', title: '옛 항목(종류 없음)', kind: null, date: null },
-];
-const STATUS_SLOT = '.status-slot';
-const startSlow = {
-  slot: STATUS_SLOT,
-  act: async (app: App) => {
-    await app.page.getByLabel(t('url.label')).fill(SLOW_URL);
-    await btn(app.page, t('common.load')).click();
-  },
-  ready: (p: Page) => p.locator('#url-status').filter({ hasText: t('resolve.loading') }),
-};
 
 // ── UI 개편 M17h 목록 장면 재료(1단계 e2e-capture/scenes.ts와 같은 합성 값) ──
 const ALL_CODES: ErrorCode[] = [
@@ -260,18 +252,19 @@ export const EXTRA_SCENES: VScene[] = [
   cardScene('x-card-dup-job', '카드(충돌: 이미 목록에 있음)', 'DF-07', R, DUP, undefined, undefined, 'card-footer-reason'),
   cardScene('x-card-dup-job-macos', '카드(충돌: 이미 목록에 있음, macOS 표기)', 'DF-13', R, DUP, 'macos', undefined, 'card-footer-reason'),
   cardScene('x-card-name-empty', '카드(이름 비움 → [받기] 막힘)', 'DF-07', R, {}, undefined, async (app, env) => {
-    await focusLikeKeyboard(app.page.getByRole('textbox', { name: t('filename.label') }));
-    await app.page.getByRole('textbox', { name: t('filename.label') }).fill('');
+    const field = await editName(app);
+    await focusLikeKeyboard(field);
+    await field.fill('');
     await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     // 이름 검사(디바운스)가 끝나 [받기]가 막힐 때까지
-    await app.page.getByRole('region', { name: R.meta.title }).locator('[aria-disabled="true"], button:disabled').first().waitFor();
+    await downloadGo(app.page).and(app.page.locator('[aria-disabled="true"]')).waitFor();
   }),
   cardScene('x-card-partial-recording-nofree', '카드(충돌: 받다 만 녹화, 번호 이름 없음)', 'DF-07', LIVE, {
     outputs: { [LIVE.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: true }, freeFileName: null } },
   }, undefined, undefined, 'card-footer-reason'),
   // ── DF-05(고대비 펼침 이중선) ──
   cardScene('x-card-watch-denied', '카드(미리보기 거부 + 펼침)', 'DF-05', VOD, { watch: 'denied' }, undefined, async (app) => {
-    await app.page.getByRole('button', { name: t('watch.start.label') }).click();
+    await downloadWindow(app.page).locator('.stage button').first().click();
   }),
   {
     id: '홈(불러오기 실패, 자세히 펼침)',
@@ -303,28 +296,29 @@ export const EXTRA_SCENES: VScene[] = [
     ready: (p) => p.locator('[aria-invalid="true"]'),
   },
   {
-    id: '구간 편집(적용 오류: 형식)',
+    id: '다운로드 창(구간 시각 형식 오류)',
     slug: 'x-editor-error-format',
     ref: 'DF-04',
     scenario: () => ({ resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await openEditor(app, env, R.url);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('열시');
-      await app.page.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
+      await openRange(app, env, R.url);
+      const start = downloadWindow(app.page).getByRole('textbox', { name: t('download.start'), exact: true });
+      await start.fill('열시');
+      await start.press('Enter');
     },
     ready: (p) => p.locator('[aria-invalid="true"]'),
   },
   // ── DF-20(720 편집기 미리보기 거부 알림이 영상 자리 안에서 잘림) ──
   {
-    id: '구간 편집(미리보기 거부)',
+    id: '다운로드 창(구간에서 미리 보기 거부)',
     slug: 'x-editor-watch-denied',
     ref: 'DF-20',
     scenario: () => ({ resolve: { [R.url]: R }, watch: 'denied' }),
     drive: async (app, env) => {
-      await openEditor(app, env, R.url);
-      await editorDialog(app.page).locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
+      await openRange(app, env, R.url);
+      await downloadWindow(app.page).locator('.stage button').first().click();
     },
-    ready: (p) => editorDialog(p).locator('.stage [role="alert"], .stage .notice').first(),
+    ready: (p) => downloadWindow(p).locator('.notice').first(),
   },
   // ── DF-32(720 막힌 작업 이유 문장 말줄임) ──
   {
@@ -559,19 +553,6 @@ export const EXTRA_SCENES: VScene[] = [
     // 스위치와 실패 안내는 설정 화면 가운데라 맨 위·맨 아래 캡처 둘 다 빠졌다(검증 v2 visual3-4): 스위치 행부터 안내까지 한 장 더 찍는다
     core: (p) => p.locator('[data-save-row="useNaverCookies"] ~ .use-err'),
   },
-  // ── UI 개편 M19b(DC-48 T48.9): 편집기 초안 버리기 확인 대화상자 ──
-  {
-    id: '구간 편집(초안 버리기 확인)',
-    slug: 'x-editor-discard-confirm',
-    ref: 'DC-48',
-    scenario: () => ({ resolve: { [R.url]: R } }),
-    drive: async (app, env) => {
-      await openEditor(app, env, R.url);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
-      await app.page.keyboard.press('Escape');
-    },
-    ready: (p) => p.getByRole('alertdialog', { name: t('rangeEditor.discard.title') }),
-  },
   {
     id: '설정 불러오는 중(기본값이 아닌 파일 이름 규칙)',
     slug: 'x-settings-loading-template',
@@ -626,7 +607,7 @@ export const EXTRA_SCENES: VScene[] = [
   cardScene('x-card-own-unknown', '카드(소유권 확인 못 함)', 'DF-09', OWN_UNKNOWN),
   // ── UI 개편 M7(DC-41 T41.9·DC-39 T39.5): 이름 칸 두 상태·저장될 이름 + 이유 둘, 막힌 빠른 다시보기의 꺼진 구간 줄 ──
   cardScene('x-card-name-edited', '카드(이름을 고쳐 [원래 이름으로]가 보임)', 'DF-16', R, {}, undefined, async (app, env) => {
-    const field = app.page.getByRole('textbox', { name: t('filename.label') });
+    const field = await editName(app);
     await field.focus();
     await app.page.keyboard.press('End');
     await app.page.keyboard.press('Backspace');
@@ -635,42 +616,44 @@ export const EXTRA_SCENES: VScene[] = [
   }),
   cardScene('x-card-truncated', '카드(쓸 수 없는 글자 + 긴 이름: 저장될 이름과 이유 둘)', 'DF-16', R, {}, undefined, async (app, env) => {
     // 합성 이름: Windows 금지 글자(정리) + 200바이트 넘는 길이(절단). 가짜 백엔드 check_output이 원인 집합을 돌려준다
-    await focusLikeKeyboard(app.page.getByRole('textbox', { name: t('filename.label') }));
-    await app.page.getByRole('textbox', { name: t('filename.label') }).fill(`합성:이름 ${'가'.repeat(80)}`);
+    const field = await editName(app);
+    await focusLikeKeyboard(field);
+    await field.fill(`합성:이름 ${'가'.repeat(80)}`);
     await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     await app.page.getByText(t('filename.reason.truncated')).waitFor();
   }),
-  cardScene('x-card-rewind-not-own', '카드(남의 빠른 다시보기: 구간 줄 꺼짐)', 'DF-08', resolved({ ownership: 'notOwn' })),
-  // ── DC-42 T42.6: 끝을 비워(영상 끝까지, 올림 끝) 적용한 구간. 길이가 정수가 아니면 카드 구간 줄 끝과 저장될 이름 끝이 같은 숫자인지
-  //    (옛 모양: 카드 3:12:45, 이름 3.12.46). 점검 range/end-mismatch가 두 줄을 한 화면에서 비교한다
+  cardScene('x-card-rewind-not-own', '다운로드 창(남의 빠른 다시보기: 받을 수 없음)', 'DF-08', resolved({ ownership: 'notOwn' })),
+  // ── DC-42 T42.6: 끝을 비워(영상 끝까지, 올림 끝) 정한 구간. 길이가 정수가 아니어도 이름의 끝은 영상 길이로 내린 숫자다 ──
   {
-    id: '카드(구간 끝을 비워 적용: 올림 끝, 길이 소수)',
+    id: '다운로드 창(구간 끝을 비움: 올림 끝, 길이 소수)',
     slug: 'x-card-range-end-ceil',
     ref: 'DC-42',
     scenario: () => ({ auth: SIGNED_IN, resolve: { [CEIL.url]: CEIL } }),
     drive: async (app, env) => {
-      await openEditor(app, env, CEIL.url);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
-      await app.page.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
-      await editorDialog(app.page).waitFor({ state: 'hidden' });
+      await openRange(app, env, CEIL.url);
+      const start = downloadWindow(app.page).getByRole('textbox', { name: t('download.start'), exact: true });
+      await start.fill('0:10:00');
+      await start.press('Enter');
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     },
-    ready: (p) => p.getByText(t('filename.willSaveAs', { name: `${CEIL.suggestedFileName} (0.10.00~3.12.45)` })),
+    ready: (p) => downloadWindow(p).getByRole('button', { name: /0\.10\.00~3\.12\.45/ }),
   },
   // ── DC-46 ② T46.7: 두 손잡이가 같은 쪽 밖 — 뒤쪽 갈래(앞쪽 갈래는 커밋 장면 editor-offscreen-both). 끝 칩이 오른쪽 가장자리 ──
   {
-    id: '구간 편집 화면(손잡이 둘이 같은 쪽 밖, 뒤쪽)',
+    id: '다운로드 창(손잡이 둘이 같은 쪽 밖, 뒤쪽)',
     slug: 'editor-offscreen-both-after',
     ref: 'DC-46',
     scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await openEditor(app, env, R.url);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('2:20:00');
-      await app.page.getByRole('textbox', { name: t('range.end') }).fill('2:50:00');
+      await openRange(app, env, R.url);
+      await downloadWindow(app.page).getByRole('textbox', { name: t('download.start'), exact: true }).fill('2:20:00');
+      const end = downloadWindow(app.page).getByRole('textbox', { name: t('download.end'), exact: true });
+      await end.fill('2:50:00');
+      await end.press('Enter');
       // 왼쪽 끝을 중심으로 확대하면 두 손잡이가 모두 오른쪽 밖이다
       await zoomEditor(app.page, 0.02, -1200);
     },
-    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.end') }).and(p.locator('[data-pair="edge"]')),
+    ready: (p) => downloadWindow(p).getByRole('slider', { name: t('download.handle.end'), exact: true }).and(p.locator('[data-pair="edge"]')),
   },
   // ── DC-17 충돌 라디오(M7 리뷰 D2·D9): 조건이 다른 .part(기본 번호 붙이기), 같은 작업의 .part(기본 이어받기), 같은 이름 파일 + 덮어쓰기(보충 문장) ──
   cardScene('x-card-partial-other', '카드(충돌: 조건이 다른 받다 만 파일, 번호 붙이기 기본)', 'DF-10', R, {
@@ -797,7 +780,7 @@ export const EXTRA_SCENES: VScene[] = [
       await loadCard(app, R.url);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     },
-    ready: (p) => p.getByRole('region', { name: R.meta.title }),
+    ready: (p) => downloadWindow(p),
   },
   // ── UI 개편 M9 DC-54(T54.4): 편집자 그만두기 확인 대화상자 ──
   {
@@ -815,33 +798,10 @@ export const EXTRA_SCENES: VScene[] = [
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.leave.title') }),
   },
   {
-    id: '홈 빈 상태 → 불러오는 중(상태 칸 밀림)',
-    slug: 'x-home-first-loading',
-    ref: 'DF-19 (DC-29 T29.1)',
-    scenario: () => ({ resolveHold: [SLOW_URL] }),
-    ready: (p) => p.getByText(t('list.empty.title')),
-    shift: startSlow,
-  },
-  {
-    id: '홈 최근 영상 → 불러오는 중(목록 있는 불러오는 중, 상태 칸 밀림)',
-    slug: 'x-home-recent-loading',
-    ref: 'DF-19 (DC-29 T29.1·DC-30 T30.5)',
-    scenario: () => ({ resolveHold: [SLOW_URL], settings: { recentVods: RECENT_ROWS } }),
-    ready: (p) => p.getByRole('heading', { name: t('recent.title') }),
-    shift: startSlow,
-  },
-  {
     id: '홈 클립보드 제안 띠',
     slug: 'x-home-clipboard',
     ref: 'DC-31 T31.1',
     scenario: () => ({ clipboardLink: CLIP_URL }),
-    ready: (p) => p.getByRole('group', { name: t('url.clipboard.title') }),
-  },
-  {
-    id: '홈 최근 영상 + 클립보드 제안 띠(띠가 목록 위)',
-    slug: 'x-home-recent-clipboard',
-    ref: 'DC-31 T31.1',
-    scenario: () => ({ clipboardLink: CLIP_URL, settings: { recentVods: RECENT_ROWS } }),
     ready: (p) => p.getByRole('group', { name: t('url.clipboard.title') }),
   },
   // ── 갤러리(DF-77·78·79·81·82·83·84·85) ──
@@ -1266,7 +1226,7 @@ export const EXTRA_SCENES: VScene[] = [
   }, undefined, async (app) => {
     await selectRadioLikeKeyboard(app, t('conflict.overwrite'));
     await app.page.getByText(t('dialog.overwrite.body')).first().waitFor();
-    await app.page.locator('.video-card').getByRole('button', { name: t('card.download'), exact: true }).click();
+    await downloadGo(app.page).click();
     await modalNamed(app.page, t('dialog.overwrite.confirm')).waitFor();
   }),
   ...[200, 255].map(
@@ -1311,21 +1271,21 @@ export const EXTRA_SCENES: VScene[] = [
     ready: (p) => p.getByRole('article', { name: jobRowName('경계 크기로 끝난 영상') }),
   },
   {
-    id: '홈 가져오기 알림(최근 0개·쿠키 없음)',
+    id: '홈 가져오기 알림(쿠키 없음)',
     slug: 'x-home-legacy-minimal',
     ref: 'DC-71 T71.6',
-    scenario: () => ({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 0, hasCookies: false, cookiesOff: false } } }),
+    scenario: () => ({ info: { legacyCandidate: { dir: '/e2e/legacy', hasCookies: false, cookiesOff: false } } }),
     ready: (p) => p.locator('.legacy-notice'),
   },
   {
     id: '홈 가져오기 알림 + 클립보드 제안(띠 순서)',
     slug: 'x-home-legacy-clipboard',
     ref: 'DC-71 T71.7',
-    scenario: () => ({ clipboardLink: CLIP_URL, info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: true } } }),
+    scenario: () => ({ clipboardLink: CLIP_URL, info: { legacyCandidate: { dir: '/e2e/legacy', hasCookies: true, cookiesOff: true } } }),
     ready: (p) => p.locator('.legacy-notice'),
   },
   cardScene('x-home-legacy-card', '홈 가져오기 알림 + 불러온 카드(알림은 카드 아래)', 'DC-71 T71.1·T71.7', R, {
-    info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: false } },
+    info: { legacyCandidate: { dir: '/e2e/legacy', hasCookies: true, cookiesOff: false } },
   }),
   // ── f5 F5-M2(DC-F5.1·F5.2·F5.7, 사양 features.md §8.3 settings-ask-folder·card-ask-stopped) ──
   {
@@ -1446,24 +1406,23 @@ export const EXTRA_SCENES: VScene[] = [
       await loadCard(app, R.url);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     },
-    ready: (p) => p.locator('#conflict-in-queue'),
+    ready: (p) => downloadWindow(p).locator('#conflict-in-queue'),
   },
-  // f7 F7-M3 카드 인라인 예약 펼침(features.md §8.3 card-schedule-open, AC-F7-17): 키보드로 펼쳐 시 칸에 포커스가 있는 자리.
-  // 점검 one-line/wrap·layout/select-arrow·sticky/*(펼침 행이 바닥 줄 밑에 가리지 않는가)
+  // f7: 다운로드 창에서 시작 시점을 '예약'으로 골라 시·분 칸이 나온 자리(AC-F7-17)
   {
-    id: '카드(예약 펼침)',
+    id: '다운로드 창(시작 시점: 예약)',
     slug: 'x-card-schedule-open',
     ref: 'DC-F7.11',
     scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R } }),
     drive: async (app, env) => {
       await loadCard(app, R.url);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      const open = btn(app.page, t('card.schedule'));
-      await open.and(app.page.locator(':not([aria-disabled="true"])')).waitFor();
-      await focusLikeKeyboard(open);
+      const when = downloadWindow(app.page).getByRole('combobox', { name: t('download.when') });
+      await focusLikeKeyboard(when);
       await app.page.keyboard.press('Enter');
+      await app.page.getByRole('option', { name: t('schedule.confirm') }).click();
     },
-    ready: (p) => p.getByRole('group', { name: t('schedule.group') }).getByRole('combobox', { name: t('schedule.hour') }),
+    ready: (p) => downloadWindow(p).getByRole('group', { name: t('download.when.at') }).getByRole('combobox', { name: t('schedule.hour') }),
   },
   // 막힌 카드의 [다운로드 예약](DC-34: 막힌 바닥 줄 단추 모두가 이유 한 줄을 가리킨다)은 x-card-dup-job(같은 막힘)이 sticky/reason-hidden으로 함께 본다
   // f7 예약 행·지난 예약 행(features.md §8.3 jobs-scheduled, AC-F7-17): axe·clip/ellipsis-reason

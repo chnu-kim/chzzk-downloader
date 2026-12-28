@@ -76,7 +76,8 @@
     {
       "concept": "종류(배지)",
       "use": [
-        "빠른 다시보기 / 일반 VOD / 클립 / 생방송"
+        "빠른 다시보기 / 일반 VOD / 클립 / 생방송",
+        "지난 방송 / 업로드한 영상"
       ],
       "avoid": [
         "다시보기(단독)",
@@ -274,9 +275,9 @@
       ]
     },
     {
-      "concept": "빠른 다시보기의 다운로드할 구간을 고르는 화면",
+      "concept": "다운로드할 구간을 정하는 일",
       "use": [
-        "구간 편집"
+        "구간"
       ],
       "avoid": [
         "트리밍",
@@ -1082,10 +1083,26 @@
     "네이버 로그인 정보 넣기",
     "네이버 로그인 정보 다시 넣기",
     "네이버 로그인 정보 켜기",
-    "구간 편집",
-    "관리자에게 보내기"
+    "관리자에게 보내기",
+    "폴더에서 찾기",
+    "파일 고르기"
   ],
   "allow": [
+    {
+      "key": "download.nameTail",
+      "word": "{tail}가",
+      "reason": "{tail}은 파일 이름 뒤에 붙는 고정 꼬리라 받침이 없는 글자로 끝난다(채널 홈 계약 90 §2)"
+    },
+    {
+      "key": "card.open.download",
+      "word": "…",
+      "reason": "카드 주 동작의 꼬리말이 다운로드 창을 연다는 뜻이다(채널 홈 시안, 계약 90 §2)"
+    },
+    {
+      "key": "home.view",
+      "word": "보기",
+      "reason": "거르기 묶음의 접근 이름이라 단추의 '…보기'와 뜻이 다른 명사다(채널 홈 시안, 계약 90 §2)"
+    },
     {
       "key": "list.title",
       "word": "다운로드",
@@ -1197,11 +1214,6 @@
       "reason": "쿠키 이름 두 상수는 고정 영문 식별자라 받침 판별이 필요 없다(content.md §15.1)"
     },
     {
-      "key": "url.pasteHint",
-      "word": "{paste}로",
-      "reason": "{paste}는 단축키 표기 상수(⌘V·Ctrl+V)라 받침 판별이 필요 없다(content.md §15.1)"
-    },
-    {
       "key": "L1",
       "word": "치지직 응답 코드",
       "reason": "L1 \"자세히\" 안의 고정 라벨이다. 제목·본문이 아니다(content.md §9.1, §15.2)"
@@ -1215,11 +1227,6 @@
       "key": "confirmDisallow.title",
       "word": "?",
       "reason": "확인 페이지(D54)의 제목이 앱 dialog.*.title과 같은 위치다(content.md §15.3)"
-    },
-    {
-      "key": "rangeEditor.discard.title",
-      "word": "?",
-      "reason": "편집기 초안 버리기 확인(alertdialog)의 제목이다. 확인 대화상자 제목이라 dialog.*.title과 같은 위치이고 키는 copy-table C-48-1이 rangeEditor.*로 정했다(DC-48, ADR-0097)"
     },
     {
       "key": "invite.confirm.title",

@@ -19,20 +19,21 @@
       // 미리보기 <video> 위의 Esc는 전체 화면 해제 등 재생기 몫이다: 카드를 닫지 않는다(preview.md 검토 반영 P9).
       // 구간 편집 화면의 Esc는 화면 뿌리가 먼저 받아 멈춘다(defaultPrevented·stopPropagation, RE16)
       if (e.target instanceof HTMLMediaElement) return;
+      // 전체 화면을 푸는 것은 웹뷰다: 기본 동작을 두고, 뒤에 있는 것도 닫지 않는다
+      if (document.fullscreenElement) return;
       // 대화상자·메뉴는 스스로 받아 멈춘다(defaultPrevented)
       if (!e.defaultPrevented && ui.escape()) e.preventDefault();
       return;
     }
     // 로그인 화면 뒤에서는 설정·입력줄로 둘러 가지 못하게 한다(셸 게이트가 권위, 화면은 어긋나지 않게)
     if (!auth.unlocked || !modKey(e)) return;
-    // 구간 편집 화면이 열린 동안 Mod+L·Mod+,는 무시한다: 설정으로 가면 카드가 언마운트되어 초안이 사라진다(RE15)
-    if (ui.rangeEditorOpen) return;
+    // 다운로드 창(구간 편집 화면)이나 대화상자가 떠 있으면 모두 거른다: 창 뒤의 화면이 바뀌어 초안이 사라진다(RE15)
+    if (ui.downloadOpen || modalLayerDepth() > 0) return;
     const k = e.key.toLowerCase();
     // Mod+Z: 보이는 되돌리기 토스트 가운데 가장 최근 것의 [되돌리기](ADR-0033, DC-08 8-4, DC-60 ⑥). 기다리는·보류된 장은 아니다. 글을 치는 칸 안에서는 브라우저의 글 되돌리기다(가로채지 않는다).
-    // 대화상자·구간 편집 화면이 열린 동안은 받지 않는다(RE15: 위 rangeEditorOpen, 모달 층은 modalLayerDepth).
     // 되돌릴 것이 없으면 기본 동작을 막지 않는다
     if (k === 'z' && !e.shiftKey && !e.altKey && !e.repeat) {
-      if (editable(e.target) || modalLayerDepth() > 0) return;
+      if (editable(e.target)) return;
       if (toasts.undoLatest()) {
         e.preventDefault();
         // 같은 프레임에 다른 낭독이 있을 수 있어 덮어쓰지 않고 앞에 붙인다
@@ -42,11 +43,16 @@
     }
     if (k === 'l') {
       e.preventDefault();
-      if (ui.view !== 'home') {
+      // 주소 칸은 내 파일에도 있다. 설정이거나 칸이 없는 화면이면 홈으로 간 뒤 그 칸으로 간다
+      if (ui.view === 'settings' || !ui.urlTarget) {
         ui.goHome();
         await tick();
       }
       ui.urlTarget?.focus();
+    } else if (k === 'f') {
+      if (!ui.searchTarget) return;
+      e.preventDefault();
+      ui.searchTarget.focus();
     } else if (e.key === ',') {
       e.preventDefault();
       ui.goSettings();
@@ -56,8 +62,8 @@
   // 입력칸 밖 Mod+V: 입력줄에 붙여넣고 바로 불러온다(§8.10). 클립보드 API 대신 paste 이벤트의 글을 쓴다
   // (사용자 제스처 안이라 권한이 필요 없고, 웹뷰에 클립보드 읽기 권한을 주지 않는다).
   function onpaste(e: ClipboardEvent) {
-    // 구간 편집 화면이 열린 동안에는 새 주소를 불러오지 않는다(카드가 바뀐다, RE15)
-    if (!auth.unlocked || ui.rangeEditorOpen || editable(e.target) || ui.view !== 'home' || !ui.urlTarget) return;
+    // 창이 떠 있는 동안에는 새 주소를 불러오지 않는다(카드가 바뀐다, RE15)
+    if (!auth.unlocked || ui.downloadOpen || modalLayerDepth() > 0 || editable(e.target) || ui.view === 'settings' || !ui.urlTarget) return;
     const text = e.clipboardData?.getData('text/plain')?.trim();
     if (!text) return;
     e.preventDefault();

@@ -2,17 +2,19 @@
 
 use chzzk_core::{
     ContentKind, ContentMeta, ContentRef, DuplicatePolicy, LegacyImport, NaverCookies, PdRep,
-    Phase, Platform, PlaybackKind, Progress, Quality, RecentKind, RecentVod, Resolved, Source,
-    TextScale, Theme, UserSettings,
+    Phase, Platform, PlaybackKind, Progress, Quality, RecentVod, Resolved, Source, TextScale,
+    Theme, UserSettings,
 };
 use chzzk_shell::auth::{AuthPhase, AuthReason, AuthStatus, Cause, OfflineInfo, PendingInfo};
 use chzzk_shell::dto::HelpId;
 use chzzk_shell::dto::{AppInfo, Features, OsDto};
 use chzzk_shell::dto::{
     AuthReasonDto, AuthStatusDto, ContentKindDto, ContentMetaDto, ContentRefTs, EnqueueRequest,
-    JobDto, JobEvent, JobStatus, LegacyImportDto, LiveEndDto, LiveEndReason, Nullable, OnExisting,
-    Ownership, PhaseTs, PlaybackKindTs, ProgressDto, QualityDto, RecentVodDto, ResolvedDto,
-    SettingsPatch, WebPage, WindowFocusPayload,
+    GuideAnswer, GuideState, JobDto, JobEvent, JobStatus, LegacyImportDto, LibraryFileDto,
+    LibraryFileState, LibraryLiveDto, LibraryOriginDto, LibraryRecordDto, LibraryRemoveStage,
+    LiveEndDto, LiveEndReason, Nullable, OnExisting, Ownership, PhaseTs, PlaybackKindTs,
+    ProgressDto, QualityDto, RelinkResultDto, ResolvedDto, ScanResultDto, SettingsPatch, WebPage,
+    WindowFocusPayload,
 };
 use chzzk_shell::{AppError, JobId, Stage};
 use serde_json::{Value, json};
@@ -189,6 +191,11 @@ fn progress_tuples_are_flattened() {
 
 fn job(status: JobStatus) -> JobDto {
     JobDto {
+        content: chzzk_core::ContentRef::Video { video_no: 123 },
+        live_id: None,
+        thumb: None,
+        broadcast_at: None,
+        recording_started_at: None,
         scheduled_at: None,
         id: JobId(41),
         url: "https://chzzk.naver.com/video/123".into(),
@@ -278,6 +285,11 @@ fn job_event_status_snapshot() {
                 "stoppedAt": null,
                 "range": null,
                 "liveEnd": null,
+                "content": {"kind": "video", "videoNo": 123},
+                "liveId": null,
+                "thumb": null,
+                "broadcastAt": null,
+                "recordingStartedAt": null,
                 "chat": null,
                 // 예약 받기(f7 DC-F7.5): 예약이 없으면 null
                 "scheduledAt": null
@@ -434,6 +446,7 @@ fn resolved_dto_snapshot_without_signed_urls() {
     assert_eq!(v["content"], json!({"kind": "video", "videoNo": 123}));
     assert_eq!(v["playbackKind"], json!("progressive"));
     assert_eq!(v["ownership"], json!("unchecked"));
+    assert_eq!(v["thumb"], Value::Null);
     // 해상도 최대(720p, index 1)
     assert_eq!(v["defaultQualityIndex"], json!(1));
     assert_eq!(v["suggestedFileName"], json!("[251005] 채널 - 제목"));
@@ -474,6 +487,25 @@ fn resolved_dto_snapshot_without_signed_urls() {
         Ownership::Unchecked,
     );
     assert_eq!(dto.default_quality_index, 0);
+}
+
+/// 그림 주소는 화면에만 가고 `Debug`에는 없다.
+#[test]
+fn resolved_dto_debug_hides_thumb() {
+    let mut dto = ResolvedDto::new(
+        String::new(),
+        &resolved(),
+        None,
+        Platform::Linux,
+        None,
+        Ownership::Unchecked,
+    );
+    dto.thumb = Some("thumb://localhost/v/123?v=abcd".into());
+    assert_eq!(
+        to_json(&dto)["thumb"],
+        json!("thumb://localhost/v/123?v=abcd")
+    );
+    assert!(!format!("{dto:?}").contains("thumb://"), "{dto:?}");
 }
 
 /// 파일 이름 규칙이 있으면 제안 이름이 그 결과다(`.mp4` 없음). 없으면 위 스냅샷의 기본 이름 그대로다.
@@ -593,6 +625,153 @@ fn settings_patch_distinguishes_absent_null_value() {
     assert_eq!(p.file_name_template, Nullable::Set("{title}".to_string()));
 }
 
+/// 처음 안내의 답은 한 방향이다: 되돌리는 값은 받지 않는다.
+#[test]
+fn settings_patch_takes_only_guide_answers() {
+    let p: SettingsPatch =
+        serde_json::from_value(json!({"guide": "done", "guideTipSeen": true})).unwrap();
+    assert_eq!(p.guide, Some(GuideAnswer::Done));
+    assert_eq!(p.guide_tip_seen, Some(true));
+    for bad in ["installed", "updated", ""] {
+        assert!(
+            serde_json::from_value::<SettingsPatch>(json!({ "guide": bad })).is_err(),
+            "{bad}"
+        );
+    }
+    for (g, s) in [
+        (GuideState::Installed, "installed"),
+        (GuideState::Updated, "updated"),
+        (GuideState::Done, "done"),
+    ] {
+        assert_eq!(to_json(&g), json!(s));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 받은 기록
+// ---------------------------------------------------------------------------
+
+fn library_record() -> LibraryRecordDto {
+    LibraryRecordDto {
+        id: 7,
+        job_id: Some(41),
+        content: ContentRef::Video { video_no: 123 },
+        channel_id: Some("000000000000000000000000000000a1".into()),
+        channel_name: "비밀채널".into(),
+        title: "비밀제목".into(),
+        origin: LibraryOriginDto::Recorded,
+        playback_kind: PlaybackKind::Live,
+        quality_label: "1080p".into(),
+        audio_only: false,
+        range: None,
+        range_unknown: false,
+        output: "/v/비밀경로.mp4".into(),
+        drive: None,
+        bytes: Some(10),
+        finished_at: 1_759_650_100,
+        broadcast_at: Some("2026-01-02 21:00:00".into()),
+        published_at: None,
+        duration_secs: Some(1.5),
+        live: Some(LibraryLiveDto {
+            live_id: Some(5),
+            started_at: Some(1_759_650_000),
+            end: None,
+        }),
+        replaced: false,
+        thumb: None,
+        linked_video: None,
+    }
+}
+
+#[test]
+fn library_record_snapshot() {
+    assert_eq!(
+        to_json(&library_record()),
+        json!({
+            "id": 7,
+            "jobId": 41,
+            "content": {"kind": "video", "videoNo": 123},
+            "channelId": "000000000000000000000000000000a1",
+            "channelName": "비밀채널",
+            "title": "비밀제목",
+            "origin": "recorded",
+            "playbackKind": "live",
+            "qualityLabel": "1080p",
+            "audioOnly": false,
+            "range": null,
+            "rangeUnknown": false,
+            "output": "/v/비밀경로.mp4",
+            "drive": null,
+            "bytes": 10,
+            "finishedAt": 1_759_650_100u64,
+            "broadcastAt": "2026-01-02 21:00:00",
+            "publishedAt": null,
+            "durationSecs": 1.5,
+            "live": {"liveId": 5, "startedAt": 1_759_650_000u64, "end": null},
+            "replaced": false,
+            "thumb": null,
+            "linkedVideo": null
+        })
+    );
+}
+
+/// 제목·채널·경로는 로그에 나오지 않는다.
+#[test]
+fn library_record_debug_hides_title_and_path() {
+    let s = format!("{:?}", library_record());
+    assert!(!s.contains("비밀"), "{s}");
+    assert!(s.contains("Recorded") && s.contains("1759650100"), "{s}");
+}
+
+#[test]
+fn library_results_are_lower_camel() {
+    for (o, s) in [
+        (LibraryOriginDto::Downloaded, "downloaded"),
+        (LibraryOriginDto::Recorded, "recorded"),
+        (LibraryOriginDto::Linked, "linked"),
+    ] {
+        assert_eq!(to_json(&o), json!(s));
+    }
+    for (state, s) in [
+        (LibraryFileState::Present, "present"),
+        (LibraryFileState::DriveMissing, "driveMissing"),
+        (LibraryFileState::Missing, "missing"),
+        (LibraryFileState::Different, "different"),
+        (LibraryFileState::Unknown, "unknown"),
+    ] {
+        assert_eq!(
+            to_json(&LibraryFileDto { id: 1, state }),
+            json!({"id": 1, "state": s})
+        );
+    }
+    assert_eq!(
+        to_json(&RelinkResultDto::Linked { others: 2 }),
+        json!({"kind": "linked", "others": 2})
+    );
+    assert_eq!(
+        to_json(&RelinkResultDto::OtherVideo),
+        json!({"kind": "otherVideo"})
+    );
+    assert_eq!(to_json(&RelinkResultDto::Taken), json!({"kind": "taken"}));
+    assert_eq!(
+        to_json(&ScanResultDto {
+            linked: 1,
+            already: 2,
+            no_address: 3,
+            truncated: true
+        }),
+        json!({"linked": 1, "already": 2, "noAddress": 3, "truncated": true})
+    );
+    for (s, want) in [
+        ("hold", LibraryRemoveStage::Hold),
+        ("undo", LibraryRemoveStage::Undo),
+        ("commit", LibraryRemoveStage::Commit),
+    ] {
+        let got: LibraryRemoveStage = serde_json::from_value(json!(s)).unwrap();
+        assert_eq!(got, want);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 그 밖
 // ---------------------------------------------------------------------------
@@ -621,7 +800,8 @@ fn legacy_import_dto_has_no_cookie_values() {
     let v = to_json(&LegacyImportDto::from(&l));
     assert_eq!(
         v,
-        json!({"recentCount": 2, "hasCookies": true, "warnings": ["평문 쿠키"]})
+        json!({"hasCookies": true, "warnings": ["평문 쿠키"]}),
+        "최근 영상은 옮기지 않으므로 알리지도 않는다"
     );
     assert!(!v.to_string().contains("NIDSECRET"));
 }
@@ -930,37 +1110,6 @@ fn app_info_json_carries_platform_and_appearance() {
 }
 
 #[test]
-fn recent_vod_dto_json_has_kind_and_date_or_null() {
-    let with = RecentVodDto::from(&RecentVod {
-        url: "u".into(),
-        title: "t".into(),
-        kind: Some(RecentKind::Rewind),
-        date: Some("2026-01-02".into()),
-    });
-    assert_eq!(
-        to_json(&with),
-        json!({"url":"u","title":"t","kind":"rewind","date":"2026-01-02"})
-    );
-    for (k, name) in [(RecentKind::Vod, "vod"), (RecentKind::Clip, "clip")] {
-        let v = to_json(&RecentVodDto::from(&RecentVod {
-            kind: Some(k),
-            ..RecentVod::default()
-        }));
-        assert_eq!(v["kind"], name);
-    }
-    // 옛 항목은 null(키는 남는다)
-    let old = RecentVodDto::from(&RecentVod {
-        url: "u".into(),
-        title: "t".into(),
-        ..RecentVod::default()
-    });
-    assert_eq!(
-        to_json(&old),
-        json!({"url":"u","title":"t","kind":null,"date":null})
-    );
-}
-
-#[test]
 fn settings_patch_and_enqueue_accept_new_fields() {
     let p: SettingsPatch =
         serde_json::from_value(json!({"textScale":"x-large","theme":"dark"})).unwrap();
@@ -1012,12 +1161,12 @@ fn web_page_and_window_focus_json() {
 }
 
 // ---------------------------------------------------------------------------
-// 화면 설정·최근 종류·OS의 TS 미러 변환(모든 변형)
+// 화면 설정·OS의 TS 미러 변환(모든 변형)
 // ---------------------------------------------------------------------------
 
 #[test]
 fn appearance_enum_conversions_cover_every_variant() {
-    use chzzk_shell::dto::{RecentKindTs, TextScaleTs, ThemeTs};
+    use chzzk_shell::dto::{TextScaleTs, ThemeTs};
 
     assert_eq!(TextScaleTs::from(TextScale::Default), TextScaleTs::Default);
     assert_eq!(TextScaleTs::from(TextScale::Large), TextScaleTs::Large);
@@ -1025,9 +1174,6 @@ fn appearance_enum_conversions_cover_every_variant() {
     assert_eq!(ThemeTs::from(Theme::System), ThemeTs::System);
     assert_eq!(ThemeTs::from(Theme::Light), ThemeTs::Light);
     assert_eq!(ThemeTs::from(Theme::Dark), ThemeTs::Dark);
-    assert_eq!(RecentKindTs::from(RecentKind::Vod), RecentKindTs::Vod);
-    assert_eq!(RecentKindTs::from(RecentKind::Rewind), RecentKindTs::Rewind);
-    assert_eq!(RecentKindTs::from(RecentKind::Clip), RecentKindTs::Clip);
     assert_eq!(OsDto::from(Platform::MacOs), OsDto::Macos);
     assert_eq!(OsDto::from(Platform::Windows), OsDto::Windows);
     assert_eq!(OsDto::from(Platform::Linux), OsDto::Linux);
@@ -1240,12 +1386,8 @@ fn help_id_set_matches_help_ids_json() {
 fn legacy_candidate_json_carries_cookies_off() {
     let v = to_json(&chzzk_shell::dto::LegacyCandidate {
         dir: "d".into(),
-        recent_count: 2,
         has_cookies: true,
         cookies_off: true,
     });
-    assert_eq!(
-        v,
-        json!({"dir":"d","recentCount":2,"hasCookies":true,"cookiesOff":true})
-    );
+    assert_eq!(v, json!({"dir":"d","hasCookies":true,"cookiesOff":true}));
 }

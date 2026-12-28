@@ -10,9 +10,8 @@ export function osFamily(os: Os): OsFamily {
   return os === 'macos' ? 'mac' : 'other';
 }
 
-/** 단축키 표기(§6): `{paste}` 힌트·[받기] 버튼의 Kbd, 쿠키 안내의 `{devtools}` */
+/** 단축키 표기(§6): [다운로드] 단추의 Kbd, 쿠키 안내의 `{devtools}` */
 const SHORTCUT = {
-  paste: { mac: 'platform.mac.paste', other: 'platform.other.paste' },
   submit: { mac: 'platform.mac.submit', other: 'platform.other.submit' },
   /** 쿠키 안내 둘째 단계의 `{devtools}`(개발자 도구를 여는 키) */
   devtools: { mac: 'platform.mac.devtools', other: 'platform.other.devtools' },
@@ -27,7 +26,7 @@ const SHORTCUT = {
 export type Shortcut = keyof typeof SHORTCUT;
 
 /**
- * 구간 편집 화면의 단축키 글자(range-editor.md §11). OS와 무관한 코드 상수라 `platform.*` deck 키가 아니다(DC9는 deck 문자열만 본다).
+ * 다운로드 창 [구간]의 단축키 글자(range-editor.md §11). OS와 무관한 코드 상수라 `platform.*` deck 키가 아니다(DC9는 deck 문자열만 본다).
  * 문구는 `{zoomIn}`·`{zoomOut}`·`{fit}` 자리표시로 받는다
  */
 export const EDITOR_KEYS = {

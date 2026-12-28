@@ -73,7 +73,7 @@ describe('GlobalShortcuts', () => {
     platform.set('windows');
     const focus = vi.fn();
     ui.urlTarget = { focus, paste: vi.fn() };
-    ui.rangeEditorOpen = true;
+    ui.downloadOpen = true;
     try {
       const l = await fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
       const comma = await fireEvent.keyDown(window, { key: ',', ctrlKey: true });
@@ -82,11 +82,11 @@ describe('GlobalShortcuts', () => {
       // 처리하지 않았으니 기본 동작을 막지 않는다
       expect(l).toBe(true);
       expect(comma).toBe(true);
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
       await fireEvent.keyDown(window, { key: ',', ctrlKey: true });
       expect(ui.view).toBe('settings');
     } finally {
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
       ui.urlTarget = null;
     }
   });
@@ -97,14 +97,90 @@ describe('GlobalShortcuts', () => {
     ui.urlTarget = { focus: vi.fn(), paste };
     const event = () => ({ clipboardData: { getData: () => 'https://chzzk.naver.com/video/1' } });
     try {
-      ui.rangeEditorOpen = true;
+      ui.downloadOpen = true;
       expect(await fireEvent.paste(document.body, event())).toBe(true);
       expect(paste).not.toHaveBeenCalled();
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
       expect(await fireEvent.paste(document.body, event())).toBe(false);
       expect(paste).toHaveBeenCalledTimes(1);
     } finally {
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
+      ui.urlTarget = null;
+    }
+  });
+
+  it('모달이 떠 있으면 Mod+L·Mod+F·Mod+,와 붙여넣기를 모두 거른다', async () => {
+    render(GlobalShortcuts);
+    platform.set('windows');
+    const focus = vi.fn();
+    const find = vi.fn();
+    const paste = vi.fn();
+    ui.urlTarget = { focus, paste };
+    ui.searchTarget = { focus: find };
+    const box = document.body.appendChild(document.createElement('div'));
+    const layer = modalLayer(box);
+    try {
+      for (const key of ['l', 'f', ',']) expect(await fireEvent.keyDown(window, { key, ctrlKey: true })).toBe(true);
+      await fireEvent.paste(document.body, { clipboardData: { getData: () => 'https://chzzk.naver.com/video/1' } });
+      expect(ui.view).toBe('home');
+      for (const f of [focus, find, paste]) expect(f).not.toHaveBeenCalled();
+    } finally {
+      layer();
+      box.remove();
+      ui.urlTarget = ui.searchTarget = null;
+    }
+  });
+
+  it('Mod+F는 지금 화면의 찾기 칸으로 간다. 칸이 없으면 기본 동작을 막지 않는다', async () => {
+    render(GlobalShortcuts);
+    platform.set('windows');
+    const find = vi.fn();
+    expect(await fireEvent.keyDown(window, { key: 'f', ctrlKey: true })).toBe(true);
+    ui.searchTarget = { focus: find };
+    try {
+      expect(await fireEvent.keyDown(window, { key: 'f', ctrlKey: true })).toBe(false);
+      expect(find).toHaveBeenCalledTimes(1);
+      ui.downloadOpen = true;
+      expect(await fireEvent.keyDown(window, { key: 'f', ctrlKey: true })).toBe(true);
+      expect(find).toHaveBeenCalledTimes(1);
+    } finally {
+      ui.downloadOpen = false;
+      ui.searchTarget = null;
+    }
+  });
+
+  it('주소 칸은 내 파일에도 있다: Mod+L과 붙여넣기가 홈으로 옮기지 않고 그 칸으로 간다', async () => {
+    render(GlobalShortcuts);
+    platform.set('windows');
+    const focus = vi.fn();
+    const paste = vi.fn();
+    ui.urlTarget = { focus, paste };
+    ui.goFiles();
+    try {
+      await fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
+      await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+      expect(ui.view).toBe('files');
+      expect(await fireEvent.paste(document.body, { clipboardData: { getData: () => 'https://chzzk.naver.com/video/1' } })).toBe(false);
+      expect(paste).toHaveBeenCalledTimes(1);
+    } finally {
+      ui.urlTarget = null;
+    }
+  });
+
+  it('설정에서는 Mod+L이 홈으로 간 뒤 주소 칸으로 가고, 붙여넣기는 받지 않는다', async () => {
+    render(GlobalShortcuts);
+    platform.set('windows');
+    const focus = vi.fn();
+    const paste = vi.fn();
+    ui.urlTarget = { focus, paste };
+    ui.goSettings();
+    try {
+      expect(await fireEvent.paste(document.body, { clipboardData: { getData: () => 'https://chzzk.naver.com/video/1' } })).toBe(true);
+      expect(paste).not.toHaveBeenCalled();
+      await fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
+      await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+      expect(ui.view).toBe('home');
+    } finally {
       ui.urlTarget = null;
     }
   });
@@ -170,7 +246,7 @@ describe('Mod+Z: 가장 최근 되돌리기 토스트(ADR-0033)', () => {
   afterEach(() => {
     say.mockRestore();
     toasts.clear();
-    ui.rangeEditorOpen = false;
+    ui.downloadOpen = false;
     ui.goHome();
     auth.reset();
     platform.set('linux');
@@ -253,10 +329,10 @@ describe('Mod+Z: 가장 최근 되돌리기 토스트(ADR-0033)', () => {
 
   it('구간 편집 화면이 열린 동안은 받지 않는다(RE15)', async () => {
     render(GlobalShortcuts);
-    ui.rangeEditorOpen = true;
+    ui.downloadOpen = true;
     await fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     expect(run).not.toHaveBeenCalled();
-    ui.rangeEditorOpen = false;
+    ui.downloadOpen = false;
     await fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     expect(run).toHaveBeenCalledOnce();
   });

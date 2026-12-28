@@ -19,10 +19,10 @@
     | { variant: 'row'; actions?: never; onclose?: never; help?: never; details?: never };
 
   /**
-   * 톤마다 아이콘이 하나로 정해져 있고 호출부는 고르거나 뺄 수 없다(DC-16, ADR-0056). 예외 하나: 클립보드 제안(info)은
-   * 클립보드 아이콘을 쓴다(patterns.md §7). 그래서 `glyph`는 그 값 하나만, info 톤에서만 받는다
+   * 톤마다 아이콘이 하나로 정해져 있고 호출부는 고르거나 뺄 수 없다(DC-16, ADR-0056). 예외 하나: 폴더에서 찾기 제안(info)은
+   * 폴더 아이콘을 쓴다(ADR-0809). 그래서 `glyph`는 그 값 하나만, info 톤에서만 받는다
    */
-  type ToneProps = { tone: 'info'; glyph?: 'clipboard-paste' } | { tone?: Tone; glyph?: never };
+  type ToneProps = { tone: 'info'; glyph?: 'folder' } | { tone?: Tone; glyph?: never };
 
   // 루트로 통과시키는 속성은 이벤트·id·aria·data만 고른다(전체 HTMLAttributes를 유니온에 곱하면 svelte-check가 타입을 풀지 못한다)
   type Passthrough = Pick<
@@ -32,6 +32,8 @@
 
   export type NoticeProps = Passthrough & {
     title?: string;
+    /** 제목 요소의 id. 막힌 단추의 aria-describedby가 이 제목을 가리킬 때만 준다 */
+    titleId?: string;
     /**
      * inline의 낭독 방식(`NOTICE_LIVE`). region(기본) = 글자 요소가 라이브 영역(`role=status`·`alert`). announcer는 예외 하나:
      * 홈의 예전 설정 가져오기 알림(UI 개편 DC-71 71.1)은 LiveAnnouncer가 제목만 한 번 읽으므로 글자 요소에 role이 없다(components.md §2.12)
@@ -63,6 +65,7 @@
     tone = 'info',
     glyph,
     title,
+    titleId: givenTitleId,
     children,
     actions,
     onclose,
@@ -74,7 +77,7 @@
   }: NoticeProps = $props();
 
   const uid = $props.id();
-  const titleId = `${uid}-title`;
+  const titleId = $derived(givenTitleId ?? `${uid}-title`);
   const bodyId = `${uid}-body`;
 
   const iconName = $derived<IconName>(glyph ?? TONE_ICON[tone]);

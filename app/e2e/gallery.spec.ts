@@ -191,31 +191,46 @@ test.describe('리플로우', () => {
 // ---------------------------------------------------------------------------
 // forced-colors: 키보드 포커스 링이 그려진다
 // ---------------------------------------------------------------------------
-test('forced-colors: Tab으로 포커스한 요소마다 outline-style ≠ none', async ({ page }) => {
-  await page.emulateMedia({ forcedColors: 'active' });
-  await openGallery(page);
-  const missing: string[] = [];
-  const seen = new Set<string>();
-  for (let i = 0; i < 400; i++) {
-    await page.keyboard.press('Tab');
-    const r = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el || el === document.body) return null;
-      // sr-only 라디오는 고리를 형제 .radio가 그린다
-      const ring = el instanceof HTMLInputElement && el.type === 'radio' ? (el.parentElement?.querySelector('.radio') ?? el) : el;
-      const own = getComputedStyle(el).outlineStyle;
-      const shown = getComputedStyle(ring).outlineStyle !== 'none' || own !== 'none';
-      const idx = [...document.querySelectorAll('*')].indexOf(el);
-      return { shown, key: String(idx), name: `${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')} "${(el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 16)}"` };
-    });
-    if (!r) continue;
-    if (seen.has(r.key)) break; // 한 바퀴 돌았다
-    seen.add(r.key);
-    if (!r.shown) missing.push(r.name);
-  }
-  expect(seen.size).toBeGreaterThan(50);
-  expect(missing, '포커스 링이 없는 요소').toEqual([]);
-});
+// 견본이 많아 한 바퀴가 시험 하나의 시간 한도에 가깝다: 화면을 구역으로 나눠 구역마다 처음부터 끝까지 Tab으로 지난다.
+// 구역은 앞 구역의 마지막 요소에서 이어지므로 빠지는 요소가 없다(구역의 끝까지 갔는지도 단언한다)
+const RING_PARTS = 4;
+for (let part = 0; part < RING_PARTS; part++) {
+  test(`forced-colors: Tab으로 포커스한 요소마다 outline-style ≠ none(${part + 1}/${RING_PARTS})`, async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await openGallery(page);
+    // 첫 구역은 문서 처음부터, 나머지는 앞 구역의 마지막 요소에 초점을 두고 시작한다. end는 이 구역이 지나야 할 마지막 자리다
+    const end = await page.evaluate(([k, parts]) => {
+      const all = [...document.querySelectorAll<HTMLElement>('*')];
+      const stops = all.filter((e) => e.tabIndex >= 0 && !e.matches(':disabled') && !(e instanceof HTMLInputElement && e.type === 'radio') && e.checkVisibility({ visibilityProperty: true }) && !e.closest('[inert]'));
+      const cut = (n: number) => stops[Math.floor((stops.length * n) / parts) - 1];
+      if (k > 0) cut(k).focus({ preventScroll: true });
+      return all.indexOf(cut(k + 1));
+    }, [part, RING_PARTS] as const);
+    const missing: string[] = [];
+    const seen = new Set<number>();
+    let last = -1;
+    while (last < end && seen.size < 400) {
+      await page.keyboard.press('Tab');
+      const r = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el === document.body) return null;
+        // sr-only 라디오는 고리를 형제 .radio가 그린다
+        const ring = el instanceof HTMLInputElement && el.type === 'radio' ? (el.parentElement?.querySelector('.radio') ?? el) : el;
+        const own = getComputedStyle(el).outlineStyle;
+        const shown = getComputedStyle(ring).outlineStyle !== 'none' || own !== 'none';
+        return { shown, at: [...document.querySelectorAll('*')].indexOf(el), name: `${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')} "${(el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 16)}"` };
+      });
+      if (!r) continue;
+      if (seen.has(r.at)) break; // 한 바퀴 돌았다
+      seen.add(r.at);
+      last = r.at;
+      if (!r.shown) missing.push(r.name);
+    }
+    expect(last, '구역의 끝까지 갔다').toBeGreaterThanOrEqual(end);
+    expect(seen.size).toBeGreaterThan(50);
+    expect(missing, '포커스 링이 없는 요소').toEqual([]);
+  });
+}
 
 // forced-colors: Highlight 면 단추(주 단추·켜진 글자 토글·켜진 아이콘 토글)는 올림·눌림에도 면과 글자·아이콘 색을 지킨다
 // (DC-11 ①, M2b 리뷰 D1: 켜진 아이콘 토글에 포인터를 올리면 보통 hover 규칙이 면을 Canvas로 바꿔 HighlightText 아이콘이 사라졌다)

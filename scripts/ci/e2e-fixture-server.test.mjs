@@ -262,3 +262,15 @@ test('startWorker 리스너: 실제 HTTP로 start → GET login 303 → redeem',
     await w.close();
   }
 });
+
+test('채널 홈 목록: 본인·맡은 채널은 자기 영상 하나, 클립 없음, 방송 중 아님. 다른 채널은 없다', () => {
+  const get = (id, what) => route(ROOT, `/service/v1/channels/${id}/${what}`, 'http://127.0.0.1:9');
+  for (const [id, no] of [[OWN_CHANNEL_ID, HLS_VIDEO_NO], [DELEGATED_CHANNEL_ID, DELEGATED_VIDEO_NO]]) {
+    const { data } = JSON.parse(get(id, 'videos')[1].toString()).content;
+    assert.deepEqual(data.map((v) => [v.videoNo, v.channel.channelId]), [[no, id]]);
+    assert.match(data[0].thumbnailImageUrl, /^http:\/\/127\.0\.0\.1:9\/thumb\//);
+    assert.deepEqual(JSON.parse(get(id, 'clips')[1].toString()).content.data, []);
+    assert.equal(JSON.parse(get(id, 'live-detail')[1].toString()).content.status, 'CLOSE');
+  }
+  assert.equal(get(OTHER_CHANNEL_ID, 'videos'), null);
+});

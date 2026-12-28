@@ -178,7 +178,7 @@ pub struct Resolved {
     pub meta: ContentMeta,
     pub source: Source,
     /// 표지로 쓸 썸네일 주소. 일반 VOD·빠른 다시보기에서만 채운다(클립·생방송은 `None`, mp4-metadata.md §1.2).
-    /// 화면에는 쓰지 않는다(`ResolvedDto`가 옮기지 않는다). `ContentMeta`에 넣지 않는 이유는 셸이
+    /// 화면에는 이 주소를 주지 않는다(`ResolvedDto.thumb`은 앱 안의 그림 주소다). `ContentMeta`에 넣지 않는 이유는 셸이
     /// `ContentMeta`를 `..` 없이 구조 분해하기 때문이다.
     pub thumbnail_url: Option<Url>,
 }

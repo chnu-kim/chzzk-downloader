@@ -217,6 +217,26 @@ test('DI4: IconButton의 icon 속성과 aria-label도 동작으로 센다', () =
   assert.ok(has(v, 'DI4', 'eye'));
 });
 
+test('DI4: 이름의 틀(‘제목’ {action})은 동작 이름이 아니라 세지 않는다. 틀이 아닌 a11y 키는 센다', () => {
+  const files = (value) => ({
+    'app/src/lib/copy/files.ts': `export const filesCopy = { 'a11y.file.reveal': '${value}' } as const;\n`,
+    'app/src/lib/components/a/A.svelte': '<IconButton icon="folder" label={t(\'a11y.file.reveal\', { title, action: revealLabel(os) })} />\n',
+    'app/src/lib/components/a/B.svelte': BTN('folder', 'common.close'),
+  });
+  assert.ok(!has(run(files('‘{title}’ {action}')), 'DI4'));
+  assert.ok(has(run(files('폴더 열기')), 'DI4', 'folder'));
+});
+
+test('DI4: 상태 배지({ tone, icon, label })는 동작이 아니라 세지 않는다. 누르는 것(onclick)은 센다', () => {
+  const badge = (key, more = '') => `<script>const b = { tone: 'problem', icon: 'eye', label: t('${key}')${more} };</script>\n`;
+  const files = (more) => ({
+    'app/src/lib/components/a/A.svelte': badge('action.cancel', more),
+    'app/src/lib/components/a/B.svelte': badge('common.close', more),
+  });
+  assert.ok(!has(run(files('')), 'DI4'));
+  assert.ok(has(run(files(', onclick: go')), 'DI4', 'eye'));
+});
+
 // DI5 -----------------------------------------------------------------------
 
 test('DI5: <Icon size>는 sm·md만, 숫자·lg는 위반', () => {
@@ -267,4 +287,13 @@ test('저장소: check(ROOT)가 던지지 않고 위반 레코드가 계약 모�
     assert.ok(x.text.length > 0);
   }
   assert.deepEqual(validateAllow({ entries: toEntries(v) }), []);
+});
+
+test('DI4: 조각 파일의 값도 읽는다(키가 달라도 보이는 글자가 같으면 같은 동작)', () => {
+  const v = run({
+    'app/src/lib/copy/home.ts': "export const homeCopy = { 'card.dismiss': '닫기' } as const;\n",
+    'app/src/lib/components/a/A.svelte': BTN('x', 'card.dismiss'),
+    'app/src/lib/components/a/B.svelte': BTN('x', 'common.close'),
+  });
+  assert.ok(!has(v, 'DI4'));
 });

@@ -10,7 +10,10 @@ use chzzk_core::{
     ClientConfig, ContentRef, Endpoints, PlaybackKind, RetryPolicy, TextScale, Theme,
 };
 use chzzk_shell::app::Reveal;
-use chzzk_shell::dto::{AppFolder, JobStatus, Nullable, SettingsPatch};
+use chzzk_shell::dto::{
+    AppFolder, JobStatus, LibraryFileState, LibraryOriginDto, LibraryRemoveStage, Nullable,
+    SettingsPatch,
+};
 use chzzk_shell::dto::{HelpId, WebPage};
 use chzzk_shell::services::AppPaths;
 use chzzk_shell::{App, AuthSetup, ErrorCode, ErrorPayload, JobId, WorkerBase};
@@ -376,8 +379,6 @@ async fn open_and_reveal_targets() {
     req.folder = Some(folder.to_string_lossy().into_owned());
     let job = app.enqueue(req).await.unwrap();
     wait_status(&app, job.id, JobStatus::Failed).await;
-    // 최근 VOD에 남았다(§6.2 6단계).
-    assert_eq!(app.settings.get().recent_vods.len(), 1);
 
     let file = folder.join("영상.mp4");
     // 파일도 폴더도 없다(코어가 만든 빈 폴더를 지운다).
@@ -565,6 +566,7 @@ fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
         v: JOBS_VERSION,
         next_id: 2,
         jobs: vec![rec],
+        ..JobsFile::default()
     };
     std::fs::write(data.join(JOBS_FILE), JobStore::encode(&file).unwrap()).unwrap();
     open(root, server)
@@ -590,6 +592,221 @@ async fn removed_library_record_does_not_come_back() {
     let app = open(t.path(), &server);
     assert!(records(&app).is_empty());
     assert!(file.is_file());
+}
+
+/// 받은 기록을 저장하지 못하면 지우지 않는다: 오류를 돌려주고 기록이 다시 보이며, 다시 켜도 그대로다. 저장할 수 있게 되면
+/// 지워진다. 작업 목록만 저장하지 못했으면 지운 것이고, 옛 작업 목록으로 다시 켜도 되살아나지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_is_removed_when_the_library_is_saved() {
+    use chzzk_shell::dto::LibraryRemoveStage::{Commit, Hold};
+    for blocked in ["jobs.json", "library.json"] {
+        let t = TempDir::new().unwrap();
+        let server = MockServer::start().await;
+        let file = t.path().join("완료.mp4");
+        std::fs::write(&file, b"x").unwrap();
+        let app = open_with_completed(t.path(), &server, &file);
+        app.manager.flush();
+        let path = t.path().join("data").join(blocked);
+        let before = std::fs::read(&path).unwrap();
+        let id = app.list_library().unwrap()[0].id;
+        // 같은 이름의 폴더가 있으면 그 파일을 쓰지 못한다
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(path.join("x")).unwrap();
+        app.library_remove(id, Hold).await.unwrap();
+        assert!(app.list_library().unwrap().is_empty());
+        let removed = app.library_remove(id, Commit).await.is_ok();
+        assert_eq!(removed, blocked == "jobs.json");
+        let left = usize::from(!removed);
+        assert_eq!(app.list_library().unwrap().len(), left, "{blocked}");
+        app.manager.flush();
+        drop(app);
+
+        std::fs::remove_dir(path.join("x")).unwrap();
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, before).unwrap();
+        let app = open(t.path(), &server);
+        assert_eq!(app.list_library().unwrap().len(), left, "{blocked}");
+        app.remove_library_record(id).await.unwrap();
+        drop(app);
+        let app = open(t.path(), &server);
+        assert!(app.list_library().unwrap().is_empty(), "{blocked}");
+        assert!(file.is_file());
+    }
+}
+
+/// 기록만 지운다: 받다 만 채팅이 있는 완료 작업과 그 채팅 파일은 남아 이어받을 수 있다. 그 작업이 남아 있어도 지운 기록은
+/// 다음 시작에 되살아나지 않는다. 옮긴 파일의 기록이어도(그 작업은 옛 자리에 남는다) 같다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_a_record_keeps_an_unfinished_chat() {
+    use chzzk_shell::chat::{ChatPhase, ChatState};
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let out = t.path().join("a.mp4");
+    let app = open_with_completed(t.path(), &server, &out);
+    app.wait_opening_check();
+    app.manager.flush();
+    drop(app);
+    let data = t.path().join("data");
+    std::fs::remove_file(data.join("library.json")).unwrap();
+    let path = data.join("jobs.json");
+    let mut file: chzzk_shell::jobs::JobsFile =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut later = file.jobs[0].clone();
+    (later.id, later.finished_at) = (JobId(2), Some(3));
+    file.jobs[0].chat = Some(ChatState {
+        phase: ChatPhase::Paused,
+        ..ChatState::waiting(chzzk_core::chat::SubtitleFormat::Ass, later.on_existing)
+    });
+    file.jobs.push(later);
+    std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+    let part = t.path().join("a.chat.jsonl.part");
+    std::fs::write(&part, b"x").unwrap();
+
+    let app = open(t.path(), &server);
+    let moved = t.path().join("b.mp4");
+    std::fs::write(&moved, b"x").unwrap();
+    let id = app.list_library().unwrap()[0].id;
+    app.files.relink(id, &moved).unwrap();
+    let outputs: Vec<_> = app.manager.list().into_iter().map(|j| j.output).collect();
+    assert_eq!(
+        outputs,
+        [&out, &moved].map(|p| p.to_string_lossy().into_owned())
+    );
+    app.remove_library_record(id).await.unwrap();
+    // 두 번 다시 켜도 같다: 지운 표시는 그 작업이 목록에 있는 동안 남는다
+    let mut app = Some(app);
+    for _ in 0..3 {
+        let app = app.take().unwrap_or_else(|| open(t.path(), &server));
+        assert!(app.list_library().unwrap().is_empty());
+        let jobs = app.manager.list();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].output, out.to_string_lossy());
+        let chat = jobs[0].chat.as_ref().unwrap();
+        assert_eq!(
+            (chat.phase, chat.partial_bytes),
+            (ChatPhase::Paused, Some(1))
+        );
+        assert!(part.is_file());
+        app.manager.flush();
+    }
+}
+
+/// 받은 기록을 저장하지 못하는 동안 목록에서 뺀 완료는 `jobs.json`에 따로 남는다. 그 기록을 지운 뒤 작업 목록을 새로 저장하지
+/// 못하고 꺼져도 기록이 되살아나지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_record_does_not_return_from_unrecorded() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let data = t.path().join("data");
+    let (jobs, library) = (data.join("jobs.json"), data.join("library.json"));
+    // 같은 이름의 폴더가 있으면 그 파일을 쓰지 못한다
+    std::fs::create_dir_all(library.join("x")).unwrap();
+    let app = open_with_completed(t.path(), &server, &t.path().join("완료.mp4"));
+    app.wait_opening_check();
+    drop(app);
+    std::fs::remove_dir_all(&library).unwrap();
+    let mut file: chzzk_shell::jobs::JobsFile =
+        serde_json::from_slice(&std::fs::read(&jobs).unwrap()).unwrap();
+    file.unrecorded = std::mem::take(&mut file.jobs);
+    let stale = serde_json::to_vec(&file).unwrap();
+    std::fs::write(&jobs, &stale).unwrap();
+
+    let app = open(t.path(), &server);
+    let id = app.list_library().unwrap()[0].id;
+    app.remove_library_record(id).await.unwrap();
+    app.manager.flush();
+    drop(app);
+    std::fs::write(&jobs, &stale).unwrap();
+    let app = open(t.path(), &server);
+    assert!(app.list_library().unwrap().is_empty());
+}
+
+/// 그림을 남겨 두었는지는 열 때 한 번 읽어 둔다: 작업 목록을 만들 때 디스크를 보지 않는다(작업 상태 잠금 안이다).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn job_thumbnails_do_not_touch_the_disk() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let kept = keep_thumbnail(t.path());
+    let file = t.path().join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let app = open_with_completed(t.path(), &server, &file);
+    app.wait_opening_check();
+    std::fs::remove_dir_all(kept).unwrap();
+    assert_eq!(
+        app.manager.list()[0].thumb.as_deref(),
+        Some("thumb://localhost/v/1")
+    );
+}
+
+/// 받은 기록 command의 앱 몸통: 목록 모양, 없는 번호, 파일 확인 상한, 열 대상.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn library_commands_read_the_record() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let file = t.path().join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let app = open_with_completed(t.path(), &server, &file);
+    let list = app.list_library().unwrap();
+    assert_eq!(list.len(), 1);
+    let r = &list[0];
+    assert_eq!(r.job_id, Some(1));
+    assert_eq!(r.origin, LibraryOriginDto::Downloaded);
+    assert_eq!(r.output, file.to_string_lossy());
+    let id = r.id;
+
+    assert_eq!(r.thumb, None);
+    assert_eq!(r.drive.is_some(), cfg!(windows));
+
+    let files = app.files.check(&[id]).unwrap();
+    assert_eq!(files[0].id, id);
+    assert_eq!(files[0].state, LibraryFileState::Present);
+    let gone = app.files.check(&[id + 1]).unwrap();
+    assert_eq!(gone[0].state, LibraryFileState::Unknown, "없는 번호");
+    assert!(app.files.check(&vec![id; 200]).is_ok());
+    assert_eq!(
+        app.files.check(&vec![id; 201]).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+
+    assert_eq!(app.files.open_target(id).unwrap(), file);
+    assert_eq!(
+        app.files.reveal_target(id).unwrap(),
+        Reveal::Item(file.clone())
+    );
+    assert_eq!(
+        app.files.open_target(id + 1).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    assert_eq!(
+        app.files.reveal_target(id + 1).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        app.files.open_target(id).unwrap_err().code,
+        ErrorCode::FileMissing
+    );
+    assert_eq!(
+        app.files.reveal_target(id).unwrap(),
+        Reveal::Folder(t.path().to_path_buf())
+    );
+
+    // 지우기는 commit에서만 디스크에 닿는다. hold는 목록에서 빼고 undo는 되돌린다
+    for (stage, shown) in [(LibraryRemoveStage::Hold, 0), (LibraryRemoveStage::Undo, 1)] {
+        app.library_remove(id, stage).await.unwrap();
+        app.library_remove(id + 1, stage).await.unwrap();
+        assert_eq!(app.list_library().unwrap().len(), shown);
+        assert_eq!(app.manager.library().unwrap().records().len(), 1);
+        assert_eq!(app.manager.list().len(), 1);
+    }
+    app.library_remove(id, LibraryRemoveStage::Commit)
+        .await
+        .unwrap();
+    assert!(app.list_library().unwrap().is_empty());
+    assert!(app.manager.list().is_empty());
+    app.library_remove(id, LibraryRemoveStage::Commit)
+        .await
+        .unwrap();
 }
 
 /// UI 개편 DC-55 (4) · T55.3: [열기]가 파일 없음이면 그 행을 곧바로 "완료 · 파일 없음"(missing true + 작업 이벤트 1회),
@@ -654,15 +871,141 @@ async fn open_reveal_mark_missing_and_reconcile_round_trip() {
         let saved = std::fs::read_to_string(t.path().join("data").join("jobs.json")).unwrap();
         assert!(!saved.contains("missing"), "missing은 저장하지 않는다");
     }
-    // 재시작: 파일이 없으면 reconcile이 true, 되돌리면 false
+    // 재시작: 연 뒤의 확인이 파일이 없으면 true, 되돌리면 false로 적는다
     {
         let app = open(t.path(), &server);
+        app.wait_opening_check();
         assert!(missing(&app));
     }
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(&file, b"x").unwrap();
     let app = open(t.path(), &server);
+    app.wait_opening_check();
     assert!(!missing(&app));
+}
+
+/// 지울 것으로 표시하고 앱을 끄면 다시 켰을 때 없다. 표시를 풀면 남는다. 그 파일을 만든 작업도 같다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn held_records_are_removed_when_the_app_exits() {
+    let server = MockServer::start().await;
+    for undo in [false, true] {
+        let t = TempDir::new().unwrap();
+        let file = t.path().join("완료.mp4");
+        std::fs::write(&file, b"x").unwrap();
+        let app = open_with_completed(t.path(), &server, &file);
+        let id = app.list_library().unwrap()[0].id;
+        app.library_remove(id, LibraryRemoveStage::Hold)
+            .await
+            .unwrap();
+        if undo {
+            app.library_remove(id, LibraryRemoveStage::Undo)
+                .await
+                .unwrap();
+        }
+        app.settle_library(std::time::Duration::from_secs(20));
+        app.manager.flush();
+        // 다시 연다. 앞 앱의 남은 쓰기는 없다
+        let again = open(t.path(), &server);
+        assert_eq!(again.list_library().unwrap().len(), usize::from(undo));
+        assert_eq!(again.manager.list().len(), usize::from(undo));
+        assert!(file.is_file());
+    }
+}
+
+/// 지운 기록의 파일은 폴더에서 다시 찾으면 더해진다. 폴더에서 찾은 기록은 작업이 없어 지운 뒤 되살아나지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_record_comes_back_only_by_scanning_again() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let folder = t.path().join("영상");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("a.mp4"), tagged_mp4()).unwrap();
+    let app = open(t.path(), &server);
+    let scan = || {
+        let ticket = app.files.begin_scan().unwrap();
+        app.files.scan(&ticket, &folder).unwrap().linked
+    };
+    for _ in 0..2 {
+        assert_eq!(scan(), 1);
+        assert_eq!(scan(), 0);
+        let id = app.list_library().unwrap()[0].id;
+        for stage in [LibraryRemoveStage::Hold, LibraryRemoveStage::Commit] {
+            app.library_remove(id, stage).await.unwrap();
+        }
+        assert!(app.list_library().unwrap().is_empty());
+        assert!(folder.join("a.mp4").is_file());
+    }
+    app.manager.library().unwrap().flush();
+    let again = open(t.path(), &server);
+    assert!(again.list_library().unwrap().is_empty());
+}
+
+/// 영상 주소 태그만 있는 가장 작은 mp4.
+fn tagged_mp4() -> Vec<u8> {
+    let bx = |kind: &[u8; 4], body: &[u8]| {
+        [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat()
+    };
+    let data = [
+        &[0, 0, 0, 1, 0, 0, 0, 0],
+        &b"https://chzzk.naver.com/video/1"[..],
+    ]
+    .concat();
+    let ilst = bx(b"ilst", &bx(b"\xa9cmt", &bx(b"data", &data)));
+    let meta = bx(b"meta", &[&[0; 4], &ilst[..]].concat());
+    let moov = bx(b"moov", &bx(b"udta", &meta));
+    [bx(b"ftyp", b"isom0000"), moov].concat()
+}
+
+/// 영상 1의 그림을 남겨 둔 것처럼 만들고 그 폴더를 준다. 이름은 경로의 해시다.
+fn keep_thumbnail(root: &Path) -> std::path::PathBuf {
+    let kept = root.join("data").join(chzzk_shell::thumbs::KEPT_DIR);
+    std::fs::create_dir_all(&kept).unwrap();
+    let name: String =
+        sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix("/v/1"))
+            .iter()
+            .take(16)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    std::fs::write(kept.join(format!("{name}.img")), b"x").unwrap();
+    kept
+}
+
+/// 남겨 둔 그림이 있는 기록만 그림 주소를 준다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn library_list_carries_the_saved_thumbnail() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open_with_completed(t.path(), &server, &t.path().join("완료.mp4"));
+    assert_eq!(app.list_library().unwrap()[0].thumb, None);
+    keep_thumbnail(t.path());
+    assert_eq!(
+        app.list_library().unwrap()[0].thumb.as_deref(),
+        Some("thumb://localhost/v/1")
+    );
+}
+
+/// 기록 파일을 고칠 수 없으면 지우기·잇기·찾기를 거부하고 작업 목록도 건드리지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_library_refuses_every_change() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let file = t.path().join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let data = t.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("library.json"), r#"{"v":3,"records":[]}"#).unwrap();
+    let app = open_with_completed(t.path(), &server, &file);
+    let id = app.list_library().unwrap()[0].id;
+    for stage in [LibraryRemoveStage::Hold, LibraryRemoveStage::Commit] {
+        let e = app.library_remove(id, stage).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Settings, "{stage:?}");
+    }
+    let settings = |e: chzzk_shell::AppError| assert_eq!(e.code, ErrorCode::Settings);
+    settings(app.files.begin_relink(id).unwrap_err());
+    settings(app.files.relink(id, &file).unwrap_err());
+    settings(app.files.begin_scan().unwrap_err());
+    assert_eq!(app.list_library().unwrap().len(), 1);
+    assert_eq!(app.manager.list().len(), 1);
 }
 
 /// 앱 셸이 1초마다 부르는 틱 command와 `set_local_offset`(f7 DC-F7.3·F7.10)이 설정·매니저에 닿는다: 현지 오프셋을
@@ -709,4 +1052,33 @@ async fn tick_commands_reach_settings_and_manager() {
         app.start_scheduled_now(JobId(999)).unwrap_err().code,
         ErrorCode::JobNotFound
     );
+}
+
+/// [치지직에서 보기]는 영상과 클립의 공개 주소만 연다. 웹뷰가 보낸 클립 번호로 다른 주소를 만들 수 없다.
+#[test]
+fn content_pages_are_public_addresses_only() {
+    use chzzk_shell::app::content_page_url;
+    let clip = |id: &str| ContentRef::Clip { clip_id: id.into() };
+    let video = ContentRef::Video { video_no: 9000001 };
+    assert_eq!(
+        content_page_url(&video).unwrap(),
+        "https://chzzk.naver.com/video/9000001"
+    );
+    assert_eq!(
+        content_page_url(&clip("Ab_c-9")).unwrap(),
+        "https://chzzk.naver.com/clips/Ab_c-9"
+    );
+    let live = ContentRef::Live {
+        channel_id: "000000000000000000000000000000e5".into(),
+    };
+    for bad in [
+        live,
+        clip("../video/1"),
+        clip("a?next=//example.invalid"),
+        clip("a#b"),
+        clip(""),
+    ] {
+        let e = content_page_url(&bad).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{bad:?}");
+    }
 }

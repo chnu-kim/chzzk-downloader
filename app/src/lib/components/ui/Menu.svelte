@@ -14,6 +14,12 @@
      */
     separated?: boolean;
     disabled?: boolean;
+    /** 있으면 여럿 가운데 하나를 고르는 항목이다(`menuitemradio`). 메뉴를 열면 고른 항목에 초점이 간다 */
+    checked?: boolean;
+    /** 묶음의 이름(읽는 말). 이어진 같은 이름끼리 한 묶음이다. 묶음은 길면 그 안에서만 스크롤하고 앞뒤에 선이 있다 */
+    group?: string;
+    /** 채널 표시(Avatar)의 채널 ID. 이름은 `label` */
+    avatar?: string;
     onclick: () => void;
   }
 
@@ -30,17 +36,22 @@
     arrowOpens?: boolean;
     /** 글자 트리거 단추에 그대로 붙이는 속성(data-* 표식 등) */
     triggerAttrs?: Record<string, string | boolean>;
+    /** 열릴 때 한 번 */
+    onopen?: () => void;
   } & (
-      | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never }
+      | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never; avatar?: never }
       | {
           trigger: 'text';
           text: string;
           icon?: never;
+          /** 글 앞의 채널 표시(채널 ID) */
+          avatar?: string;
         }
     );
 </script>
 
 <script lang="ts">
+  import Avatar from './Avatar.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
@@ -54,9 +65,11 @@
     icon = 'ellipsis',
     trigger = 'icon',
     text = '',
+    avatar,
     triggerAttrs = {},
     tabindex,
     arrowOpens = true,
+    onopen,
   }: MenuProps = $props();
 
   const uid = $props.id();
@@ -70,22 +83,42 @@
   const grouped = (i: MenuItem) => i.separated === true || i.tone === 'danger';
   const ordered = $derived([...items.filter((i) => !grouped(i)), ...items.filter(grouped)]);
 
+  /** 이어진 같은 묶음끼리 모은 것. 선은 지우는 동작 묶음 위와 `group`이 바뀌는 자리에 있다 */
+  const chunks = $derived.by(() => {
+    const out: { key: string; group?: string; line: boolean; items: MenuItem[] }[] = [];
+    for (const item of ordered) {
+      const last = out[out.length - 1];
+      const prev = last?.items[last.items.length - 1];
+      if (last && prev && last.group === item.group && grouped(prev) === grouped(item)) last.items.push(item);
+      else out.push({ key: item.id, group: item.group, line: prev !== undefined, items: [item] });
+    }
+    return out;
+  });
+  const choosing = $derived(items.some((i) => i.checked !== undefined));
+
   function entries(): HTMLElement[] {
-    return list ? [...list.querySelectorAll<HTMLElement>('[role="menuitem"]')] : [];
+    return list ? [...list.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')] : [];
   }
 
   function show(focusIndex: number) {
     open = true;
+    onopen?.();
     queueMicrotask(() => {
       const e = entries();
+      const picked = focusIndex === 0 ? e.findIndex((x) => x.getAttribute('aria-checked') === 'true') : -1;
       // 메뉴를 여는 것으로 둘레(목록·항목)가 스크롤되지 않게
-      e[(focusIndex + e.length) % e.length]?.focus({ preventScroll: true });
+      const to = e[picked >= 0 ? picked : (focusIndex + e.length) % e.length];
+      to?.focus({ preventScroll: true });
+      // 긴 채널 묶음은 그 묶음만 스크롤한다
+      const box = to?.closest<HTMLElement>('.menu-group');
+      if (to && box) box.scrollTop = to.offsetTop - (box.clientHeight - to.offsetHeight) / 2;
     });
   }
 
   function hide(returnFocus = true) {
     open = false;
     placement = 'bottom';
+    floatAt = null;
     if (returnFocus) el?.focus();
   }
 
@@ -135,13 +168,18 @@
   /** 메뉴 패널이 창 가장자리와 띄울 최소 간격(px, --space-8과 같은 값) */
   const MENU_VIEW_MARGIN = 8;
 
-  /** 패널을 자르는 가장 가까운 스크롤 조상의 윗변(없으면 창 윗변 0). 스크롤 영역 위의 툴바 밑으로 뒤집지 않게 쓴다 */
-  function clipTop(from: Element | null): number {
+  /** 패널을 자르는 가장 가까운 스크롤 조상의 위아래 변(없으면 창). 스크롤 영역 위의 툴바 밑으로 뒤집지 않고, 아래 막대 밑에 깔리지 않게 쓴다 */
+  function clipOf(from: Element | null): { top: number; bottom: number } {
     for (let e = from?.parentElement ?? null; e; e = e.parentElement) {
-      if (/auto|scroll|hidden|clip/.test(getComputedStyle(e).overflowY)) return Math.max(0, e.getBoundingClientRect().top);
+      if (!/auto|scroll|hidden|clip/.test(getComputedStyle(e).overflowY)) continue;
+      const r = e.getBoundingClientRect();
+      return { top: Math.max(0, r.top), bottom: Math.min(window.innerHeight, r.bottom) };
     }
-    return 0;
+    return { top: 0, bottom: window.innerHeight };
   }
+
+  /** 창 기준으로 띄웠을 때의 단추 윗변(안 띄웠으면 null). 둘레가 스크롤돼 단추에서 떨어지면 닫는다. 열기 전에 끝난 스크롤의 늦은 이벤트로는 닫지 않는다 */
+  let floatAt: number | null = null;
 
   // 창 밖으로 나가면 위로 뒤집는다(JS 측정). 위로 뒤집어도 자르는 스크롤 영역 윗변 안에 다 들어올 때만 뒤집는다:
   // 320×231에서 위로 뒤집은 목록 행 메뉴의 첫 항목이 스크롤 영역 밖(툴바 밑)으로 잘려 누를 수 없었다(세 레인 합친 뒤 menu/covered).
@@ -149,7 +187,22 @@
   function place(panel: HTMLElement) {
     const rect = panel.getBoundingClientRect();
     const triggerRect = el?.getBoundingClientRect();
-    if (triggerRect && rect.bottom > window.innerHeight && triggerRect.top - rect.height >= clipTop(el)) placement = 'top';
+    const clip = clipOf(el);
+    if (triggerRect && rect.bottom > clip.bottom) {
+      if (triggerRect.top - rect.height >= clip.top) placement = 'top';
+      else if (rect.height > 0) {
+        // 위아래 어느 쪽도 스크롤 영역 안에 다 안 들어온다(펼친 다운로드 목록의 한두 행): 잘리지 않게 창 기준으로 띄운다
+        const gap = rect.top - triggerRect.bottom;
+        const room = window.innerHeight - 2 * MENU_VIEW_MARGIN;
+        const height = Math.min(rect.height, room);
+        const below = rect.top + height <= window.innerHeight - MENU_VIEW_MARGIN;
+        const top = below ? rect.top : Math.max(MENU_VIEW_MARGIN, triggerRect.top - gap - height);
+        floatAt = triggerRect.top;
+        Object.assign(panel.style, { position: 'fixed', top: `${top}px`, right: `${window.innerWidth - rect.right}px`, bottom: 'auto', maxHeight: `${room}px`, overflowY: 'auto' });
+        if (rect.left < MENU_VIEW_MARGIN) panel.style.right = `${Math.max(MENU_VIEW_MARGIN, window.innerWidth - MENU_VIEW_MARGIN - rect.width)}px`;
+        return enterMotion(panel);
+      }
+    }
     // 트리거 오른쪽 끝에 맞춘 패널이 창 왼쪽 밖으로 나가면(아주 크게 320, carryover 45) 창 안으로 민다.
     // 오른쪽 여백을 넘지 않는 만큼만 민다. CSSOM 직접 설정이라 CSP style-src에 걸리지 않는다(EditorTimeline과 같은 방식)
     const shift = Math.min(MENU_VIEW_MARGIN - rect.left, window.innerWidth - MENU_VIEW_MARGIN - rect.right);
@@ -166,14 +219,36 @@
       if (!list?.contains(target) && !el?.contains(target)) hide(false);
     };
     const onDrag = () => hide(false);
+    const onScroll = (e: Event) => {
+      if (floatAt !== null && !list?.contains(e.target as Node) && Math.abs((el?.getBoundingClientRect().top ?? floatAt) - floatAt) > 1) hide(false);
+    };
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('dragenter', onDrag, true);
     return () => {
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('dragenter', onDrag, true);
     };
   });
 </script>
+
+{#snippet row(item: MenuItem)}
+  <button
+    type="button"
+    role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+    aria-checked={item.checked}
+    tabindex="-1"
+    class="menu-item {item.tone === 'danger' ? 'tone-danger' : ''}"
+    aria-disabled={item.disabled ? 'true' : undefined}
+    onclick={() => select(item)}
+  >
+    {#if item.avatar !== undefined}<Avatar name={item.label} seed={item.avatar} size={24} />{/if}
+    {#if item.icon}<Icon name={item.icon} size="sm" />{/if}
+    <span class="menu-item-text">{item.label}</span>
+    {#if item.checked}<Icon name="check" size="sm" />{/if}
+  </button>
+{/snippet}
 
 <span class="menu-wrap">
   {#if trigger === 'text'}
@@ -190,6 +265,7 @@
       onclick={() => (open ? hide() : show(0))}
       onkeydown={onTriggerKey}
     >
+      {#if avatar !== undefined}<Avatar name={text} seed={avatar} size={24} />{/if}
       <span class="menu-text">{text}</span>
       <Icon name="chevron-down" size="sm" />
     </Button>
@@ -211,6 +287,7 @@
     <div
       id={panelId}
       class="menu"
+      data-choosing={choosing ? '' : undefined}
       role="menu"
       aria-label={label}
       tabindex="-1"
@@ -219,22 +296,49 @@
       onkeydown={onListKey}
       {@attach place}
     >
-      {#each ordered as item, i (item.id)}
-        {#if grouped(item) && i > 0 && !grouped(ordered[i - 1])}
-          <hr class="menu-separator" />
+      {#each chunks as chunk (chunk.key)}
+        {#if chunk.line}<hr class="menu-separator" />{/if}
+        {#if chunk.group !== undefined}
+          <div class="menu-group" role="group" aria-label={chunk.group}>
+            {#each chunk.items as item (item.id)}{@render row(item)}{/each}
+          </div>
+        {:else}
+          {#each chunk.items as item (item.id)}{@render row(item)}{/each}
         {/if}
-        <button
-          type="button"
-          role="menuitem"
-          tabindex="-1"
-          class="menu-item {item.tone === 'danger' ? 'tone-danger' : ''}"
-          aria-disabled={item.disabled ? 'true' : undefined}
-          onclick={() => select(item)}
-        >
-          {#if item.icon}<Icon name={item.icon} size="sm" />{/if}
-          <span>{item.label}</span>
-        </button>
       {/each}
     </div>
   {/if}
 </span>
+
+<style>
+  /* 고르는 메뉴(채널): 폭이 정해져 있고 긴 이름은 감는다. 고른 것의 체크는 줄 끝 */
+  .menu[data-choosing] {
+    /* 270 */
+    width: min(16.875rem, calc(100vw - 2 * var(--space-8)));
+  }
+  .menu[data-choosing] .menu-item {
+    width: 100%;
+    min-height: calc(var(--control-h-lg) + var(--space-4));
+    padding-block: var(--space-4);
+    white-space: normal;
+  }
+  .menu[data-choosing] .menu-item-text {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .menu-item[aria-checked='true'] {
+    font-weight: var(--weight-strong);
+  }
+  /* 묶음이 스크롤되어 바깥에 그리는 테두리는 잘린다 */
+  .menu-item:focus-visible {
+    outline-offset: -2px;
+  }
+  .menu-group {
+    position: relative;
+    /* 290 */
+    max-height: 18.125rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+</style>

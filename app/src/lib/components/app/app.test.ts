@@ -3,11 +3,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthStatusDto, ChannelRefDto, CrashNoticeDto, Os, SettingsDto } from '../../bindings';
 import { t } from '../../copy/ko';
 import { job, prog } from '../../../test/jobFixtures';
 import { jobRowName } from '../../../test/jobRow';
+import { libraryRecord } from '../../../test/fixtures';
 
 class FakeChannel {
   onmessage: (e: unknown) => void = () => {};
@@ -22,8 +24,6 @@ const settingsDto: SettingsDto = {
   useNaverCookies: false,
   naverCookiesSaved: false,
   lastQualityLabel: null,
-  lastUrl: null,
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -42,6 +42,8 @@ const settingsDto: SettingsDto = {
   askDownloadFolder: false,
   lastAskFolder: null,
   rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
+  guide: 'done',
+  guideTipSeen: true,
 };
 
 let os: Os = 'windows';
@@ -92,12 +94,21 @@ vi.mock('../../api', () => ({
   onCompletionBatch: vi.fn(),
   onCloseRequested: vi.fn(),
   openWebPage: vi.fn(),
+  editorsList: vi.fn(async () => ({})),
   importLegacy: vi.fn(),
   updateCheck: vi.fn(),
   updateAvailable: vi.fn(),
   updateInstall: vi.fn(),
   onUpdateAvailable: vi.fn(),
   onUpdateProgress: vi.fn(),
+  listLibrary: vi.fn(async () => []),
+  checkLibraryFiles: vi.fn(async () => []),
+  onLibraryChanged: vi.fn(async () => () => {}),
+  listChannels: vi.fn(async () => []),
+  listChannelVideos: vi.fn(),
+  listChannelClips: vi.fn(),
+  channelLiveStatus: vi.fn(),
+  linkChannelLibrary: vi.fn(async () => 0),
 }));
 
 const api = await import('../../api');
@@ -110,6 +121,13 @@ const { ui } = await import('../../stores/ui.svelte');
 const { power } = await import('../../stores/power.svelte');
 const { update } = await import('../../stores/update.svelte');
 const { settings } = await import('../../stores/settings.svelte');
+const { library } = await import('../../stores/library.svelte');
+const { channels } = await import('../../stores/channels.svelte');
+const { download } = await import('../../stores/download.svelte');
+const { files } = await import('../../stores/files.svelte');
+const { home } = await import('../../stores/home.svelte');
+const { resolver } = await import('../../stores/resolve.svelte');
+const { modalLayer } = await import('../ui/modalLayer');
 const { announcer } = await import('../../stores/announce.svelte');
 const { localMinuteOfDay } = await import('../../rateWindow');
 
@@ -179,14 +197,24 @@ beforeEach(() => {
 
 afterEach(() => {
   jobs.state = { ...jobs.state };
+  jobs.panelOpen = false;
 });
+
+/** 아래 막대를 눌러 다운로드 목록을 펼친다 */
+async function openJobs(n: number) {
+  await userEvent.click(await screen.findByRole('button', { name: t('bar.jobs', { n }) }));
+}
 
 /** 툴바 오른쪽 칸의 버튼 이름들(왼쪽부터) */
 function endNames(): string[] {
   const end = document.querySelector('.toolbar-end') as HTMLElement;
   return within(end)
     .queryAllByRole('button')
-    .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '');
+    .map((b) => {
+      const seen = b.cloneNode(true) as HTMLElement;
+      for (const e of seen.querySelectorAll('[aria-hidden="true"]')) e.remove();
+      return b.getAttribute('aria-label') ?? seen.textContent?.trim() ?? '';
+    });
 }
 
 // AC-F1-11 마지막 행(DC-F1.4 후보 조건 4): 로그인 화면이 열린 동안 B6는 없고, 로그인하면 본문 열 첫 요소로 나온다
@@ -288,6 +316,20 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     return css.slice(at, css.indexOf('}', at));
   };
 
+  it('다운로드 창의 두 단추는 글보다 좁아지지 않고, 큰 글자의 낮은 창에서는 아래 막대에 [다운로드 n]만 남는다', () => {
+    const download = readFileSync(resolve(__dirname, '../../../styles/download.css'), 'utf8');
+    expect(rule(download, '.download-foot > .btn')).toMatch(/min-width:\s*min-content/);
+    const home = readFileSync(resolve(__dirname, '../../../styles/home.css'), 'utf8');
+    const low = home.slice(home.indexOf('@media (max-height: 360px) {'));
+    expect(rule(low, ':root[data-text-scale="x-large"] .bar-row [data-action]')).toMatch(/display:\s*none/);
+  });
+
+  it('420보다 좁은 창에서 위 막대는 [내 파일]의 글과 계정 단추의 화살표를 그리지 않는다(단추끼리 겹쳤다)', () => {
+    const small = layout.slice(layout.indexOf('@media (max-width: 419px) {'));
+    expect(rule(small, '.topbar-nav .btn-label')).toMatch(/width:\s*var\(--icon-sm\)[^}]*overflow:\s*hidden/);
+    expect(rule(small, '[data-account-button] .btn-label > .icon')).toMatch(/display:\s*none/);
+  });
+
   it('툴바는 한 줄: 열·끝 칸이 줄 수 있고 앱 이름은 말줄임, 제목 "설정"은 줄지 않는다', () => {
     expect(rule(ui, '.toolbar > .col')).toMatch(/min-width:\s*0/);
     expect(rule(ui, '.toolbar-end')).toMatch(/min-width:\s*0/);
@@ -303,21 +345,20 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     expect(rule(ui, '.menu-text')).toMatch(/text-overflow:\s*ellipsis/);
   });
 
-  it('좁은 레이아웃 두 블록 모두 주소 입력줄·카드 바닥 줄 고정을 풀고 편집 화면 레이어가 스크롤되며 폼 행 동작은 줄을 바꾼다', () => {
+  it('좁은 레이아웃 두 블록 모두 탭 줄·카드 바닥 줄 고정을 풀고 폼 행 동작은 줄을 바꾼다', () => {
     const narrow = layout.slice(layout.indexOf('@media (max-width: 599px)'), layout.indexOf(':root[data-text-scale="x-large"]'));
-    expect(narrow).toMatch(/\.urlbar \{\s*position: static;/);
+    expect(narrow).toMatch(/\.home-ctl \{[^}]*position: static;/);
     expect(narrow).toMatch(/\.card-footer \{[^}]*position: static;/);
-    expect(narrow).toMatch(/\.fullsheet \{\s*overflow: auto;/);
     expect(narrow).toMatch(/\.fieldrow-actions \{[^}]*flex-wrap: wrap;/);
-    expect(rule(layout, ':root[data-text-scale="x-large"] .urlbar')).toMatch(/position: static/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .home-ctl')).toMatch(/position: static/);
     expect(rule(layout, ':root[data-text-scale="x-large"] .card-footer')).toMatch(/position: static/);
-    expect(rule(layout, ':root[data-text-scale="x-large"] .fullsheet')).toMatch(/overflow: auto/);
     expect(rule(layout, ':root[data-text-scale="x-large"] .fieldrow-actions')).toMatch(/flex-wrap: wrap/);
     // 기본 레이아웃은 그대로 고정
-    expect(rule(ui, '.urlbar')).toMatch(/position: sticky/);
+    expect(rule(readFileSync(resolve(__dirname, '../../../styles/home.css'), 'utf8'), '\n.home-ctl')).toMatch(/position: sticky/);
     expect(rule(ui, '\n.card-footer')).toMatch(/position: sticky/);
     // 고정 줄 예산(DC-34): stickyBars가 뿌리에 data-sticky="off"를 달면 둘 다 푼다
-    expect(ui).toMatch(/:root\[data-sticky="off"\] \.urlbar,\s*:root\[data-sticky="off"\] \.card-footer \{\s*position: static;/);
+    expect(readFileSync(resolve(__dirname, '../../../styles/home.css'), 'utf8')).toMatch(/:root\[data-sticky="off"\] \.home-ctl \{\s*position: static;/);
+    expect(ui).toMatch(/:root\[data-sticky="off"\] \.card-footer \{\s*position: static;/);
   });
 
   it('좁은 레이아웃 두 블록 모두 대화상자 상자 전체가 스크롤되고 본문은 흐름 안이다, 기본은 본문만 스크롤(Y4 D3)', () => {
@@ -350,18 +391,19 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
 describe('툴바 구성 표', () => {
   const signedIn = dto({ state: 'signedIn', channelName: '테스트 채널' });
 
-  it('홈: 앱 이름 | 계정 Menu · [⚙]', async () => {
+  it('홈: 앱 이름 | 주소 칸 | [내 파일] · 채널 메뉴 · [⚙]', async () => {
     start(signedIn);
     render(App);
     await screen.findByLabelText(t('url.label'));
     const bar = screen.getByRole('banner');
     expect(within(bar).getByText(t('app.title'))).toBeInTheDocument();
     expect(within(bar).queryByRole('heading', { level: 1 })).toBeNull();
-    expect(endNames()).toEqual(['테스트 채널', t('header.settings')]);
+    expect(bar).toContainElement(screen.getByLabelText(t('url.label')));
+    expect(endNames()).toEqual([t('files.title'), '테스트 채널', t('header.settings')]);
     expect(screen.getByRole('button', { name: t('header.settings') })).not.toHaveAttribute('aria-current');
   });
 
-  it('설정: [←] + h1 "설정" | 같은 자리의 계정 Menu · [⚙](aria-current="page")', async () => {
+  it('설정: [←] + h1 "설정" | 채널 메뉴 · [⚙](aria-current="page"), 주소 칸과 [내 파일] 없음', async () => {
     const user = userEvent.setup();
     start(signedIn);
     render(App);
@@ -371,7 +413,7 @@ describe('툴바 구성 표', () => {
     await within(bar).findByRole('heading', { level: 1, name: t('header.settings') });
     expect(within(bar).getByRole('button', { name: t('header.back') })).toBeInTheDocument();
     expect(within(bar).queryByText(t('app.title'))).toBeNull();
-    // 오른쪽 구성은 홈과 같다(자리가 흔들리지 않는다)
+    expect(screen.queryByLabelText(t('url.label'))).toBeNull();
     expect(endNames()).toEqual(['테스트 채널', t('header.settings')]);
     expect(within(bar).getByRole('button', { name: t('header.settings') })).toHaveAttribute('aria-current', 'page');
     // 눌러도 아무 일이 없다
@@ -396,11 +438,11 @@ describe('툴바 구성 표', () => {
     }
   });
 
-  it('로그인을 쓰지 않는 빌드(disabled): 계정 Menu 없이 [⚙]만', async () => {
+  it('로그인을 쓰지 않는 빌드(disabled): 채널 메뉴 없이 [내 파일] · [⚙]', async () => {
     start(dto({ state: 'disabled' }));
     render(App);
     await screen.findByLabelText(t('url.label'));
-    expect(endNames()).toEqual([t('header.settings')]);
+    expect(endNames()).toEqual([t('files.title'), t('header.settings')]);
   });
 
   it('로그인 화면: 앱 이름뿐(계정·설정 없음)', async () => {
@@ -504,7 +546,7 @@ describe('macOS 메뉴 이벤트(platform.md §7)', () => {
     start(dto({ state: 'disabled' }));
     render(App);
     await screen.findByLabelText(t('url.label'));
-    ui.rangeEditorOpen = true;
+    ui.downloadOpen = true;
     try {
       menuSettingsCb();
       menuAboutCb();
@@ -512,7 +554,7 @@ describe('macOS 메뉴 이벤트(platform.md §7)', () => {
       expect(ui.view).toBe('home');
       expect(ui.focusAbout).toBe(false);
     } finally {
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
     }
     menuSettingsCb();
     await waitFor(() => expect(ui.view).toBe('settings'));
@@ -524,6 +566,7 @@ describe('잠자기 방지 표시(platform.md §15)', () => {
     start(dto({ state: 'disabled' }));
     vi.mocked(api.subscribeJobs).mockResolvedValue([job(1, { status: 'running', progress: prog() })]);
     render(App);
+    await openJobs(1);
     await screen.findByRole('article', { name: jobRowName('영상 1') });
     expect(screen.queryByText(t('power.keepingAwake'))).toBeNull();
     keepAwakeCb(true);
@@ -544,6 +587,7 @@ describe('잠자기 방지 표시(platform.md §15)', () => {
     start(dto({ state: 'disabled' }));
     vi.mocked(api.subscribeJobs).mockResolvedValue([job(1, { status: 'paused', partialBytes: 5 })]);
     render(App);
+    await openJobs(1);
     await screen.findByRole('article', { name: jobRowName('영상 1') });
     keepAwakeCb(true);
     await new Promise((r) => setTimeout(r, 0));
@@ -587,5 +631,103 @@ describe('시간대별 속도 제한 낭독', () => {
     settings.dto = { ...settings.dto!, keepAwake: false };
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     expect(announcer.message).toBe('');
+  });
+});
+
+describe('채널 홈 뼈대(app.md 구현 중 변경 988)', () => {
+  const me = 'a'.repeat(32);
+  const signedIn = (over: Partial<AuthStatusDto> = {}) => dto({ state: 'signedIn', channelId: me, channelName: '내 채널', ...over });
+
+  it('풀리면 기록과 채널 목록을 읽고, 맡은 채널이 바뀌면 채널 목록만 다시 읽는다', async () => {
+    const reload = vi.spyOn(library, 'reload').mockResolvedValue();
+    const load = vi.spyOn(channels, 'load').mockResolvedValue();
+    vi.spyOn(home, 'restore').mockReturnValue('b');
+    start(signedIn());
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    expect(load).toHaveBeenLastCalledWith('b');
+    expect(reload).toHaveBeenCalledTimes(1);
+    // 같은 목록이 다시 오면 부르지 않는다
+    emit(signedIn({ verifiedAt: 1 }));
+    await tick();
+    expect(load).toHaveBeenCalledTimes(1);
+    emit(signedIn({ delegatedChannels: [{ channelId: 'b', channelName: '맡은 채널' }] }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('창이 앞으로 오면 보고 있는 파일을 다시 확인한다', async () => {
+    const wake = vi.spyOn(library, 'wake');
+    start(dto({ state: 'disabled' }));
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    wake.mockClear();
+    focusCb(false);
+    expect(wake).not.toHaveBeenCalled();
+    focusCb(true);
+    expect(wake).toHaveBeenCalledTimes(1);
+    wake.mockRestore();
+  });
+
+  it('잠기면 열려 있던 창과 확인 창, 앞 사람의 채널을 비운다', async () => {
+    start(signedIn());
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    const close = vi.spyOn(download, 'close');
+    const drop = vi.spyOn(resolver, 'close');
+    const reset = vi.spyOn(channels, 'reset');
+    files.dialog = { ids: [1], opener: null, returnTo: null };
+    jobs.confirm = { id: 1, title: '영상', bytes: 1, size: '1B' } as never;
+    jobs.stopConfirm = { id: 1, title: '영상', bytes: 1, size: '1B' };
+    jobs.overwrite = { id: 1 } as never;
+    ui.goFiles();
+    emit(dto({ state: 'signedOut' }));
+    await waitFor(() => expect(ui.view).toBe('home'));
+    expect(close).toHaveBeenCalledWith({ quiet: true });
+    expect(drop).toHaveBeenCalled();
+    expect(reset).toHaveBeenCalled();
+    expect([files.dialog, jobs.confirm, jobs.stopConfirm, jobs.overwrite]).toEqual([null, null, null, null]);
+    vi.restoreAllMocks();
+  });
+
+  it('모달이 떠 있으면 메뉴의 "설정…"을 무시한다', async () => {
+    start(dto({ state: 'disabled' }));
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    const box = document.body.appendChild(document.createElement('div'));
+    const layer = modalLayer(box);
+    menuSettingsCb();
+    expect(ui.view).toBe('home');
+    layer();
+    box.remove();
+    menuSettingsCb();
+    expect(ui.view).toBe('settings');
+  });
+
+  it('내 파일에 들어가면 찾기 칸, 나오면 [내 파일], 설정에서 돌아오면 [설정]으로 초점이 간다', async () => {
+    vi.mocked(api.listLibrary).mockResolvedValue([libraryRecord(1)]);
+    start(dto({ state: 'disabled' }));
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    const toFiles = () => screen.getByRole('button', { name: t('files.title') });
+    try {
+      await userEvent.click(toFiles());
+      await waitFor(() => expect(screen.getByRole('searchbox', { name: t('files.search') })).toHaveFocus());
+      expect(ui.view).toBe('files');
+      expect(toFiles()).toHaveAttribute('aria-current', 'page');
+      (document.activeElement as HTMLElement).blur();
+      ui.goHome();
+      await waitFor(() => expect(toFiles()).toHaveFocus());
+      ui.goSettings();
+      await screen.findByRole('heading', { name: t('settings.about.title') });
+      await tick();
+      (document.activeElement as HTMLElement).blur();
+      ui.leaveSettings();
+      await waitFor(() => expect(screen.getByRole('button', { name: t('header.settings') })).toHaveFocus());
+    } finally {
+      vi.mocked(api.listLibrary).mockResolvedValue([]);
+    }
   });
 });

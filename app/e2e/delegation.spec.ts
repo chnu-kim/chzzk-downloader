@@ -2,7 +2,8 @@
 import type { AppError, AuthStatusDto, EditorsDto } from '../src/lib/bindings';
 import { liveResolved, resolved } from '../src/test/fixtures';
 import { COPIED_LABEL_MS, TOAST_MS, dayText, errorCopy, helpLinkLabel, t } from './copy';
-import { expect, test } from './fixtures';
+import { dialogOf } from './download-window';
+import { expect, openDownload, test } from './fixtures';
 
 const A1 = '000000000000000000000000000000a1';
 const B2 = '000000000000000000000000000000b2';
@@ -47,10 +48,6 @@ const appError = (code: AppError['code']): AppError => ({ code, message: code, s
 const notOwnCopy = (delegatedCount = 0) =>
   errorCopy({ code: 'notOwnContent', message: '', stage: null, resumable: false, payload: null }, { place: 'resolve', channelName: '맡긴 채널', myChannel: '내 채널', delegatedCount });
 
-async function loadUrl(page: import('@playwright/test').Page, url: string) {
-  await page.getByLabel(t('url.label')).fill(url);
-  await page.getByRole('button', { name: t('common.load'), exact: true }).click();
-}
 
 const openSettings = (page: import('@playwright/test').Page) => page.getByRole('button', { name: t('header.settings') }).click();
 const cmdCount = async (app: { cmds(): Promise<string[]> }, cmd: string) => (await app.cmds()).filter((c) => c === cmd).length;
@@ -59,15 +56,15 @@ test('D1 맡은 채널 영상은 경고 없이 메타 조각만 보이고 받는
   const r = other({ ownership: 'delegated' });
   const { page } = app;
   await app.open({ auth: withDelegated, resolve: { [r.url]: r } });
-  await loadUrl(page, r.url);
-  const card = page.getByRole('region', { name: '남의 방송' });
+  const card = await openDownload(app, r.url);
+  await expect(card.getByRole('heading', { name: '남의 방송' })).toBeVisible();
   await expect(card).toBeVisible();
   await expect(card.locator('.meta')).toContainText(t('delegated.title'));
   await expect(card.locator('.tone-danger')).toHaveCount(0);
   // 대상 확인이 끝나 [받기]가 활성으로 바뀐 뒤에 잰다: 바뀌는 순간 글자는 바로 흰색이고 배경만 전환되므로(flow.spec.ts와 같다)
   const download = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(download).not.toHaveAttribute('aria-disabled', 'true');
-  await app.axe('맡은 채널 영상 카드');
+  await app.axe('맡은 채널 영상 창');
   await download.click();
   await expect.poll(async () => (await app.cmds()).includes('enqueue')).toBe(true);
 });
@@ -76,8 +73,8 @@ test('D2 남의 영상은 막히고, 맡은 채널이 된 뒤 [다시 불러오�
   const r = other();
   const { page } = app;
   await app.open({ auth: { ...me, delegationsCheckedAt: NOW }, resolve: { [r.url]: r } });
-  await loadUrl(page, r.url);
-  const card = page.getByRole('region', { name: '남의 방송' });
+  const card = await openDownload(app, r.url);
+  await expect(card.getByRole('heading', { name: '남의 방송' })).toBeVisible();
   const why = notOwnCopy();
   await expect(card.locator('.ownership').getByText(why.title, { exact: true })).toBeVisible();
   await expect(card.getByText(why.body as string, { exact: true })).toBeVisible();
@@ -85,10 +82,13 @@ test('D2 남의 영상은 막히고, 맡은 채널이 된 뒤 [다시 불러오�
   await expect(card.getByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeVisible();
   const download = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(download).toHaveAttribute('aria-disabled', 'true');
-  // [받기]의 설명은 바닥 줄 이유 한 줄(DC-34), 막힌 입력 묶음의 설명은 알림 본문(DC-39)
+  // [다운로드]의 설명은 알림의 제목이다. 제목이 보이니 바닥에는 겹쳐 적지 않는다. 막힌 창의 고르는 줄은 모두 꺼진다
   await expect(download).toHaveAccessibleDescription(why.title);
-  await expect(card.locator('.fields')).toHaveAccessibleDescription(why.body as string);
-  await app.axe('막힌 카드');
+  await expect(card.locator('.download-status')).toHaveText('');
+  const rows = card.locator('.setting button');
+  await expect(rows).toHaveCount(4);
+  for (const row of await rows.all()) await expect(row).toBeDisabled();
+  await app.axe('막힌 창');
 
   await app.ctl((c, a) => c.setResolve(a.url, a.next), { url: r.url, next: other({ ownership: 'delegated' }) });
   await app.ctl((c, a) => c.setDelegated(a), [{ channelId: C3, channelName: '맡긴 채널' }]);
@@ -97,15 +97,16 @@ test('D2 남의 영상은 막히고, 맡은 채널이 된 뒤 [다시 불러오�
   await expect(card.locator('.meta')).toContainText(t('delegated.title'));
   expect(await cmdCount(app, 'ownership_recheck')).toBe(1);
   expect(await cmdCount(app, 'resolve')).toBe(resolveBefore);
-  await expect(page.getByRole('region', { name: '남의 방송' }).getByRole('button', { name: t('card.download'), exact: true })).not.toHaveAttribute('aria-disabled', 'true');
+  for (const row of await rows.all()) await expect(row).toBeEnabled();
+  await expect(dialogOf(app).getByRole('button', { name: t('card.download'), exact: true })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 test('D3 [다시 불러오기]가 서버에 닿지 못하면 그 줄이 보이고 카드는 그대로다', async ({ app }) => {
   const r = other();
   const { page } = app;
   await app.open({ auth: { ...me, delegationsCheckedAt: NOW }, resolve: { [r.url]: r } });
-  await loadUrl(page, r.url);
-  const card = page.getByRole('region', { name: '남의 방송' });
+  const card = await openDownload(app, r.url);
+  await expect(card.getByRole('heading', { name: '남의 방송' })).toBeVisible();
   await app.ctl((c, e) => c.failNext('ownership_recheck', e), appError('network'));
   await card.getByRole('button', { name: t('action.reresolve') }).first().click();
   await expect(card.getByText(t('receive.recheck.offline'))).toBeVisible();
@@ -117,8 +118,7 @@ test('D4 맡은 채널의 생방송은 막다른 길이라 버튼 없이 이유�
   live.meta = { ...live.meta, channelId: C3, channelName: '맡긴 채널' };
   const { page } = app;
   await app.open({ auth: withDelegated, resolve: { [live.url]: live } });
-  await loadUrl(page, live.url);
-  const card = page.getByRole('region', { name: live.meta.title });
+  const card = await openDownload(app, live.url);
   const copy = errorCopy({ code: 'notOwnContent', message: '', stage: null, resumable: false, payload: null }, { place: 'resolve', channelName: '맡긴 채널', delegatedLive: true });
   await expect(card.locator('.ownership').getByText(copy.title, { exact: true })).toBeVisible();
   await expect(card.getByText(copy.body as string, { exact: true })).toBeVisible();
@@ -138,8 +138,7 @@ test('D12 좁은 폭·아주 큰 글자에서도 막힌 카드 본문은 글자 
   await page.setViewportSize({ width: 320, height: 640 });
   await app.open({ auth: { ...me, delegationsCheckedAt: NOW }, resolve: { [r.url]: r } });
   await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
-  await loadUrl(page, r.url);
-  const notice = page.getByRole('region', { name: '남의 방송' }).locator('.notice.tone-warning');
+  const notice = (await openDownload(app, r.url)).locator('.notice.tone-warning');
   await expect(notice).toBeVisible();
   const box = async (sel: string) => (await notice.locator(sel).first().boundingBox())!;
   const whole = (await notice.boundingBox())!;

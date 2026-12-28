@@ -8,7 +8,7 @@ if (typeof window !== 'undefined' && !window.crypto?.getRandomValues) {
   Object.defineProperty(window, 'crypto', { value: globalThis.crypto, configurable: true });
 }
 
-// jsdom의 미디어 요소는 canPlayType이 늘 ''이고 load·pause·play는 "not implemented"를 던진다. 미리보기(WatchPanel)가
+// jsdom의 미디어 요소는 canPlayType이 늘 ''이고 load·pause·play는 "not implemented"를 던진다. 다운로드 창의 그림(Stage)이
 // 재생 가능 여부를 먼저 묻기 때문에 기본은 재생할 수 있는 웹뷰로 흉내 낸다(막힌 경우는 테스트가 spyOn으로 ''을 준다).
 if (typeof HTMLMediaElement !== 'undefined') {
   HTMLMediaElement.prototype.canPlayType = () => 'maybe';

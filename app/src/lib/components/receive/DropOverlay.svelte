@@ -4,11 +4,12 @@
   // dragover 동안에는 브라우저가 글 내용을 보여 주지 않으므로(보호 모드) 종류만 보고 띄우고, 놓았을 때 고른다.
   // 파일 드롭은 받지 않는다: 막지 않으면 웹뷰가 그 파일로 이동해 버린다.
   // 창 안에서 시작한 끌기(입력칸 글 옮기기 등)는 받지 않고 브라우저 기본 동작에 맡긴다(`inPageDrag`).
-  import { textFromDrop } from '../../chzzkUrl';
+  import { pickChzzkLink, textFromDrop } from '../../chzzkUrl';
   import { isInPageDrag, trackInPageDrags } from '../../inPageDrag';
+  import { resolver } from '../../stores/resolve.svelte';
+  import { ui } from '../../stores/ui.svelte';
   import Overlay from '../ui/DropOverlay.svelte';
-
-  let { ondropurl }: { ondropurl: (text: string) => void } = $props();
+  import { modalLayerDepth } from '../ui/modalLayer';
 
   trackInPageDrags();
 
@@ -19,6 +20,8 @@
 
   function accepts(dt: DataTransfer | null): boolean {
     if (isInPageDrag()) return false;
+    // 주소 칸이 없는 설정, 창이나 대화상자가 떠 있는 동안은 받지 않는다: 그 뒤의 화면이 바뀐다(range-editor.md RE15)
+    if (ui.view === 'settings' || ui.downloadOpen || modalLayerDepth() > 0) return false;
     const types = dt ? Array.from(dt.types ?? []) : [];
     return !types.includes('Files') && (types.includes('text/uri-list') || types.includes('text/plain'));
   }
@@ -52,7 +55,8 @@
     const dt = e.dataTransfer;
     if (!dt || !accepts(dt)) return;
     const text = textFromDrop((type) => dt.getData(type));
-    if (text) ondropurl(text);
+    // 불러오는 중이거나 오류를 보이는 동안은 진짜 치지직 주소일 때만 바꾼다
+    if (text && (resolver.idle || pickChzzkLink(text))) void resolver.load(text);
   }
 </script>
 

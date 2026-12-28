@@ -411,10 +411,10 @@ test('mdLiteral: 표지·링크 주소·이미지 이름을 떼고 글자만 남
 // ---------------------------------------------------------------------------
 
 test('terms.json allow: 키와 말이 맞는 위반만 건너뛴다', () => {
-  const seed = ko("  'url.pasteHint': '{paste}로 붙여넣으면 바로 불러와요',\n  'other.hint': '{paste}로 붙여넣어요',");
+  const seed = ko("  'download.nameTail': '{tail}가 붙어요',\n  'other.hint': '{tail}가 붙었어요',");
   const v = run(seed);
-  assert.ok(!has(v, 'DC3', '{paste}로 붙여넣으면 바로 불러와요'));
-  assert.ok(has(v, 'DC3', '{paste}로 붙여넣어요'));
+  assert.ok(!has(v, 'DC3', '{tail}가 붙어요'));
+  assert.ok(has(v, 'DC3', '{tail}가 붙었어요'));
 });
 
 test('문서 원천의 앱 버튼 인용: 말줄임 라벨([변경…])은 통과, 앱에 말줄임 판만 있는데 떼면 DC5, 말줄임 없는 판도 있으면 통과', () => {
@@ -752,9 +752,9 @@ test('T26.2: 생방송 키에 \'다운로드\'가 있으면 잡히고, 묶음에
 });
 
 test('T38.2: watch.*에 \'프리뷰\'·\'재생\'·붙여 쓴 \'미리보기\'가 있으면 잡힌다', () => {
-  assert.deepEqual(watchTermViolations(entryDeck([['watch.toggle', '미리 보기'], ['watch.start.label', '영상 보기']])), []);
+  assert.deepEqual(watchTermViolations(entryDeck([['watch.player.a11y', '미리 보기'], ['watch.start.label', '영상 보기']])), []);
   for (const bad of ['프리뷰', '재생', '미리보기']) {
-    assert.equal(watchTermViolations(entryDeck([['watch.toggle', bad]])).length, 1, bad);
+    assert.equal(watchTermViolations(entryDeck([['watch.player.a11y', bad]])).length, 1, bad);
   }
   assert.deepEqual(watchTermViolations(entryDeck([['job.open', '재생']])), []);
 });
@@ -762,4 +762,42 @@ test('T38.2: watch.*에 \'프리뷰\'·\'재생\'·붙여 쓴 \'미리보기\'�
 test('저장소: M20 규칙(받 금지·생방송 묶음·미리 보기 키) 위반 0', () => {
   const v = check(ROOT).filter((x) => /받' 금지|죽은 허용|생방송 키|미리 보기 키/.test(x.msg ?? ''));
   assert.deepEqual(v, []);
+});
+
+// ---------------------------------------------------------------------------
+// 앱 deck 조각 파일(ko.ts + download·files·home·live·guide): 겹친 값·안 쓰는 키는 조각을 합쳐 본다
+// ---------------------------------------------------------------------------
+
+const part = (name, body) => ({ [`app/src/lib/copy/${name}.ts`]: `export const ${name}Copy = {\n${body}\n} as const;\n` });
+
+test('조각: 두 조각에 같은 값이 있으면 DC11이고 뒤쪽 조각 파일에 건다', () => {
+  const v = run({ ...ko("  'a.one': '하나',"), ...part('download', "  'b.two': '같은 값',"), ...part('files', "  'c.three': '같은 값',") });
+  const dup = v.filter((x) => x.rule === 'DC11' && /값이 같은 키/.test(x.msg));
+  assert.deepEqual(dup.map((x) => [x.file, x.text]), [['app/src/lib/copy/files.ts', 'c.three']]);
+});
+
+test('조각: ko.ts와 조각 사이의 같은 값도 DC11이다', () => {
+  const v = run({ ...ko("  'a.one': '같은 값',"), ...part('home', "  'b.two': '같은 값',") });
+  assert.ok(v.some((x) => x.rule === 'DC11' && x.file === 'app/src/lib/copy/home.ts' && x.text === 'b.two'));
+});
+
+test('조각: 같은 키가 두 파일에 있으면 DC11이다(펼치기가 조용히 덮는다)', () => {
+  const v = run({ ...ko("  'a.one': '하나',"), ...part('live', "  'a.one': '둘',") });
+  assert.ok(v.some((x) => x.rule === 'DC11' && x.file === 'app/src/lib/copy/live.ts' && /두 파일/.test(x.msg)));
+});
+
+test('조각: 조각에만 있는 안 쓰는 키는 DC11이고, 조각의 키 선언은 참조로 치지 않는다', () => {
+  const files = {
+    ...ko("  'a.one': '하나',"),
+    ...part('guide', "  'guide.unused': '둘',\n  'guide.used': '셋',"),
+    'app/src/lib/other.ts': "export const k = ['a.one', 'guide.used'];\n",
+  };
+  const v = check(mkRoot(files), { checkRefs: true });
+  const unused = v.filter((x) => x.rule === 'DC11' && /참조가 없는 키/.test(x.msg));
+  assert.deepEqual(unused.map((x) => [x.file, x.text]), [['app/src/lib/copy/guide.ts', 'guide.unused']]);
+});
+
+test('조각: 글자 규칙 위반은 그 조각 파일과 줄에 건다', () => {
+  const v = run({ ...ko("  'a.one': '하나',"), ...part('download', "  'b.body': '여기를 클릭해 주세요.',") });
+  assert.ok(v.some((x) => x.rule === 'DC1' && x.file === 'app/src/lib/copy/download.ts' && x.line === 2));
 });

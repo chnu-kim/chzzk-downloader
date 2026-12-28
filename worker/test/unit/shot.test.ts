@@ -12,16 +12,16 @@ describe("shotPicture", () => {
   it("본문 그림: 다크 source + 라이트 img, 지연 로딩. 휴대폰 판이 없는 그림은 폭 조건 source가 없다", () => {
     const t = renderHtml(shotPicture("shot-settings", { alt: "설정 <목록>", lazy: true }));
     expect(t).toBe(
-      `<picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="704" height="888"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="704" height="888" loading="lazy"></picture>`,
+      `<picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="704" height="900"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="704" height="900" loading="lazy"></picture>`,
     );
     expect(t).not.toContain("max-width: 599px");
   });
 
   it("히어로: 다크 source → 라이트 img, 지연 로딩 없음·먼저 받기(fetchpriority, LCP). 넓은 판(960 창)은 없다(2026-12-17)", () => {
-    const t = renderHtml(shotPicture("shot-jobs", { alt: "다운로드 목록", lazy: false }));
+    const t = renderHtml(shotPicture("shot-home", { alt: "채널 화면", lazy: false }));
     expect(tags(t)).toEqual([
-      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-dark.webp")}" width="704" height="730">`,
-      `<img src="${assetPath("shot-jobs-light.webp")}" alt="다운로드 목록" width="704" height="730" fetchpriority="high">`,
+      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-home-dark.webp")}" width="704" height="520">`,
+      `<img src="${assetPath("shot-home-light.webp")}" alt="채널 화면" width="704" height="520" fetchpriority="high">`,
     ]);
     expect(t).not.toContain("loading=");
     expect(t).not.toContain("min-width");
@@ -30,13 +30,15 @@ describe("shotPicture", () => {
   it("휴대폰 판이 있는 그림: 599 이하 다크·라이트 source가 앞이고 크기 속성은 그 판의 1배 크기다", () => {
     const t = renderHtml(shotPicture("shot-login", { alt: "a", lazy: true }));
     expect(tags(t)).toEqual([
-      `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-login-narrow-dark.webp")}" width="316" height="494">`,
-      `<source media="(max-width: 599px)" srcset="${assetPath("shot-login-narrow-light.webp")}" width="316" height="494">`,
-      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-login-dark.webp")}" width="704" height="412">`,
-      `<img src="${assetPath("shot-login-light.webp")}" alt="a" width="704" height="412" loading="lazy">`,
+      `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-login-narrow-dark.webp")}" width="316" height="504">`,
+      `<source media="(max-width: 599px)" srcset="${assetPath("shot-login-narrow-light.webp")}" width="316" height="504">`,
+      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-login-dark.webp")}" width="704" height="424">`,
+      `<img src="${assetPath("shot-login-light.webp")}" alt="a" width="704" height="424" loading="lazy">`,
     ]);
     expect(renderHtml(shotFigure("shot-login", { alt: "a", caption: "c" }))).toContain('<figure class="shot shot-phone">');
     expect(renderHtml(shotFigure("shot-editors", { alt: "a", caption: "c" }))).toContain('<figure class="shot shot-end shot-phone">');
+    // 412 폭 그림은 문서 열에서 늘 통째로 보인다: ‘옆으로 밀면’ 안내가 704 그림 기준으로 뜨지 않게 표시한다
+    expect(renderHtml(shotFigure("shot-range-card", { alt: "a", caption: "c" }))).toContain('<figure class="shot shot-small shot-phone">');
     // 랜딩 카드 틀은 옆으로 밀지 않아 안내가 없다
     expect(renderHtml(shotFigure("shot-editors", { alt: "a", caption: "c", frame: "soft" }))).toContain('<figure class="shot shot-soft">');
   });
@@ -58,10 +60,10 @@ describe("shotFigure", () => {
   });
 
   it("바탕판 stage(랜딩 히어로): 파랑 판 > 창 > 자르는 상자. 스크롤 영역·tabindex·옆으로 밀기 안내가 없고 먼저 받는다", () => {
-    const f = renderHtml(shotFigure("shot-jobs", { alt: "a", caption: "c", frame: "stage" }));
+    const f = renderHtml(shotFigure("shot-home", { alt: "a", caption: "c", frame: "stage" }));
     expect(f).toContain('<figure class="shot shot-stage"><div class="stage"><div class="win"><div class="shot-clip">');
-    expect(f).toContain(`<div class="shot-clip">${renderHtml(shotPicture("shot-jobs", { alt: "a", lazy: false }))}</div>`);
-    expect(f).toContain('<figcaption id="cap-shot-jobs">c</figcaption>');
+    expect(f).toContain(`<div class="shot-clip">${renderHtml(shotPicture("shot-home", { alt: "a", lazy: false }))}</div>`);
+    expect(f).toContain('<figcaption id="cap-shot-home">c</figcaption>');
     for (const no of ["tabindex", 'role="region"', "shot-scroll", "shot-hint", 'loading="lazy"']) expect(f).not.toContain(no);
   });
 
@@ -71,7 +73,7 @@ describe("shotFigure", () => {
   });
 
   it("주소는 모두 해시 에셋 주소다(CSP img-src 'self', JS·url() 없음)", () => {
-    const t = renderHtml(shotFigure("shot-jobs", { alt: "a", caption: "c", frame: "stage" }));
+    const t = renderHtml(shotFigure("shot-home", { alt: "a", caption: "c", frame: "stage" }));
     const urls = [...t.matchAll(/(?:src|srcset|href)="([^"]+)"/g)].map((m) => m[1]);
     expect(urls).toHaveLength(2);
     expect(new Set(urls).size).toBe(2);
@@ -81,9 +83,9 @@ describe("shotFigure", () => {
 
 describe("SHOT_SIZE", () => {
   it("문서 그림은 앱 최소 창(720)에서 찍은 704 폭, 랜딩 기능 줄 잘라 보기는 680, 휴대폰 판은 360 화면의 본문 폭(318) 안이다", () => {
-    const want: Record<string, number> = { "shot-range-card": 680, "shot-jobs-active": 680, "shot-editors": 680, "shot-login-narrow": 316, "shot-mark-narrow": 316, "shot-editors-narrow": 300 };
+    const want: Record<string, number> = { "shot-range-card": 412, "shot-jobs-active": 680, "shot-editors": 680, "shot-login-narrow": 316, "shot-quality-narrow": 316, "shot-range-card-narrow": 300, "shot-editors-narrow": 300 };
     for (const [n, { w }] of Object.entries(SHOT_SIZE)) expect(w, n).toBe(want[n] ?? 704);
-    expect(Object.keys(SHOT_SIZE)).not.toContain("shot-jobs-wide");
+    for (const gone of ["shot-jobs-wide", "shot-mark", "shot-mark-narrow"]) expect(Object.keys(SHOT_SIZE)).not.toContain(gone);
   });
 });
 

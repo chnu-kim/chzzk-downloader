@@ -29,11 +29,16 @@ import type {
   JobEvent,
   JobId,
   LegacyImportDto,
+  LibraryFileDto,
+  LibraryRecordDto,
+  LibraryRemoveStage,
   MyChannelDto,
   OnExisting,
   OutputCheck,
   PlaybackKind,
+  RelinkResultDto,
   ResolvedDto,
+  ScanResultDto,
   SettingsDto,
   SettingsPatch,
   SubtitleFormat,
@@ -208,6 +213,25 @@ export const listChannelVideos = (channelId: string) => call<ChannelVideosDto>('
 export const listChannelClips = (channelId: string, cursor: string | null) =>
   call<ChannelClipsDto>('list_channel_clips', { channelId, cursor });
 export const channelLiveStatus = (channelId: string) => call<ChannelLiveStatusDto>('channel_live_status', { channelId });
+/** 받은 기록 전부, 최근 것부터. 지우기로 표시한 기록(`hold`)은 빠진다 */
+export const listLibrary = () => call<LibraryRecordDto[]>('list_library');
+/** 받은 기록 지우기(파일은 둔다). `hold`로 목록에서 빼고, `undo`로 되돌리거나 `commit`으로 지운다. 없는 번호도 성공이다 */
+export const removeLibraryRecord = (id: number, stage: LibraryRemoveStage) => call<void>('remove_library_record', { id, stage });
+/** 받은 파일이 지금 있는지. 한 번에 200개까지다 */
+export const checkLibraryFiles = (ids: number[]) => call<LibraryFileDto[]>('check_library_files', { ids });
+/** 파일을 골라 기록에 다시 잇는다. `title`은 고르는 창의 제목이고, 고르기를 취소하면 `null`이다 */
+export const relinkLibraryFile = (id: number, title: string) => call<RelinkResultDto | null>('relink_library_file', { id, title });
+/** 폴더를 골라 예전에 받은 파일을 찾는다. `title`은 고르는 창의 제목이고, 고르기를 취소하면 `null`이다 */
+export const scanLibraryFolder = (title: string) => call<ScanResultDto | null>('scan_library_folder', { title });
+export const openLibraryFile = (id: number) => call<void>('open_library_file', { id });
+/** 탐색기에서 보인다. 파일이 없으면 폴더를 연다 */
+export const revealLibraryFile = (id: number) => call<void>('reveal_library_file', { id });
+/** 번호가 바뀐 영상과 녹화를 그 채널의 영상에 잇는다. 새로 이은 수를 준다 */
+export const linkChannelLibrary = (channelId: string) => call<number>('link_channel_library', { channelId });
+/** 받은 기록이 바뀌었다(본문 없음). 받으면 `listLibrary`를 다시 부른다 */
+export const LIBRARY_CHANGED = 'library-changed';
+export const onLibraryChanged = (cb: () => void): Promise<UnlistenFn> => listen(LIBRARY_CHANGED, () => cb());
+
 /** [치지직에서 보기]: Rust가 `content`에서 정식 주소를 만들어 기본 브라우저로 연다(웹뷰의 URL 문자열은 열지 않는다) */
 export const openContentPage = (content: ContentRef) => call<void>('open_content_page', { content });
 

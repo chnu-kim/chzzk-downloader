@@ -1,0 +1,203 @@
+/* 다운로드 창(app.md 구현 중 변경 988·989).
+   layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
+   그 밖의 치수는 각 .svelte의 <style>에 둔다. */
+
+.download {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--download-side-w);
+  grid-template-rows: minmax(0, 1fr) auto;
+  /* 창(ModalWindow)의 세로 흐름 안에서 이 높이까지 크고, 창이 낮으면 줄어든다 */
+  flex: 0 1 auto;
+  height: var(--download-h);
+  min-height: 0;
+}
+.download-stage {
+  grid-row: 1 / span 2;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.download-video {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: var(--stage);
+  color: var(--on-stage);
+}
+.download-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  /* 10 */
+  gap: calc(var(--space-8) + var(--space-2));
+  padding: var(--space-20) var(--space-20) var(--space-8);
+  overflow-y: auto;
+}
+/* 시작 | 길이 | 끝 */
+.download-times {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  column-gap: var(--space-12);
+}
+.download-time {
+  /* 큰 글자와 숫자가 넓은 글꼴(Linux)에서도 두 자리 시(00:00:00)가 다 보인다: 숫자 여섯 + 쌍점 둘(0.6씩) + 칸 여백 */
+  width: max(var(--time-field-w), calc(7.2ch + var(--space-20)));
+}
+/* 테두리 없는 칸: 틀렸을 때와 고대비에서만 선이 보인다 */
+.field.download-time {
+  min-height: calc(var(--control-h) + var(--space-2));
+  border-color: transparent;
+  background: var(--bg);
+  font-size: var(--text-title);
+  font-weight: var(--weight-strong);
+}
+/* 안내 글자는 시각보다 작게: 좁은 창의 칸에서도 잘리지 않는다 */
+.field.download-time::placeholder {
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+}
+.field.download-time:hover {
+  background: var(--surface-2);
+}
+.field.download-time[aria-invalid="true"] {
+  border-color: var(--danger-ink);
+}
+[data-end] .field.download-time {
+  text-align: end;
+}
+.btn.download-mark {
+  min-height: calc(var(--control-h) + var(--space-2));
+  padding-inline: var(--space-8);
+}
+
+/* 회색 면 한 장짜리 안내 */
+.download-plain {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-group);
+  background: var(--bg);
+}
+.download-plain[data-tone="warning"] {
+  background: var(--warning-soft);
+}
+.download-plain > .icon {
+  margin-block-start: calc(var(--space-2) / 2);
+  color: var(--warning-ink);
+}
+
+/* 이 칸은 좁다: 알림의 단추는 늘 글 아래 자기 줄에 두어 제목과 고르는 줄이 접히지 않게 한다 */
+.download-side .notice-inline:has(> .notice-actions) > .notice-text {
+  min-width: calc(100% - var(--icon-md) - var(--space-8));
+}
+
+/* 바닥: 설정이 길어 스크롤되어도 두 단추는 늘 보인다. 한 열이면 창 전체가 스크롤되고 바닥에 붙는다.
+   바탕은 그때만 칠한다(layout.css): 두 칸에서 칠하면 창의 안쪽 테두리를 덮는다 */
+.download-foot {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap-sibling);
+  padding: 0 var(--space-20) var(--space-20);
+}
+/* 아래에 더 있다 */
+.download-foot[data-more]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  border-block-start: 1px solid var(--separator);
+}
+.download-foot > .btn {
+  width: 100%;
+  /* 폭이 모자라면 짧은 쪽이 자리를 내준다: 큰 글자에서 글이 단추 밖으로 나가지 않게 */
+  min-width: min-content;
+  min-height: var(--control-h-lg);
+  /* 폭은 칸이 정하고 글은 가운데다: 큰 글자에서 한 줄로 들어갈 자리를 남긴다 */
+  padding-inline: var(--space-4);
+}
+/* 그래도 넘치면(아주 크게의 좁은 창) 단추 밖으로 나가지 않고 낱말에서 접힌다 */
+.download-foot .btn-label {
+  white-space: normal;
+  word-break: keep-all;
+}
+.download-foot > .download-alone,
+.download-status {
+  grid-column: 1 / -1;
+}
+.download-status {
+  min-height: var(--leading-caption);
+  margin: 0;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-caption);
+  color: var(--fg-muted);
+}
+
+/* 미리보기 실패: 글이 길면 위부터 보이게 놓고 안에서 스크롤한다. 한 열이면 layout.css가 자리를 글만큼 늘린다 */
+.download-lost {
+  position: absolute;
+  inset: 0;
+  justify-content: safe center;
+  overflow-y: auto;
+}
+
+/* 영상 위 글자 조각(시각·조작 줄) */
+.download-chip {
+  border-radius: var(--radius-badge);
+  background: var(--stage-chip);
+  color: var(--on-stage);
+}
+.download-chip .icon-btn {
+  color: inherit;
+}
+/* 바탕이 늘 어두운 조각이라 밝은 테마의 올림·켜짐 면을 쓰지 않는다: 흰 아이콘이 면에 묻힌다 */
+@media (forced-colors: none) {
+  .download-chip .icon-btn:not([disabled]):not([aria-disabled="true"]):is(:hover, :active, [aria-pressed="true"]) {
+    background: var(--stage);
+    color: inherit;
+  }
+  .download-chip .icon-btn[aria-pressed="true"] {
+    border-color: var(--on-stage);
+  }
+}
+/* 시안의 작은 도구 단추: 28 안에 16 */
+.icon-btn.download-tool > .icon,
+.download-chip .icon-btn > .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+/* 폭이 모자라면 앞뒤 5초부터 줄어 사라진다(키로 된다) */
+.icon-btn.download-step {
+  flex: 0 1 var(--control-h);
+  min-width: 0;
+  overflow: hidden;
+}
+.icon-btn.download-play {
+  width: var(--control-h-xl);
+  height: var(--control-h-xl);
+  border-radius: var(--radius-pill);
+  background: var(--stage-chip);
+  color: var(--on-stage);
+}
+.icon-btn.download-play:not([aria-disabled="true"]):hover {
+  background: var(--stage);
+}
+.icon-btn.download-play[data-loading] > .icon {
+  visibility: hidden;
+}
+@media (forced-colors: active) {
+  .download-chip,
+  .icon-btn.download-play {
+    border: 1px solid CanvasText;
+  }
+  .field.download-time {
+    border-color: CanvasText;
+  }
+}

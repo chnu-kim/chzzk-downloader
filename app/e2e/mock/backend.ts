@@ -32,13 +32,19 @@ import type {
   JobDto,
   JobEvent,
   LegacyImportDto,
+  LibraryFileDto,
+  LibraryFileState,
+  LibraryRecordDto,
+  LibraryRemoveStage,
   LiveEndDto,
   MyChannelDto,
   OnExisting,
   Os,
   OutputCheck,
   ProgressDto,
+  RelinkResultDto,
   ResolvedDto,
+  ScanResultDto,
   SettingsDto,
   SettingsPatch,
   TimeRangeDto,
@@ -144,9 +150,13 @@ export type UpdateScenario = {
   install?: 'restarting' | 'failed' | 'untrusted';
 };
 
+export type ResolveAnswer = ResolvedDto | { error: AppError };
+/** 채널 하나의 목록 command 답 */
+export type ChannelScenario = { videos?: Partial<ChannelVideosDto>; clips?: Partial<ChannelClipsDto>[]; live?: ChannelLiveStatusDto['live'] };
+
 export type Scenario = {
-  /** resolve가 돌려줄 결과(주소 → DTO 또는 오류). 없는 주소는 invalidUrl */
-  resolve?: Record<string, ResolvedDto | { error: AppError }>;
+  /** resolve가 돌려줄 결과(주소 → DTO 또는 오류). 없는 주소는 invalidUrl. 배열이면 부를 때마다 다음 것이고 마지막은 되풀이한다 */
+  resolve?: Record<string, ResolveAnswer | ResolveAnswer[]>;
   /** 이 주소들의 resolve는 releaseHold 전까지 답하지 않는다("불러오는 중" 화면을 붙잡아 두는 용도) */
   resolveHold?: string[];
   /** 시작할 때 이미 있는 작업(스냅샷) */
@@ -167,8 +177,28 @@ export type Scenario = {
   update?: UpdateScenario;
   /** editors_list 결과. 없으면 편집자 없음·맡은 채널은 auth.delegatedChannels(since 없음)·한도 10/20 */
   editors?: EditorsDto;
-  /** 다음 한 번의 호출을 이 오류로 실패시킨다(command 이름 → 오류). editors_*·delegations_leave·ownership_recheck */
-  fail?: Partial<Record<'list_channel_videos' | 'list_channel_clips' | 'channel_live_status' | 'editors_list' | 'editors_invite' | 'editors_remove' | 'delegations_leave' | 'ownership_recheck', AppError>>;
+  /** 다음 한 번의 호출을 이 오류로 실패시킨다(command 이름 → 오류). editors_*·delegations_leave·ownership_recheck, 채널 목록, 받은 기록 */
+  fail?: Partial<
+    Record<
+      | 'list_channel_videos'
+      | 'list_channel_clips'
+      | 'channel_live_status'
+      | 'list_library'
+      | 'remove_library_record'
+      | 'check_library_files'
+      | 'relink_library_file'
+      | 'scan_library_folder'
+      | 'open_library_file'
+      | 'reveal_library_file'
+      | 'link_channel_library'
+      | 'editors_list'
+      | 'editors_invite'
+      | 'editors_remove'
+      | 'delegations_leave'
+      | 'ownership_recheck',
+      AppError
+    >
+  >;
   /**
    * watch_open(받기 전 미리보기, preview.md PV-3) 결과. ok(기본)는 존재하지 않는 `watch:` 주소를 돌려주고,
    * denied는 notOwnContent, error는 network로 실패한다. 게이트·total 탐색은 흉내 내지 않는다. 생방송·url≠content는 invalidInput
@@ -180,7 +210,23 @@ export type Scenario = {
    * 채널마다 목록 command가 돌려줄 값(키는 소문자 채널 ID, channel-library.md §5.4). 없으면 빈 목록·방송 중 아님.
    * 오프라인은 `error`를 채운 목록으로, 저장한 것도 없는 실패는 `fail`로 흉내 낸다. `clips`는 쪽 배열이고 뒤 쪽의 커서는 `p1`·`p2`…다
    */
-  channels?: Record<string, { videos?: Partial<ChannelVideosDto>; clips?: Partial<ChannelClipsDto>[]; live?: ChannelLiveStatusDto['live'] }>;
+  channels?: Record<string, ChannelScenario>;
+  /** 이 채널들의 목록·방송 상태는 releaseHold(채널 ID) 전까지 답하지 않는다(채널을 바꾼 뒤 늦게 온 응답). 한 번 풀면 그 뒤로는 바로 답한다 */
+  channelHold?: string[];
+  /** 받은 기록. 셸처럼 `jobs`의 완료 작업은 기록이 없으면(`jobId`로 견준다) 여기에 채운다 */
+  library?: LibraryRecordDto[];
+  /** 기록 번호 → 파일 상태. 없으면 덮인 기록은 different, 작업의 `files`가 없어진 기록은 missing, 나머지는 present */
+  libraryFiles?: Record<number, LibraryFileState>;
+  /** relink_library_file 결과. 없으면 `null`(고르기 취소). `linked`면 그 기록과 앞에서부터 `others`개의 missing 기록이 present가 된다 */
+  relink?: RelinkResultDto | null;
+  /** scan_library_folder 결과. 없으면 `null`(고르기 취소). `records`는 찾아서 목록에 더할 기록(답에는 싣지 않는다) */
+  scan?: (ScanResultDto & { records?: LibraryRecordDto[] }) | null;
+  /** 처음 안내 카드의 상태(설정 `guide`). 없으면 `done`: 카드가 다른 화면을 덮지 않는다 */
+  guide?: SettingsDto['guide'];
+  /** 닉네임 말풍선을 봤는가(설정 `guideTipSeen`). 없으면 `true` */
+  guideTipSeen?: boolean;
+  /** link_channel_library가 이을 짝(키는 소문자 채널 ID). 이미 이은 기록은 건너뛴다 */
+  link?: Record<string, { recordId: number; videoNo: number }[]>;
   /** app_info의 OS(Windows 고정 데이터·단축키 표기·[Finder에서 보기] 분기). 없으면 linux */
   platform?: Os;
   /** app_info의 나머지 필드 덮어쓰기(D3 이전 설정 찾음 `legacyCandidate` 등). `platform`·`textScale`·`theme`은 위 필드와 설정이 이긴다 */
@@ -250,10 +296,19 @@ export interface E2EController {
   /** Rust가 보내는 앱 이벤트(close-requested 등) */
   emit(event: string, payload: unknown): Promise<void>;
   job(id: number): JobDto | undefined;
-  /** 그 주소의 다음 resolve 결과를 바꾼다 */
-  setResolve(url: string, r: ResolvedDto | { error: AppError }): void;
-  /** resolveHold로 붙잡아 둔 그 주소의 resolve에 지금 답한다(resolve 표대로. 없으면 invalidUrl) */
-  releaseHold(url: string): void;
+  /** 그 주소의 다음 resolve 결과를 바꾼다(배열이면 처음 것부터) */
+  setResolve(url: string, r: ResolveAnswer | ResolveAnswer[]): void;
+  /**
+   * resolveHold로 붙잡아 둔 그 주소의 resolve에 지금 답한다(resolve 표대로. 없으면 invalidUrl). 채널 ID를 주면 channelHold로
+   * 붙잡아 둔 그 채널의 응답을 모두 놓는다
+   */
+  releaseHold(urlOrChannelId: string): void;
+  /** 채널의 답에서 준 칸만 바꾼다(scenario.channels와 같은 모양) */
+  setChannel(id: string, over: Partial<ChannelScenario>): void;
+  /** 받은 기록을 통째로 바꾸고 `library-changed`를 보낸다 */
+  setLibrary(records: LibraryRecordDto[]): Promise<void>;
+  /** 준 기록의 파일 상태를 바꾸고 `library-changed`를 보낸다(scenario.libraryFiles와 같은 모양) */
+  setLibraryFiles(states: Record<number, LibraryFileState>): Promise<void>;
   /** 로그인 상태를 바꾸고 auth-changed를 보낸다 */
   setAuth(s: AuthStatusDto): Promise<void>;
   /**
@@ -269,6 +324,8 @@ export interface E2EController {
   crashSent(): string[];
   /** main 창 포커스를 바꾼다(Rust `window-focus` 이벤트 흉내, `WindowFocusPayload`) */
   windowFocus(focused: boolean): Promise<void>;
+  /** 완료 묶음 창이 아직 열려 있는가. 닫힐 때의 포커스로 갈래가 정해진다 */
+  batchOpen(): boolean;
   /** 그 파일 이름의 다음 check_output 결과를 바꾼다(scenario.outputs와 같은 모양) */
   setOutput(fileName: string, over: Partial<OutputCheck>): void;
   /** 다음 pick_folder 결과를 바꾼다(`null` = 창 취소, scenario.pickFolder와 같은 모양) */
@@ -357,8 +414,6 @@ export const SETTINGS: SettingsDto = {
   useNaverCookies: false,
   naverCookiesSaved: false,
   lastQualityLabel: null,
-  lastUrl: null,
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -377,6 +432,8 @@ export const SETTINGS: SettingsDto = {
   askDownloadFolder: false,
   lastAskFolder: null,
   rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
+  guide: 'done',
+  guideTipSeen: true,
 };
 
 // 코어 Progress와 같은 모양: progressive는 바이트 총량, 빠른 다시보기(HLS)는 조각·미디어 초로 진행을 센다(app jobs.ts progressFraction)
@@ -404,7 +461,18 @@ function progressDto(job: JobDto, bytes: number, totalBytes: number, phase: Prog
 export function install(scenario: Scenario = {}): E2EController {
   mockWindows('main');
   const calls: Call[] = [];
-  const resolveTable: NonNullable<Scenario['resolve']> = { ...scenario.resolve };
+  /** 주소 → 남은 답. 맨 앞이 다음에 줄 답이고 마지막 하나는 남는다 */
+  const resolveQueue = new Map<string, ResolveAnswer[]>();
+  /** 주소 → 가장 최근에 준 답(아직 안 불렀으면 첫 답). 셸이 최근 조회로 판정하는 것을 흉내 낸다 */
+  const resolveTable: Record<string, ResolveAnswer> = {};
+  const setResolve = (url: string, r: ResolveAnswer | ResolveAnswer[]) => {
+    const all = Array.isArray(r) ? [...r] : [r];
+    if (all.length === 0) throw new Error(`resolve 답이 비었다: ${url}`);
+    resolveQueue.set(url, all);
+    resolveTable[url] = all[0];
+  };
+  for (const [url, r] of Object.entries(scenario.resolve ?? {})) setResolve(url, r);
+  const channels: Record<string, ChannelScenario> = { ...scenario.channels };
   const outputs: NonNullable<Scenario['outputs']> = { ...scenario.outputs };
   /** 그 컨텐츠를 푼 resolve 결과(오류 항목은 컨텐츠가 없어 건너뛴다) */
   const resolvedByContent = (c: ContentRef): ResolvedDto | undefined =>
@@ -428,7 +496,12 @@ export function install(scenario: Scenario = {}): E2EController {
       return null;
     }
   })();
-  let settings: SettingsDto = savedSettings ?? { ...SETTINGS, ...scenario.settings };
+  let settings: SettingsDto = savedSettings ?? {
+    ...SETTINGS,
+    guide: scenario.guide ?? SETTINGS.guide,
+    guideTipSeen: scenario.guideTipSeen ?? SETTINGS.guideTipSeen,
+    ...scenario.settings,
+  };
   // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
   let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
   // 크래시 기록(f1 S-1)은 `scenario.info.crashNotice`로 넣는다. 셸은 [×] 확인을 파일에 쓰므로 새로고침 뒤에도 남는다:
@@ -546,7 +619,14 @@ export function install(scenario: Scenario = {}): E2EController {
     const before = jobs.get(j.id)?.status;
     jobs.set(j.id, j);
     send({ type, job: j });
-    if (j.status === 'completed' && before !== undefined && before !== 'completed') noteCompleted(j);
+    if (j.status === 'completed' && before !== undefined && before !== 'completed') {
+      noteCompleted(j);
+      const made = recordOf(j);
+      // 셸 흉내: 같은 영상을 같은 파일로 다시 받으면 새 기록이 옛 기록을 대신한다
+      const same = (r: LibraryRecordDto) => r.output === made.output && r.origin !== 'recorded' && JSON.stringify([r.content, r.range]) === JSON.stringify([made.content, made.range]);
+      records = [...records.filter((r) => !same(r)), made];
+      void libraryChanged();
+    }
   };
   /** 채팅 하위 상태만 바꾸고 `chat` 이벤트를 보낸다(셸 `JobEvent::Chat`) */
   const setChat = (j: JobDto, chat: ChatStateDto) => {
@@ -573,6 +653,83 @@ export function install(scenario: Scenario = {}): E2EController {
     put({ ...j, missing });
     storeMissing(id, missing);
   };
+  // ── 받은 기록(channel-library.md §5). 셸은 새로고침에도 켜져 있으므로 바뀐 기록과 지울 표시를 sessionStorage에 둔다 ──
+  const SAVED_LIBRARY = '__e2e.library';
+  const savedLibrary = (() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(SAVED_LIBRARY) ?? 'null') as { records: LibraryRecordDto[]; hidden: number[] } | null;
+    } catch {
+      return null;
+    }
+  })();
+  let records: LibraryRecordDto[] = structuredClone(savedLibrary?.records ?? scenario.library ?? []);
+  const hidden = new Set<number>(savedLibrary?.hidden);
+  const libraryFiles: Record<number, LibraryFileState> = { ...scenario.libraryFiles };
+  /** 셸 `LibraryRecord::from_job` 흉내 */
+  const recordOf = (j: JobDto): LibraryRecordDto => ({
+    id: Math.max(0, ...records.map((r) => r.id)) + 1,
+    jobId: j.id,
+    content: j.content,
+    channelId: j.channelId,
+    channelName: j.channelName,
+    title: j.title,
+    origin: j.kind === 'live' ? 'recorded' : 'downloaded',
+    playbackKind: j.playbackKind,
+    qualityLabel: j.qualityLabel,
+    audioOnly: j.audioOnly,
+    range: j.range,
+    rangeUnknown: false,
+    output: j.output,
+    drive: null,
+    bytes: j.finalBytes,
+    finishedAt: j.finishedAt ?? j.createdAt,
+    broadcastAt: j.broadcastAt,
+    publishedAt: null,
+    durationSecs: null,
+    live: j.kind === 'live' ? { liveId: j.liveId, startedAt: j.recordingStartedAt, end: j.liveEnd } : null,
+    replaced: false,
+    thumb: j.thumb,
+    linkedVideo: null,
+  });
+  if (!savedLibrary) {
+    for (const j of jobs.values()) {
+      if (j.status === 'completed' && !records.some((r) => r.jobId === j.id)) records.push(recordOf(j));
+    }
+  }
+  const libraryChanged = () => {
+    try {
+      sessionStorage.setItem(SAVED_LIBRARY, JSON.stringify({ records, hidden: [...hidden] }));
+    } catch {
+      // 저장소를 못 쓰는 문맥은 새로고침 유지만 없다
+    }
+    return emit('library-changed');
+  };
+  const recordAt = (id: number): LibraryRecordDto => {
+    const r = records.find((x) => x.id === id);
+    if (!r) throw err('invalidInput');
+    return r;
+  };
+  const libraryState = (id: number): LibraryFileState => {
+    const r = records.find((x) => x.id === id);
+    if (!r) return 'unknown';
+    if (libraryFiles[id]) return libraryFiles[id];
+    if (r.replaced) return 'different';
+    return r.jobId != null && fileOf(r.jobId) !== 'present' ? 'missing' : 'present';
+  };
+
+  /** channelHold로 붙잡은 채널의 답은 releaseHold까지 미룬다 */
+  const channelHold = new Set((scenario.channelHold ?? []).map((id) => id.toLowerCase()));
+  const heldChannels = new Map<string, (() => void)[]>();
+  const forChannel = <T>(id: unknown, cmd: string, answer: (channelId: string) => T): T | Promise<T> => {
+    const channelId = myChannel(id as string);
+    const go = () => {
+      takeFail(cmd);
+      return answer(channelId);
+    };
+    if (!channelHold.has(channelId)) return go();
+    return new Promise<void>((r) => heldChannels.set(channelId, [...(heldChannels.get(channelId) ?? []), r])).then(go);
+  };
+
   const must = (id: number): JobDto => {
     const j = jobs.get(id);
     if (!j) throw err('jobNotFound');
@@ -606,8 +763,10 @@ export function install(scenario: Scenario = {}): E2EController {
     return answerResolve(url);
   };
   const answerResolve = (url: string) => {
-    const r = resolveTable[url];
-    if (!r) throw err('invalidUrl');
+    const queue = resolveQueue.get(url);
+    if (!queue) throw err('invalidUrl');
+    const r = queue.length > 1 ? queue.shift()! : queue[0];
+    resolveTable[url] = r;
     if ('error' in r) throw r.error;
     // 파일 이름 규칙이 있으면 카드의 제안 이름은 그 규칙을 불러온 영상의 메타에 적용한 이름이다(셸 `ResolvedDto::new` 흉내)
     if (settings.fileNameTemplate) return { ...r, suggestedFileName: suggestedNameFor(settings.fileNameTemplate, r.meta) };
@@ -744,24 +903,108 @@ export function install(scenario: Scenario = {}): E2EController {
       auth.channelId == null
         ? []
         : [{ channelId: auth.channelId, channelName: auth.channelName ?? '', own: true }, ...auth.delegatedChannels.map((d) => ({ ...d, own: false }))],
-    list_channel_videos: (a): ChannelVideosDto => {
-      const channelId = myChannel(a.channelId as string);
-      takeFail('list_channel_videos');
-      return { videos: [], truncated: false, fetchedAt: clock, error: null, ...scenario.channels?.[channelId]?.videos, channelId };
+    list_channel_videos: (a) =>
+      forChannel(
+        a.channelId,
+        'list_channel_videos',
+        (channelId): ChannelVideosDto => ({ videos: [], truncated: false, fetchedAt: clock, error: null, ...channels[channelId]?.videos, channelId }),
+      ),
+    list_channel_clips: (a) =>
+      forChannel(a.channelId, 'list_channel_clips', (channelId): ChannelClipsDto => {
+        const pages = channels[channelId]?.clips ?? [{}];
+        const at = a.cursor == null ? 0 : pages.findIndex((_, i) => i > 0 && `p${i}` === a.cursor);
+        if (at < 0) throw err('invalidInput');
+        const nextCursor = at + 1 < pages.length ? `p${at + 1}` : null;
+        return { clips: [], nextCursor, truncated: false, fetchedAt: clock, error: null, ...pages[at], channelId };
+      }),
+    channel_live_status: (a) =>
+      forChannel(a.channelId, 'channel_live_status', (channelId): ChannelLiveStatusDto => ({ channelId, live: channels[channelId]?.live ?? null })),
+    list_library: (): LibraryRecordDto[] => {
+      takeFail('list_library');
+      return records.filter((r) => !hidden.has(r.id)).sort((a, b) => b.finishedAt - a.finishedAt || b.id - a.id);
     },
-    list_channel_clips: (a): ChannelClipsDto => {
-      const channelId = myChannel(a.channelId as string);
-      takeFail('list_channel_clips');
-      const pages = scenario.channels?.[channelId]?.clips ?? [{}];
-      const at = a.cursor == null ? 0 : pages.findIndex((_, i) => i > 0 && `p${i}` === a.cursor);
-      if (at < 0) throw err('invalidInput');
-      const nextCursor = at + 1 < pages.length ? `p${at + 1}` : null;
-      return { clips: [], nextCursor, truncated: false, fetchedAt: clock, error: null, ...pages[at], channelId };
+    remove_library_record: async (a) => {
+      takeFail('remove_library_record');
+      const id = a.id as number;
+      const stage = a.stage as LibraryRemoveStage;
+      const r = records.find((x) => x.id === id);
+      if (!r) return null;
+      if (stage === 'hold') hidden.add(id);
+      else hidden.delete(id);
+      if (stage === 'commit') {
+        records = records.filter((x) => x !== r);
+        // 셸 흉내: 이 파일을 만든 완료 작업도 목록에서 뺀다. 채팅을 받고 있거나 받다 만 작업은 남긴다
+        const job = r.jobId != null ? jobs.get(r.jobId) : undefined;
+        const chat = job?.chat;
+        const holdsChat = !!chat && (chat.phase === 'waiting' || chat.phase === 'running' || chat.partialBytes !== null);
+        if (r.jobId != null && job?.status === 'completed' && !holdsChat) {
+          jobs.delete(r.jobId);
+          send({ type: 'removed', id: r.jobId });
+        }
+      }
+      await libraryChanged();
+      return null;
     },
-    channel_live_status: (a): ChannelLiveStatusDto => {
+    check_library_files: (a): LibraryFileDto[] => {
+      takeFail('check_library_files');
+      const want = a.ids as number[];
+      if (want.length > 200) throw err('invalidInput');
+      return want.map((id) => {
+        const state = libraryState(id);
+        // 셸 흉내: 확실한 답만 작업에 적는다(드라이브가 없거나 모르면 그대로)
+        const jobId = records.find((r) => r.id === id)?.jobId;
+        if (jobId != null && jobs.has(jobId) && (state === 'present' || state === 'missing')) markMissing(jobId, state === 'missing');
+        return { id, state };
+      });
+    },
+    relink_library_file: async (a): Promise<RelinkResultDto | null> => {
+      takeFail('relink_library_file');
+      const r = recordAt(a.id as number);
+      const result = scenario.relink ?? null;
+      if (result?.kind !== 'linked') return result;
+      const others = records.filter((x) => x !== r && libraryState(x.id) === 'missing').slice(0, result.others);
+      r.replaced = false;
+      for (const x of [r, ...others]) {
+        libraryFiles[x.id] = 'present';
+        if (x.jobId != null && jobs.has(x.jobId)) markMissing(x.jobId, false);
+      }
+      await libraryChanged();
+      return result;
+    },
+    scan_library_folder: async (): Promise<ScanResultDto | null> => {
+      takeFail('scan_library_folder');
+      if (!scenario.scan) return null;
+      const { records: found = [], ...result } = scenario.scan;
+      records.push(...structuredClone(found.filter((f) => !records.some((r) => r.id === f.id))));
+      if (result.linked > 0) await libraryChanged();
+      return result;
+    },
+    // 셸 흉내: 다른 파일로 바뀌었거나 제때 확인하지 못했으면 그대로 연다
+    open_library_file: (a) => {
+      takeFail('open_library_file');
+      const r = recordAt(a.id as number);
+      if (['missing', 'driveMissing'].includes(libraryState(r.id))) throw err('fileMissing', { payload: { type: 'path', path: r.output } });
+      return null;
+    },
+    reveal_library_file: (a) => {
+      takeFail('reveal_library_file');
+      const r = recordAt(a.id as number);
+      const folderGone = libraryState(r.id) === 'driveMissing' || (r.jobId != null && fileOf(r.jobId) === 'folderGone');
+      if (folderGone) throw err('fileMissing', { payload: { type: 'path', path: r.output.slice(0, r.output.lastIndexOf('/')) } });
+      return null;
+    },
+    link_channel_library: async (a): Promise<number> => {
       const channelId = myChannel(a.channelId as string);
-      takeFail('channel_live_status');
-      return { channelId, live: scenario.channels?.[channelId]?.live ?? null };
+      takeFail('link_channel_library');
+      let n = 0;
+      for (const { recordId, videoNo } of scenario.link?.[channelId] ?? []) {
+        const r = records.find((x) => x.id === recordId);
+        if (!r || r.linkedVideo != null) continue;
+        r.linkedVideo = videoNo;
+        n += 1;
+      }
+      if (n > 0) await libraryChanged();
+      return n;
     },
     open_content_page: (a) => {
       if ((a.content as ContentRef).kind === 'live') throw err('invalidInput');
@@ -784,10 +1027,6 @@ export function install(scenario: Scenario = {}): E2EController {
         if (w.start >= 1440 || w.end >= 1440 || w.start === w.end) throw err('invalidInput');
         patch.rateWindow = w;
       }
-      // 셸 흉내: 최근 영상 지우기는 목록에서 그 주소만 뺀다(app.md 구현 중 변경 963)
-      const removeRecent = patch.removeRecent;
-      delete patch.removeRecent;
-      if (removeRecent) settings = { ...settings, recentVods: settings.recentVods.filter((v) => v.url !== removeRecent) };
       const before = settings.effectiveDownloadFolder;
       settings = { ...settings, ...patch } as SettingsDto;
       if ('downloadFolder' in (a.patch as SettingsPatch)) {
@@ -1026,15 +1265,18 @@ export function install(scenario: Scenario = {}): E2EController {
       const req = a.req as EnqueueRequest;
       // 셸 흉내(A5): 로그인한 채널이 있으면 resolve 결과로 판정하고, 웹뷰가 보낸 channelId 대신 검증한 채널을 기록한다
       let channelId = req.channelId;
+      const known = resolvedByContent(req.content);
       if (auth.state === 'signedIn' && auth.channelId) {
         // 진짜 셸처럼 주소가 아니라 컨텐츠로 판정한다(캐시 미스면 다시 resolve). 표에 그 컨텐츠가 없으면 resolve와 같이
         // 실패시켜 판정을 건너뛰지 않는다
-        const r = resolvedByContent(req.content);
-        if (!r) throw err('invalidUrl');
-        if (r.ownership === 'notOwn') throw err('notOwnContent');
-        if (r.ownership === 'unknown') throw err('ownershipUnknown');
-        channelId = r.meta.channelId;
+        if (!known) throw err('invalidUrl');
+        if (known.ownership === 'notOwn') throw err('notOwnContent');
+        if (known.ownership === 'unknown') throw err('ownershipUnknown');
+        channelId = known.meta.channelId;
       }
+      // 셸은 조회에서 방송 번호를 안다. 조회 DTO에는 없으므로 그 채널의 방송 상태에서 가져온다
+      const liveId = req.content.kind === 'live' ? (channels[req.content.channelId.toLowerCase()]?.live?.liveId ?? null) : null;
+      if (liveId !== null && req.liveId != null && req.liveId !== liveId) throw err('notLive');
       const job: JobDto = {
         id: nextId++,
         url: req.url,
@@ -1063,6 +1305,11 @@ export function install(scenario: Scenario = {}): E2EController {
         chat: req.saveChat ? waitingChat(settings.chatSubtitle, req.onExisting) : null,
         // 셸 흉내(f7 DC-F7.1·F7.5): 예약 시각을 그대로 싣는다. 가짜는 작업을 저절로 돌리지 않으므로 시각 판정(1초 틱)도 흉내 내지 않는다
         scheduledAt: req.scheduledAt ?? null,
+        content: req.content,
+        liveId: liveId ?? (req.content.kind === 'live' ? (req.liveId ?? null) : null),
+        thumb: known?.thumb ?? null,
+        broadcastAt: known?.meta.liveOpenDate ?? null,
+        recordingStartedAt: null,
       };
       if (req.saveChat && (req.content.kind !== 'video' || req.range)) throw err('invalidInput');
       // 셸 흉내(audio-only.md A9): 오디오는 채팅·클립·생방송·빠른 다시보기와 함께 쓰지 못한다
@@ -1119,7 +1366,7 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     resume_job: (a) => {
       const j = must(a.id as number);
-      // 셸 흉내(A5): 다시 줄 세울 상태에서는 작업의 영상을 다시 판정한다. JobDto에는 컨텐츠가 없어 기록 채널로 흉내 낸다:
+      // 셸 흉내(A5): 다시 줄 세울 상태에서는 작업의 영상을 다시 판정한다. 가짜는 기록 채널로 흉내 낸다:
       // 다른 채널이면 거부하고, 채널이 없는 옛 작업은 셸이 본인 영상으로 판정한 것으로 본다
       if (auth.state === 'signedIn' && auth.channelId && !auth.isAdmin && ['paused', 'failed', 'interrupted', 'skipped'].includes(j.status)) {
         // 맡은 채널의 영상·클립은 통과한다(생방송은 v1에서 맡은 채널로 받지 않는다)
@@ -1206,7 +1453,8 @@ export function install(scenario: Scenario = {}): E2EController {
         liveRecordedSecs: recordedSecs,
         liveGaps: gaps,
       };
-      if (j.status !== 'running') put({ ...j, status: 'running', progress: p });
+      // 셸 흉내: 첫 조각을 받은 시각은 한 번만 적는다
+      if (j.status !== 'running') put({ ...j, status: 'running', progress: p, recordingStartedAt: j.recordingStartedAt ?? clock });
       else jobs.set(id, { ...j, progress: p });
       send({ type: 'progress', id, progress: p });
     },
@@ -1218,13 +1466,27 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     emit: (event, payload) => emit(event, payload),
     job: (id) => jobs.get(id),
-    setResolve(url, r) {
-      resolveTable[url] = r;
-    },
-    releaseHold(url) {
-      const list = held.get(url) ?? [];
-      held.delete(url);
+    setResolve,
+    releaseHold(key) {
+      const channelId = key.toLowerCase();
+      channelHold.delete(channelId);
+      const list = [...(held.get(key) ?? []), ...(heldChannels.get(channelId) ?? [])];
+      held.delete(key);
+      heldChannels.delete(channelId);
       for (const go of list) go();
+    },
+    setChannel(id, over) {
+      const channelId = id.toLowerCase();
+      channels[channelId] = { ...channels[channelId], ...over };
+    },
+    setLibrary(next) {
+      records = structuredClone(next);
+      hidden.clear();
+      return libraryChanged();
+    },
+    setLibraryFiles(next) {
+      Object.assign(libraryFiles, next);
+      return libraryChanged();
     },
     setAuth(s) {
       auth = s;
@@ -1243,6 +1505,7 @@ export function install(scenario: Scenario = {}): E2EController {
       failures[cmd] = error;
     },
     crashSent: () => [...crashSent],
+    batchOpen: () => batch !== null,
     windowFocus: (f) => {
       focused = f;
       return emit('window-focus', { focused: f });

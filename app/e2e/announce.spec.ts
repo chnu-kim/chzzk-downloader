@@ -4,7 +4,7 @@ import type { AuthStatusDto } from '../src/lib/bindings';
 import { job } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { TOAST_MS, t } from './copy';
-import { expect, test } from './fixtures';
+import { expect, openJobs, openWithJobs, test } from './fixtures';
 
 const TITLE = '완료한 영상';
 const scenario = { jobs: [job(1, { title: TITLE, status: 'completed', finalBytes: 10 })] };
@@ -12,7 +12,7 @@ const scenario = { jobs: [job(1, { title: TITLE, status: 'completed', finalBytes
 test('키보드로 지운 되돌리기 토스트는 시간이 지나도 남고 Ctrl+Z로 되돌린다', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
-  await app.open(scenario);
+  await openWithJobs(app, scenario);
   const row = page.getByRole('article', { name: jobRowName(TITLE) });
   await row.focus();
   await page.keyboard.press('Delete');
@@ -24,6 +24,8 @@ test('키보드로 지운 되돌리기 토스트는 시간이 지나도 남고 C
   await expect(toast).toBeVisible();
   expect(await app.args('remove_job')).toEqual([]);
   await page.keyboard.press('Control+z');
+  // 목록이 비어 막대째 사라졌었다: 되돌리면 접힌 채 돌아온다
+  await openJobs(app);
   await expect(row).toBeVisible();
   await expect(toast).toHaveCount(0);
   expect(await app.args('remove_job')).toEqual([]);
@@ -33,7 +35,7 @@ test('키보드로 지운 되돌리기 토스트는 시간이 지나도 남고 C
 test('포인터로 지워도 되돌리기 토스트는 닫을 때까지 남고(DC-61), [✕]로 닫으면 확정한다', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
-  await app.open(scenario);
+  await openWithJobs(app, scenario);
   const row = page.getByRole('article', { name: jobRowName(TITLE) });
   await row.getByRole('button', { name: t('a11y.more', { title: TITLE }) }).click();
   await page.getByRole('menuitem', { name: t('action.remove') }).click();
@@ -49,7 +51,7 @@ test('포인터로 지워도 되돌리기 토스트는 닫을 때까지 남고(D
 
 test('T61.12: 토스트 안 Esc는 그 토스트만 닫고(=[✕]) 포커스는 사건 전 자리로 간다', async ({ app }) => {
   const { page } = app;
-  await app.open(scenario);
+  await openWithJobs(app, scenario);
   const row = page.getByRole('article', { name: jobRowName(TITLE) });
   await row.focus();
   await page.keyboard.press('Delete');
@@ -64,7 +66,7 @@ test('T61.12: 토스트 안 Esc는 그 토스트만 닫고(=[✕]) 포커스는 
 
 test('상주 라이브 영역 둘이 먼저 있고, 토스트 요소에는 role이 없다', async ({ app }) => {
   const { page } = app;
-  await app.open(scenario);
+  await openWithJobs(app, scenario);
   await expect(page.locator('.sr-only[aria-live="polite"]')).toHaveCount(1);
   await expect(page.locator('.sr-only[aria-live="assertive"]')).toHaveCount(1);
   await page.evaluate(() => {
@@ -88,7 +90,7 @@ test('상주 라이브 영역 둘이 먼저 있고, 토스트 요소에는 role�
 test('입력칸 안의 Ctrl+Z는 앱이 가로채지 않는다', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
-  await app.open(scenario);
+  await openWithJobs(app, scenario);
   const row = page.getByRole('article', { name: jobRowName(TITLE) });
   await row.focus();
   await page.keyboard.press('Delete');

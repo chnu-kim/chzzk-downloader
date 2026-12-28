@@ -9,6 +9,8 @@
 //!   모든 `trak`의 `stco`/`co64`를 그만큼 고친다. 옛 `moov` 바로 뒤 `free`가 있으면 그 자리를 먼저 쓴다. 최종 이름으로
 //!   옮기는 것은 `PartFile::finalize_rewritten`이다(mp4-metadata.md §6.2, core.md 구현 중 변경 83).
 //!
+//! - `read_tags`: 완성된 파일에서 넣어 둔 태그와 길이를 읽는다. 상자 머리만 걸어 필요한 상자만 읽는다.
+//!
 //! 실패하면 임시 파일을 지우고 오류를 돌려준다. 원본이 그대로라 호출한 쪽은 태그 없이 원본을 마무리한다.
 //! 벽시계·앱 버전처럼 실행마다 달라지는 값은 넣지 않아 같은 입력이 같은 바이트가 된다.
 
@@ -23,7 +25,7 @@ use crate::error::Error;
 use crate::fsutil::map_io_error;
 use crate::model::{ContentKind, ContentMeta, ContentRef, TimeRange};
 use crate::naming::{parse_live_date, range_suffix, truncate_utf8};
-use crate::url::public_page_url;
+use crate::url::{parse_content_url, public_page_url};
 
 /// 오류 메시지의 대상 이름.
 const WHAT: &str = "mp4";
@@ -548,6 +550,267 @@ pub(crate) fn rewrite_to<R: Read + Seek, W: SyncWrite>(
             Err(map_io_error("write", tmp, e))
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 읽기
+
+/// `udta` 상자의 읽기 상한. 표지(`MAX_COVER_BYTES`)와 글자 원자가 넉넉히 들어간다.
+const MAX_UDTA_BYTES: u64 = 4 << 20;
+/// 읽은 글자 원자 하나의 상한(다른 프로그램이 쓴 파일일 수 있다).
+const MAX_READ_ATOM_BYTES: usize = 4 << 10;
+/// `moov`를 찾을 때 앞에서부터 걸어 보는 상자 수. 다시보기·녹화 파일은 `moov`가 끝에 있고 그 앞에 조각마다 상자가
+/// 둘 이상 있어(긴 영상이면 수만 개) 끝까지 걸으면 하드디스크에서 몇 분이 걸린다. 넘으면 파일 끝에서 찾는다.
+const WALK_FIRST: usize = 64;
+/// 파일 끝에서 `moov`를 찾을 때 거슬러 읽는 상한과 한 번에 읽는 크기.
+const TAIL_SEARCH: u64 = 64 << 20;
+const TAIL_CHUNK: u64 = 1 << 20;
+/// `moov`의 자식 수 상한(깨진 파일에서 오래 걷지 않게).
+const MAX_MOOV_CHILDREN: usize = 1024;
+
+/// 파일에서 읽은 태그와 길이([`read_tags`]). `Debug`는 무엇이 있는지만 보인다(제목·주소를 찍지 않는다).
+#[derive(Clone, Default, PartialEq)]
+pub struct ReadTags {
+    /// `©cmt`가 치지직 주소일 때 그 컨텐츠. 다른 주소·글이면 `None`
+    pub source: Option<ContentRef>,
+    /// `©nam`
+    pub title: Option<String>,
+    /// `©day`
+    pub day: Option<String>,
+    /// `©ART`
+    pub channel_name: Option<String>,
+    pub duration_secs: Option<f64>,
+}
+
+impl std::fmt::Debug for ReadTags {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReadTags")
+            .field("source", &self.source.is_some())
+            .field("title", &self.title.is_some())
+            .field("day", &self.day.is_some())
+            .field("channel_name", &self.channel_name.is_some())
+            .field("duration_secs", &self.duration_secs.is_some())
+            .finish()
+    }
+}
+
+/// mp4·m4a의 태그를 읽는다. `udta`가 없으면 `None`이고, 상자가 깨졌거나 mp4가 아니면 `InvalidData`다.
+/// `mdat`은 읽지 않는다. 막는 호출이다.
+pub fn read_tags(path: &Path) -> io::Result<Option<ReadTags>> {
+    read_file(path, read_tags_in)
+}
+
+/// mp4의 길이(초, `mvhd`). 태그가 없는 파일에서도 읽는다. 모르는 값이면 `None`이고, 상자가 깨졌거나 mp4가 아니면
+/// `InvalidData`다. `mdat`은 읽지 않는다. 막는 호출이다.
+pub fn read_duration(path: &Path) -> io::Result<Option<f64>> {
+    read_file(path, read_duration_in)
+}
+
+fn read_file<T>(path: &Path, read: fn(&mut dyn Source) -> Result<T, Fail>) -> io::Result<T> {
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    read(&mut FileSrc { f: &mut f, len }).map_err(|e| match e {
+        Fail::Io(e) if e.kind() != io::ErrorKind::UnexpectedEof => e,
+        Fail::Io(_) => io::Error::new(io::ErrorKind::InvalidData, "파일이 예상보다 짧다"),
+        Fail::Bad(s) => io::Error::new(io::ErrorKind::InvalidData, s),
+    })
+}
+
+/// 상자 하나의 본문 자리.
+#[derive(Clone, Copy)]
+struct Found {
+    kind: [u8; 4],
+    body: u64,
+    end: u64,
+}
+
+/// `off`에 있는 상자의 머리를 읽는다. `limit`을 넘거나 크기가 0인 상자는 거부한다.
+fn box_at(src: &mut dyn Source, off: u64, limit: u64) -> Result<Found, Fail> {
+    let room = limit - off;
+    if room < 8 {
+        return Err(bad("상자 헤더가 잘렸다"));
+    }
+    let mut h = [0u8; 16];
+    let n = room.min(16) as usize;
+    src.read_at(off, &mut h[..n])?;
+    let (size, hdr) = match be32(&h[..4]) {
+        1 if n == 16 => (be64(&h[8..16]), 16),
+        s => (u64::from(s), 8),
+    };
+    if size < hdr || size > room {
+        return Err(bad("상자 크기가 맞지 않다"));
+    }
+    Ok(Found {
+        kind: [h[4], h[5], h[6], h[7]],
+        body: off + hdr,
+        end: off + size,
+    })
+}
+
+/// 최상위 `moov`를 찾는다.
+fn find_moov(src: &mut dyn Source) -> Result<Found, Fail> {
+    let len = src.len();
+    let mut off = 0;
+    let mut walked = 0;
+    while off < len {
+        if walked == WALK_FIRST
+            && let Some(m) = moov_at_end(src)?
+        {
+            return Ok(m);
+        }
+        let b = box_at(src, off, len)?;
+        if &b.kind == b"moov" {
+            return Ok(b);
+        }
+        off = b.end;
+        walked += 1;
+    }
+    Err(bad("moov가 없다"))
+}
+
+/// 파일 맨 끝의 `moov`(첫 자식이 `mvhd`)를 뒤에서부터 찾는다. 크기 칸이 파일 끝과 맞아떨어지는 것만 믿는다.
+fn moov_at_end(src: &mut dyn Source) -> Result<Option<Found>, Fail> {
+    /// `[크기][moov][크기][mvhd]`
+    const HEAD: usize = 16;
+    let len = src.len();
+    let floor = len.saturating_sub(TAIL_SEARCH);
+    let mut hi = len;
+    while hi > floor {
+        let lo = hi.saturating_sub(TAIL_CHUNK).max(floor);
+        // 경계에 걸친 머리를 놓치지 않게 뒤로 조금 겹쳐 읽는다
+        let buf = read_vec(src, lo, (hi + HEAD as u64 - 1).min(len) - lo)?;
+        let at = buf.windows(HEAD).enumerate().rev().find(|(i, w)| {
+            &w[4..8] == b"moov"
+                && &w[12..16] == b"mvhd"
+                && lo + *i as u64 + u64::from(be32(w)) == len
+        });
+        if let Some((i, _)) = at {
+            let off = lo + i as u64;
+            return Ok(Some(Found {
+                kind: *b"moov",
+                body: off + 8,
+                end: len,
+            }));
+        }
+        hi = lo;
+    }
+    Ok(None)
+}
+
+/// `mvhd` 상자에서 길이(초)를 읽는다.
+fn read_mvhd(src: &mut dyn Source, b: Found) -> Result<Option<f64>, Fail> {
+    let mut head = [0u8; 32];
+    let n = (b.end - b.body).min(32) as usize;
+    src.read_at(b.body, &mut head[..n])?;
+    Ok(mvhd_duration(&head[..n]))
+}
+
+fn read_duration_in(src: &mut dyn Source) -> Result<Option<f64>, Fail> {
+    let moov = find_moov(src)?;
+    let mut off = moov.body;
+    for _ in 0..MAX_MOOV_CHILDREN {
+        if off >= moov.end {
+            break;
+        }
+        let c = box_at(src, off, moov.end)?;
+        if &c.kind == b"mvhd" {
+            return read_mvhd(src, c);
+        }
+        off = c.end;
+    }
+    Ok(None)
+}
+
+fn read_tags_in(src: &mut dyn Source) -> Result<Option<ReadTags>, Fail> {
+    let moov = find_moov(src)?;
+    let (mut udta, mut duration_secs) = (None, None);
+    let mut off = moov.body;
+    for _ in 0..MAX_MOOV_CHILDREN {
+        if off >= moov.end {
+            break;
+        }
+        let c = box_at(src, off, moov.end)?;
+        match &c.kind {
+            b"mvhd" => duration_secs = read_mvhd(src, c)?,
+            b"udta" if udta.is_none() => {
+                if c.end - c.body > MAX_UDTA_BYTES {
+                    return Err(bad("udta가 너무 크다"));
+                }
+                udta = Some(read_vec(src, c.body, c.end - c.body)?);
+            }
+            _ => {}
+        }
+        off = c.end;
+    }
+    let Some(udta) = udta else {
+        return Ok(None);
+    };
+    let mut tags = parse_udta(&udta)?;
+    tags.duration_secs = duration_secs;
+    Ok(Some(tags))
+}
+
+/// `mvhd` 본문 앞부분에서 길이(초). 0이거나 모르는 값(모두 1)이면 `None`.
+fn mvhd_duration(b: &[u8]) -> Option<f64> {
+    let (scale, dur) = match b.first()? {
+        0 => {
+            let d = be32(b.get(16..20)?);
+            (
+                be32(b.get(12..16)?),
+                (d != u32::MAX).then_some(u64::from(d)),
+            )
+        }
+        1 => {
+            let d = be64(b.get(24..32)?);
+            (be32(b.get(20..24)?), (d != u64::MAX).then_some(d))
+        }
+        _ => return None,
+    };
+    let dur = dur.filter(|d| *d > 0 && scale > 0)?;
+    Some(dur as f64 / f64::from(scale))
+}
+
+/// `udta` 본문에서 iTunes 글자 원자를 읽는다. `meta/ilst`가 없으면 빈 태그다.
+fn parse_udta(body: &[u8]) -> Result<ReadTags, Fail> {
+    let mut out = ReadTags::default();
+    let Some(meta) = find(&children(body)?, b"meta") else {
+        return Ok(out);
+    };
+    // `meta`는 full box다(버전·플래그 4바이트)
+    let meta = meta.body.get(4..).ok_or_else(|| bad("meta가 짧다"))?;
+    let Some(ilst) = find(&children(meta)?, b"ilst") else {
+        return Ok(out);
+    };
+    for item in children(ilst.body)? {
+        let slot = match &item.kind {
+            b"\xa9nam" => &mut out.title,
+            b"\xa9ART" => &mut out.channel_name,
+            b"\xa9day" => &mut out.day,
+            b"\xa9cmt" => {
+                out.source = atom_text(item.body)?.and_then(|s| parse_content_url(&s).ok());
+                continue;
+            }
+            _ => continue,
+        };
+        *slot = atom_text(item.body)?;
+    }
+    Ok(out)
+}
+
+/// 원자의 첫 `data`가 UTF-8이면 그 글(앞뒤 공백을 떼고 상한에서 자른다). 비면 `None`.
+fn atom_text(body: &[u8]) -> Result<Option<String>, Fail> {
+    let Some(data) = find(&children(body)?, b"data") else {
+        return Ok(None);
+    };
+    let Some((head, value)) = data.body.split_at_checked(8) else {
+        return Err(bad("data가 짧다"));
+    };
+    if be32(head) != TYPE_UTF8 {
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(value);
+    let text = truncate_utf8(text.trim(), MAX_READ_ATOM_BYTES).trim_end();
+    Ok((!text.is_empty()).then(|| text.to_string()))
 }
 
 #[cfg(test)]

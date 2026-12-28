@@ -44,12 +44,13 @@ pub use legacy::{LegacyImport, import_legacy};
 pub use model::{
     ContentKind, ContentMeta, ContentRef, PdRep, PlaybackKind, Quality, Resolved, Source, TimeRange,
 };
+pub use mp4meta::{ReadTags, read_duration, read_tags};
 pub use naming::Platform;
 pub use ownership::{is_own_channel, is_own_content};
 pub use progress::{LiveProgress, Meter, Phase, Progress};
 pub use settings::{
-    CRASH_CONSENT_REV, RateWindow, RecentKind, RecentVod, SettingsStore, TextScale, Theme,
-    UserSettings, add_recent_vod, add_recent_vod_with,
+    CRASH_CONSENT_REV, Guide, RateWindow, RecentKind, RecentVod, SettingsStore, TextScale, Theme,
+    UserSettings,
 };
 pub use tokio_util::sync::CancellationToken;
 pub use url::parse_content_url;

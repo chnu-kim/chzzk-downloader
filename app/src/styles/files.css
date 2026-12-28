@@ -1,0 +1,50 @@
+/* 내 파일(app.md 구현 중 변경 990).
+   layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
+   그 밖의 치수는 각 .svelte의 <style>에 둔다. */
+
+.file-thumb {
+  /* 88 */
+  width: calc(var(--space-64) + var(--space-24));
+  flex: none;
+}
+.file-thumb > .thumb[data-thumb] {
+  border-radius: var(--radius-badge);
+}
+/* 없는 파일의 말. 좁은 창과 큰 글자에서는 아랫줄을 혼자 쓴다: 제목이 잘리거나 크기가 혼자 내려가지 않게 */
+.file-state {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.search.file-search {
+  /* 220 */
+  flex: 1 1 13.75rem;
+}
+/* 긴 채널 이름 하나가 거르기 줄을 두세 줄로 가르지 않게. 펼친 목록에서는 이름이 다 보인다 */
+.select-wrap.file-channel {
+  /* 168 */
+  max-width: 10.5rem;
+}
+.notice.file-problem {
+  margin-block-start: var(--space-12);
+}
+.btn.file-alert {
+  /* 좁은 창과 큰 글자에서는 글이 감긴다 */
+  flex: 0 1 auto;
+  text-align: start;
+  white-space: normal;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-strong);
+}
+.btn.file-alert,
+.btn.file-alert .icon {
+  color: var(--warning-ink);
+}
+.btn.file-alert > .btn-label {
+  min-width: 0;
+}
+/* 좁은 창과 큰 글자: 단추 글이 감긴다 */
+.file-window-foot .btn,
+.file-none > .btn {
+  flex: 0 1 auto;
+  white-space: normal;
+}

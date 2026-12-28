@@ -60,7 +60,7 @@ Banner·InlineAlert·ConflictNotice·JobItem 오류 블록·blocked 줄·Clipboa
 | 크기 | `size` | `sm` · `md` · `lg` 문자열 | 기본값은 **`md`**로 통일(IconButton도). 숫자 금지. 아이콘 px 변환표는 §1.2 하나(`A-PRIM-N4`) |
 | 종류 | `kind` | `vod` · `clip` · `rewind` · `adult` | Badge만. 도메인 종류이고 의미 색이 아니다(N3) |
 | 진행 상태 | `state` | `active` · `paused` · `failed` · `waiting` | **ProgressBar만.** 진행 상태는 tone(의미)도 variant(외형)도 아니라 축을 따로 둔다. 다른 컴포넌트에 `state`를 두면 타입 오류 |
-| 불리언 | `disabled` `open` `loading` `required` `readonly` `invalid` | HTML·ARIA 상태와 같은 뜻만 | 그 밖의 불리언 prop(`primary`·`small`·`danger`·`striped`·`mono`·`accentText`·`row`) 금지. `checked`는 쓰지 않는다(값은 `value`) |
+| 불리언 | `disabled` `open` `loading` `required` `readonly` `invalid` | HTML·ARIA 상태와 같은 뜻만 | 그 밖의 불리언 prop(`primary`·`small`·`danger`·`striped`·`mono`·`accentText`·`row`) 금지. `checked`는 Menu 항목의 고름 표시에만 쓴다(그 밖의 값은 `value`). `highlighted`는 VideoCard의 잠깐 두르는 테두리다(ADR-0805) |
 | 값 | `value` + `onchange(value)` | TextField `string`, Select·RadioGroup `T extends string \| number`, Switch `boolean`, ProgressBar `number \| null`(0~100 정수, aria-valuenow와 같은 단위) | `value`는 `$bindable()` 하나, 변경 알림은 `onchange(value)` 하나. 인덱스(`selected`)·이벤트 객체 넘기기 금지(N7·N8). ProgressBar는 표시 전용이라 `onchange` 없음 |
 | 콜백 | `onclose` · `onchange(value)` · `onclick` | 닫기는 `onclose` 하나(`ondismiss` 없음, N6). 동작 객체(`DialogAction`·`MenuItem`·`NoticeAction`)의 실행도 `onclick` | 이름은 소문자 `on` + 동사. Svelte 네이티브 이벤트는 `...rest`로 통과 |
 | 접근 이름 | `label: string` **또는** `labelledby: string` 중 정확히 하나 | TextField·SecretField·Select·Switch·RadioGroup·ProgressBar·Menu·IconButton(label만) | 타입 `NameProps = { label: string; labelledby?: never } \| { labelledby: string; label?: never }`. 이름 없는 입력·진행 막대는 컴파일되지 않는다(`A-PRIM-N10`, `§7 X3` P0). `label`은 `aria-label`로만 쓰이는 보이지 않는 이름이고, 보이는 글자는 `title`(Dialog·Notice·EmptyState) 또는 `children`이다(N9) |
@@ -120,7 +120,7 @@ type ButtonProps = HTMLButtonAttributes & {
 | ghost·neutral | 면 투명, 테두리 투명, 글자 `--fg`, 아이콘 `--fg-muted`, 가로 패딩 `--space-6` | 면 `--surface-2` | 면 `--surface-pressed` | 전역 | 글자 `--fg-disabled`, 면 투명(변형별로 명세해 `.btn[disabled]`가 `.btn-ghost`를 이기던 특이도 결함을 없앤다, `J-F-A1`). 꺼짐과 잠깐 막힘(`aria-disabled`)이 같은 모양이다(IconButton도, ADR-0703) | Spinner `--fg-muted` |
 | ghost·danger | 글자 `--danger-ink` | 면 `--surface-2` | 면 `--danger-soft` | 전역 | 같음 | 같음 |
 
-**토글 단추 `aria-pressed`(RE-5, D67·ADR-0030)**: 글자가 있는 Button이 켜짐·꺼짐을 가지면 `aria-pressed`(`...rest`)를 단다. 켜짐 모양은 CSS가 `.btn[aria-pressed="true"]` 하나로 그린다: 면 `--surface-2`, 글자·아이콘 `--fg`, **1px `--border-strong` 테두리**(꺼짐 유령 단추는 테두리가 없다). 면 차이(`--surface-2` / `--surface` 약 1.24:1)만으로는 상태가 보이지 않아 색이 아닌 둘째 단서로 테두리를 더했다. 파란 면(`--accent`)은 쓰지 않는다(채움은 층마다 하나, 위 규칙). forced-colors에서는 `Highlight` 면 + `HighlightText` 글자·아이콘이다(2px `Highlight` 윤곽은 포커스 outline과 구별되지 않는다). 라벨은 상태가 바뀌어도 그대로다(라벨 전환과 `aria-pressed`를 함께 쓰면 상태가 두 번 전달된다, §2.x SecretField 선례). 쓰는 곳: 구간 편집 화면 [구간 반복하기](ghost sm, 아이콘 `repeat`). 갤러리 `buttons`의 `aria-pressed` 행이 꺼짐·켜짐을 둘 다 그린다.
+**토글 단추 `aria-pressed`(RE-5, D67·ADR-0030)**: 글자가 있는 Button이 켜짐·꺼짐을 가지면 `aria-pressed`(`...rest`)를 단다. 켜짐 모양은 CSS가 `.btn[aria-pressed="true"]` 하나로 그린다: 면 `--surface-2`, 글자·아이콘 `--fg`, **1px `--border-strong` 테두리**(꺼짐 유령 단추는 테두리가 없다). 면 차이(`--surface-2` / `--surface` 약 1.24:1)만으로는 상태가 보이지 않아 색이 아닌 둘째 단서로 테두리를 더했다. 파란 면(`--accent`)은 쓰지 않는다(채움은 층마다 하나, 위 규칙). forced-colors에서는 `Highlight` 면 + `HighlightText` 글자·아이콘이다(2px `Highlight` 윤곽은 포커스 outline과 구별되지 않는다). 라벨은 상태가 바뀌어도 그대로다(라벨 전환과 `aria-pressed`를 함께 쓰면 상태가 두 번 전달된다, §2.x SecretField 선례). 쓰는 곳: 다운로드 창의 [구간 반복하기](아이콘 단추, `repeat`). 갤러리 `buttons`의 `aria-pressed` 행이 꺼짐·켜짐을 둘 다 그린다.
 
 **치수**: §1.2. 높이는 `min-height`(글자 크기 설정 ×2.0에서 늘어난다, README D28), 반경 `--radius-control`, `min-width: var(--hit-min)`, 아이콘-글자 gap `--space-4`, 글자 `--weight-regular`(600은 lg만, `A-PRIM-B7`), `white-space: nowrap`(라벨 안에서는 줄바꿈하지 않고 버튼 묶음 `.actions { flex-wrap: wrap }`이 다음 줄로 넘긴다). **끝자리 보정**: 테두리 단추는 상자 가장자리가, 줄 시작 링크는 글자 잉크가 열 정렬선에 그대로 선다(보정 없음, DC-14 14.5). 열·행·버튼 줄의 끝(오른쪽 끝 또는 왼쪽 끝)에 오는 유령 버튼만 `.btn-ghost.edge-end { margin-inline-end: calc(0px - var(--space-6)) }`(왼쪽 끝은 `.edge-start`)로 글자 가장자리를 정렬선에 맞춘다(foundations §4 `calc()` 정책). 호출부가 클래스를 준다.
 
@@ -144,7 +144,8 @@ Worker: `<a class="btn btn-primary btn-lg" href="…">macOS용 받기</a>`, `<bu
 ```ts
 type IconButtonProps = HTMLButtonAttributes & {
   icon: 'x' | 'ellipsis' | 'chevron-down' | 'chevron-up' | 'chevron-left' | 'chevron-right'
-      | 'eye' | 'eye-off' | 'arrow-left' | 'settings' | 'scan';   // 허용 목록(foundations §9)
+      | 'eye' | 'eye-off' | 'arrow-left' | 'settings' | 'scan'
+      | 'folder' | 'download' | 'rotate-cw' | 'zoom-in' | 'zoom-out' | 'repeat'; // … 허용 목록 전체는 foundations §9
   label: string;                                          // 필수. aria-label이자 기본 title
   hint?: string;                                          // 툴팁(title)만 덮어쓴다. 단축키를 말할 때: "전체 보기(0)" (RE-4)
   size?: 'sm' | 'md';                                     // 기본 md. lg 없음
@@ -226,7 +227,8 @@ TextField가 고정하는 속성을 모두 고정하고 `autocomplete="off"`를 
 **API**
 ```ts
 type SelectProps<T extends string | number> = Omit<HTMLButtonAttributes, 'value' | 'onchange' | 'type' | 'role' | 'children'> & NameProps & {
-  value: T; options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
+  value: T; options: ReadonlyArray<{ value: T; label: string; detail?: string; disabled?: boolean }>;   // detail: 라벨 뒤 흐린 글(예상 크기)
+  variant?: 'field' | 'row';                              // row: 줄 전체 폭(다운로드 창)
   onchange?: (value: T) => void; disabled?: boolean; required?: boolean;
   el?: HTMLButtonElement | null;
 } & ({ invalid: true; 'aria-describedby': string } | { invalid?: false });
@@ -378,16 +380,20 @@ Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 
 
 **API**
 ```ts
-interface MenuItem { id: string; label: string; icon?: IconName; tone?: 'neutral' | 'danger'; disabled?: boolean; onclick: () => void; }
-type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HTMLButtonElement | null; }
+interface MenuItem { id: string; label: string; icon?: IconName; tone?: 'neutral' | 'danger'; disabled?: boolean; onclick: () => void;
+  checked?: boolean; group?: string; avatar?: string; }
+type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HTMLButtonElement | null;
+  onopen?: () => void; }   // 열릴 때 한 번(채널 메뉴가 맡은 채널을 다시 묻는다)
   & { trigger?: 'icon'; icon?: 'ellipsis' | 'settings' };
 ```
+
+**고르는 메뉴(ADR-0805)**: `checked`를 준 항목은 `menuitemradio`이고 고른 것의 줄 끝에 체크가 선다. `group`은 묶음의 이름(읽는 말)이다: 이어진 같은 이름의 항목이 그 이름의 `role="group"`으로 묶이고, 고르는 묶음이 있으면 폭이 270, 묶음이 길면 그 안(290)에서만 스크롤된다. 글자 트리거와 항목은 `avatar`(채널 ID, §2.42)를 앞에 둘 수 있다. 채널 바꾸기에 쓴다.
 
 **매트릭스(항목)**
 
 | rest | hover | pressed | focus-visible | `aria-disabled="true"` | tone danger |
 |---|---|---|---|---|---|
-| 면 투명, 글자 `--fg`, 아이콘 `--fg-muted` | `--surface-2` | `--surface-pressed` | 전역 outline + `--surface-2`(패딩 6 = 링 2 + offset 2 + 여유 2라 이웃을 덮지 않는다, `A-PRIM-M1`) | 글자·아이콘 `--fg-disabled`, 포커스 가능, 실행 안 함(`A-PRIM-X4`: `disabled` 속성 금지) | 글자 `--danger-ink`, hover `--surface-2`, pressed `--danger-soft` |
+| 면 투명, 글자 `--fg`, 아이콘 `--fg-muted` | `--surface-2` | `--surface-pressed` | 안쪽 링(`outline-offset: -2px`) + `--surface-2`. 채널 묶음이 스크롤되어 바깥에 그린 링은 잘린다(patterns.md F-11) | 글자·아이콘 `--fg-disabled`, 포커스 가능, 실행 안 함(`A-PRIM-X4`: `disabled` 속성 금지) | 글자 `--danger-ink`, hover `--surface-2`, pressed `--danger-soft` |
 
 **치수**: 항목 높이 `--control-h` 28, 패딩 `0 var(--space-12)`, gap `--space-8`, 반경 `--radius-control`(오버레이 12 − 패딩 6 = 6 동심). 패널은 트리거 아래 `--space-4` 띄워 오른쪽 정렬, 창 밖으로 나가면 위로 뒤집는다(JS 측정, M3). 등장 `opacity` + `translateY(var(--space-4)→0)` `--motion-base var(--ease-out)`, 퇴장 없음(즉시). `z-index: var(--z-menu)`(주인 1개).
 
@@ -412,6 +418,8 @@ type DialogProps = {
 ```
 버튼 순서는 컴포넌트가 정한다: `[secondary] [primary]`. 호출부가 바꿀 수 없다. 버튼은 최대 2개다(HIG 최대 3이지만 10종 모두 2개, `E-APPLE-22`). 3개가 필요한 대화상자는 새 패턴이라 ADR이다.
 
+**대기열**: 모달 둘이 겹치지 않게 한 번에 하나만 연다(DC-73). `ui/dialogQueue.svelte.ts`가 갖고, 처음 안내 카드(ModalWindow `card`, §2.46)도 같은 줄에 선다. 카드가 떠 있을 때 대화상자가 오면 카드가 자리를 내주고, 기다리는 것 가운데서는 대화상자가 먼저다.
+
 **규칙(README D36, 사용자 결정 3)**: 오른쪽 끝 = 안전 = 채움 = Enter = 기본 포커스. **안전 = 그 대화상자를 연 뒤 아무것도 하지 않은 것과 같은 결과**다(현 상태 유지). 실행 쪽은 왼쪽이고, 되돌릴 수 없고 무언가를 지우면 `tone=danger`(빨간 글자 테두리, 왼쪽 끝으로 띄워 오클릭을 줄인다), 그 밖(되돌릴 수 있거나, 되돌릴 수 없어도 지우지 않으면, ADR-0031)은 `neutral`(회색 테두리, 채움 옆). 대화상자 10종의 제목·라벨은 `content.md` §5.3 표가 소유한다(예: [취소하고 지우기] … [계속 받기], [업데이트하고 다시 시작] [나중에], [가져오기] [나중에], [로그아웃] [로그인 유지]). HIG "취소 leading"과 어긋나는 유일한 경우(취소 확인)는 안전한 쪽이 곧 취소라 trailing에 둔다(ADR-0005). 근거: `E-APPLE-22`(기본 trailing), `G-INTER-CF4`(NN/g 위험한 쪽을 기본으로 두지 않는다; 면 대신 글자로 뒤집음), `A-VIS-05`·`A-VIS-06`, `A-FEAT-J1`. 강제: `frontend`(Dialog 테스트: `inert` 아닌 층에 `.btn-primary` 1개·DOM 마지막·열리면 `document.activeElement === primary`·Enter(포커스가 primary일 때) → primary·Esc → `onclose`만·포커스가 버튼이 아닐 때 Enter는 아무것도 실행하지 않음·`secondary`가 `tone=danger`면 뒤따르는 primary가 `margin-inline-start: auto`·10종 표(`content.md` §5.3)의 오른쪽 키가 각 호출부의 `primary`와 같음), 리뷰 `R6`.
 
 **매트릭스**: 버튼은 §2.1. 상자: 면 `--raised`, `--shadow-dialog`(다크는 안쪽 1px 흰 선 포함), 반경 `--radius-overlay`. 제목 `--text-title`/`--leading-title` 600 `--fg`, 본문 `--leading-read` `--fg`. 등장: scrim `opacity 0→1` + 상자 `scale(.98)→1` `--motion-slow var(--ease-out)`; 퇴장 `--motion-base var(--ease-in)`; reduce는 토큰이 1ms로 줄인다(foundations §7.1).
@@ -420,7 +428,7 @@ type DialogProps = {
 
 **접근성**: 열리면 **늘** `primary`에 프로그램 포커스. 첫 포커스 링은 연 쪽을 따른다(DC-09 09.4): 사람이 연 것(`opener="user"`, 기본)은 `:focus-visible` 휴리스틱에 맡겨 포인터로 열면 링이 안 보이고 키보드로 열면 보인다(`A-VIS-26`). 앱이 스스로 연 것(`opener="app"`: D1 창 닫기 요청, 뒤에 D9. D3 이전 설정은 대화상자가 아니다; ADR-0095)은 휴리스틱에 기대지 않고 첫 포커스 요소에 표식 `data-focus-ring`을 달아 링을 그리고(`app.css` `[data-focus-ring]:focus`, 포커스가 떠나면 뗀다), 어휘는 `vocab.ts` `DIALOG_OPENER`. Tab 가둠(`focus.ts` 하나), 닫으면 연 요소로 복귀, scrim 클릭으로 닫지 않는다(brief §6.7-2, `A-DRIFT-K15`), 모달 둘 겹침 금지(런타임 assert + `frontend`, 뒤에 온 요청은 대기열). Esc keydown은 `isComposing || keyCode === 229`면 무시(`G-IME-R4`). `aria-labelledby` 제목, `aria-describedby`는 본문이 있을 때만.
 
-**모달 층(D67, RE-3)**: body 직속 이동·나머지 inert·연 요소로 포커스 복귀는 공용 `ui/modalLayer.ts`가 한다(구간 편집 화면 §2.33 Sheet도 같은 것을 쓴다). 열린 층의 스택을 갖고 층이 붙거나 떨어질 때마다 "맨 위 층 말고 body의 모든 자식은 inert"를 처음부터 다시 계산하므로 층이 생긴 역순으로 닫히지 않아도 앱이 inert로 남지 않는다(층이 붙기 전부터 있던 inert는 기억해 되돌린다). 길게 누른 Esc(`e.repeat`)는 `preventDefault`·`stopPropagation`만 하고 닫지 않는다(한 층만 닫는다, RE16).
+**모달 층(D67, RE-3)**: body 직속 이동·나머지 inert·연 요소로 포커스 복귀는 공용 `ui/modalLayer.ts`가 한다(작업 창 §2.46도 같은 것을 쓴다). 열린 층의 스택을 갖고 층이 붙거나 떨어질 때마다 "맨 위 층 말고 body의 모든 자식은 inert"를 처음부터 다시 계산하므로 층이 생긴 역순으로 닫히지 않아도 앱이 inert로 남지 않는다(층이 붙기 전부터 있던 inert는 기억해 되돌린다). 길게 누른 Esc(`e.repeat`)는 `preventDefault`·`stopPropagation`만 하고 닫지 않는다(한 층만 닫는다, RE16).
 
 Worker: 없다. 되돌릴 수 없는 동작은 확인 페이지(README D54, web.md §7.3: 왼쪽 빨간 글자 폼 버튼, 오른쪽 링크. 웹에는 Enter 기본 버튼이 없어 채움이 없다).
 ### 2.11 ConfirmDialog
@@ -450,8 +458,9 @@ interface NoticeAction {
 type NoticeProps = {
   variant?: 'inline' | 'banner' | 'row' | 'toast';   // 기본 inline
   tone?: 'info' | 'success' | 'warning' | 'danger';   // 기본 info. neutral·icon prop은 없다(ADR-0056)
-  glyph?: 'clipboard-paste';                          // tone=info일 때만(타입). 클립보드 제안 하나
+  glyph?: 'folder';                                   // tone=info일 때만(타입). 폴더에서 찾기 제안 하나(ADR-0809)
   title?: string;                                     // 있으면 600 한 줄. 한 문장 안내는 title 없이 children만(C4)
+  titleId?: string;                                   // 제목 요소의 id. 막힌 단추의 aria-describedby가 이 제목을 가리킬 때만
   children: Snippet;                                  // 본문
   actions?: NoticeAction[];                           // ≤ 3, 전부 Button secondary sm(C6·C7 통일)
   onclose?: () => void;                               // inline·banner·toast(타입). 있으면 IconButton x sm. row에는 없다
@@ -521,6 +530,7 @@ type EmptyStateProps = {
   children?: Snippet;             // 본문 한두 문장. 없으면 <p>를 두지 않는다(범위 줄을 모를 때)
   steps?: string[];               // 번호는 <ol>이 붙인다. 문자열에 ① ② 금지(design-copy)
   action?: NoticeAction;          // Button secondary md. primary 금지(채움은 창에 하나)
+  control?: Snippet;              // action 대신 그 자리에 직접 그리는 단추. 누른 뒤 글과 막힘이 바뀌는 단추에만(내 파일의 [폴더에서 찾기…])
 };
 ```
 
@@ -593,7 +603,7 @@ type BadgeProps = { kind: 'vod' | 'clip' | 'rewind' | 'adult' };
 
 ### 2.20 ProgressBar
 
-**앱 전용**이다(Worker 페이지에는 진행 표시가 없다). **해부**: 트랙 `<div role="progressbar">` + 채움 `.fill`. 채움은 `width: calc(var(--p, 0) * 100%)`(UI 개편 DC-19, 트랙 테두리 안 폭 기준. 전에는 `scaleX`), `--p`는 컴포넌트가 Svelte `style:--p={value / 100}` **디렉티브**(CSSOM 설정, CSP `style-src 'self'`에 걸리지 않는다. 속성 문자열 `style="--p: …"`는 CSP가 막으므로 쓰지 않는다)로 쓰는 **허용된 컴포넌트 커스텀 프로퍼티**(foundations 머리글, `design-lint` DL7·DS2. 구간 막대 §2.30도 같은 이름·방식으로 쓴다, ADR-0028). 막대는 `--surface` 위에만 놓는다(다크 `--bg` 위에서는 트랙 `--track`이 보이지 않는다, foundations §2.3).
+**앱 전용**이다(Worker 페이지에는 진행 표시가 없다). **해부**: 트랙 `<div role="progressbar">` + 채움 `.fill`. 채움은 `width: calc(var(--p, 0) * 100%)`(UI 개편 DC-19, 트랙 테두리 안 폭 기준. 전에는 `scaleX`), `--p`는 컴포넌트가 Svelte `style:--p={value / 100}` **디렉티브**(CSSOM 설정, CSP `style-src 'self'`에 걸리지 않는다. 속성 문자열 `style="--p: …"`는 CSP가 막으므로 쓰지 않는다)로 쓰는 **허용된 컴포넌트 커스텀 프로퍼티**(foundations 머리글, `design-lint` DL7·DS2. 타임라인(§2.49)도 같은 이름·방식으로 쓴다, ADR-0028). 막대는 `--surface` 위에만 놓는다(다크 `--bg` 위에서는 트랙 `--track`이 보이지 않는다, foundations §2.3).
 
 **API**
 ```ts
@@ -684,129 +694,17 @@ Worker: 없다(폼 라벨은 위, `web.md` §7.1).
 
 **해부**: 네이티브 타이틀바 아래 `--toolbar-h` 44 띠(`--bg`, 아래 1px `--separator`). 위아래 링 자리 `--space-4` 안쪽 여백이 있어 단추가 큰 크기에서는 높이가 max(44, 단추 + 8 + 1)이다: 크게 45·터치 49·아주 크게 65(UI 개편 MG2·MV1이 같은 값이라 합치며 하나로 맞춤, `app.md` 구현 중 변경 301 ④·414 ②). 스크롤 영역 `.main` **밖**이라 층이 없다. 안쪽은 PageContainer와 같은 `.col`이라 왼쪽 글자 x·오른쪽 아이콘 상자 x가 열 안쪽 x와 같다(README D24). 왼쪽: `AppMark`? + 앱 이름(body 13 600 `--fg`) 또는 설정 화면의 [←](IconButton md, `.edge-start`) + 화면 제목(display 17 600, [←]와 `--gap-sibling`). 오른쪽: 계정 단추(ghost `Button`, 보이는 글 = 채널 이름 또는 '계정', 말줄임, ▾·팝업 없음, 누르면 설정 › 계정 절, ADR-0066) + [⚙](IconButton md `settings`, `.edge-end`; 설정 화면에서는 `aria-current="page"`로 남아 자리가 흔들리지 않는다, `A-FEAT-A3`·`A6`). 로그인 화면에서는 오른쪽이 비어 있다. 강제: `frontend`(화면별 구성 표), `design-gallery`(툴바 첫·끝 요소 상자 x = 열 안쪽 x ± 2px).
 
-### 2.29 WatchPanel (기능 컴포넌트)
+### 2.29~2.33 없앤 부품
 
-**일반 VOD·클립 전용이다**(range-editor.md RE14, D67). 빠른 다시보기의 구간 기능(막대·조작 줄·찍기·구간 칸·`markable`·`fields`·`below` 등 props)은 구간 편집 화면 §2.31로 옮겼고, 빠른 다시보기 카드에는 이 섹션이 없다(구간 줄 §2.32가 그 자리에 든다). 일반 VOD 카드에는 구간 줄과 이 섹션이 함께 있고, 편집 화면이 열리면 보던 영상을 멈춘다(app.md 985).
+채널 홈으로 바뀌며 없앴다(ADR-0807). 번호는 다른 문서가 가리켜 다시 쓰지 않는다.
 
-**해부**: 영상 카드(`ResolveCard`)의 메타 줄과 화질 사이에 놓는 받기 전 미리보기 줄(`receive/WatchPanel.svelte`, 기능 컴포넌트라 `ui/` 갤러리 매트릭스 대상이 아니다. 화면 몫 갤러리 장면 '카드 미리보기 표지 자리'·'카드 미리보기 펼침'·'카드 미리보기 접힘'·'카드 미리보기 실패'가 본다). `Disclosure variant="inline"` 하나(제목 `watch.toggle`, **기본 펼침**, 열림은 앱 메모리의 `ui.previewOpen`이 기억한다. 마운트 때 펼쳐져 있으면 `idle`로 시작한다)와 안쪽 상태 다섯(D66, ADR-0029·0030): `closed`(아무것도 없음) · `idle`(표지 자리) · `opening`(표지 자리 + 불러오는 중 단추) · `ready`(`<video>`) · `failed`(inline Notice 하나). **펴기만으로는 아무것도 열지 않는다**: 표지 자리(`.stage`, 이미지 없는 16:9 장식 상자) 가운데 [영상 보기](`watch.start.label`, 아이콘 `play`, 접근 이름 `watch.start.a11y`)를 눌렀을 때 `watch_open`을 부르고, 접거나 카드가 사라지면 `watch_close`를 부른다. 접으면 `idle`로 돌아가며 다시 펴도 자동으로 열지 않는다. 준비되면 `play()`를 한 번 시도하고(거절은 조용히) 포커스가 [영상 보기] 단추나 `body`에 있을 때만 `<video>`로 옮긴다. 열기 실패는 같은 조건에서만 섹션 머리로 옮긴다. 알림은 같은 순간 그려지는 Notice의 `role="alert"`가 맡는다(`announcer`는 부르지 않는다). 재생 중 오류도 같고, 포커스가 `<video>`에 있었을 때만 섹션 머리로 옮긴다. 세션 수명은 `watchSession.svelte.ts`(구간 편집 화면과 공용)가 맡는다.
-
-```ts
-type WatchPanelProps = {
-  view: ResolvedDto;
-};
-```
-
-**규칙**: ① 펴기만으로는 자동재생도 요청도 없고([영상 보기]를 누른 뒤 `play()` 한 번 시도), `preload="metadata"`, 네이티브 `controls`·`playsinline`. 키 입력은 `<video>` 기본 동작에 맡기고 `GlobalShortcuts`의 Esc는 대상이 미디어 요소면 건너뛴다(카드를 닫지 않는다). ② 접근 이름은 `watch.player.a11y`(`‘{title}’ 미리보기`). ③ 줄은 `ownership`이 `notOwn`·`unknown`이 아니고 `playbackKind`가 통짜 mp4(`progressive`)이거나 HLS(`liveRewindHls`)인 **빠른 다시보기가 아닌** 카드에만 그린다(Disclosure에 비활성 상태가 없어 막힌 카드에는 줄 자체를 두지 않는다). 생방송은 늘 없다. HLS가 오면 hls.js light를 동적으로 불러 붙이고(워커 없음), 못 쓰면 네이티브 m3u8, 그것도 없으면 같은 실패로 간다. hls.js 오류는 `fatal`만 보고 오류 객체의 주소 필드는 쓰지 않는다. ④ 실패는 한 문구 `watch.error.body` + [다시 시도](`action.retry`) + [치지직에서 보기](`watch.openInChzzk.label`, 앱이 정식 주소를 만들어 연다). 게이트 거부(`notLoggedIn`·`notOwnContent`·`ownershipUnknown`)는 받기와 같은 오류 문구(`errorCopy`)를 쓰고 단추는 없다. 웹뷰가 mp4를 읽지 못하면(`canPlayType` 빈 문자열) `src`를 달지 않고 같은 실패로 간다. ⑤ 서명 주소·토큰은 화면에 오지 않는다: `src`는 Rust가 만든 `watch:` 주소뿐이다.
-
-**치수**: 줄은 Disclosure inline 24, 카드 메타 줄 아래 `--space-12`. 화면은 16:9 상자, 높이 = min(`--watch-max-h` 216, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16), 시작 쪽 정렬(ADR-0064, 표지와 재생기 같은 상자). 사용자가 펼치면 상자 아랫변이 바닥 줄 위에 오게 가까운 쪽으로 스크롤한다. 게이트 거부(`notOwnContent`·`ownershipUnknown`)는 카드 소유권을 갱신한다(ADR-0063), 모서리 `--radius-control`, 바탕 `--surface-2`(영상이 오기 전·가장자리). forced-colors: `1px solid CanvasText` 윤곽(§3 표). 움직임: 전환 없음.
-
-Worker: 없다.
-
-### 2.30 EditorTimeline (기능 컴포넌트, 구간 편집 타임라인)
-
-옛 구간 막대(`RangeTimeline`, D65·ADR-0028)를 RE-4에서 대체했다(D67·ADR-0030, range-editor.md §6~§7·§10). 기능 컴포넌트라 `ui/` 갤러리 매트릭스 대상이 아니고 화면 몫 갤러리 장면(`editor-zoomed`·`editor-offscreen-end`·`editor-offscreen-both`와 환경 행렬)이 본다.
-
-**해부**: 시간 영역 하나(`role="group"`, 이름 `rangeEditor.timeline.title`, `tabindex="-1"`, `data-timeline`, `aria-describedby` = 안내 줄, `aria-keyshortcuts="Plus Minus 0"`)가 두 칸 격자다. 왼쪽은 이름 칸(`--timeline-label-w` 64, "영상"·"소리", `aria-hidden`, 좁은 레이아웃에서는 접힌다), 오른쪽은 트랙 칸(`.track`)이다. **좌표의 기준은 트랙 칸의 rect 하나**다(범위 막대·눈금·트랙이 같은 칸을 쓴다). 트랙 칸 위에서 아래로: (확대했을 때만) 범위 막대 24(`--hit-min`) → 눈금 줄(높이 max(`--hit-min`, 눈금 글자 줄 + `--space-8`) = 기본 24·크게 28·아주 크게 38, UI 개편 M16 DC-46 ③: 글자 칸 아래 8px은 위치선 머리 자리) → 영상 트랙 `--timeline-lane-h` 48(면 `--surface-pressed`) → 소리 트랙 `--timeline-lane-sm-h` 32(면 `--surface-2`). 구간 밖 흐림(`--range-dim`)과 위아래 띠(`--timeline-band-w` 2px, `--accent-ink`)는 **트랙 줄에만** 그린다(눈금 글자 대비). 지금 위치선(`--fg` 2px, 머리 12×8은 눈금 글자 칸 아래 눈금 줄 아랫변에 붙고 선은 머리 윗변에서 시작, DC-46 ③)은 결합 중이고 보이는 범위 안일 때만 있고 손잡이보다 아래다. 모든 장식(눈금·트랙·흐림·띠·위치선)은 `aria-hidden`이다. (UI 개편 M15 리뷰 처리, DC-44 ②) 결합된 동안 **지금 위치 slider** 하나(`.pos-knob`, 이름 `rangeEditor.position.label` 「지금 위치」, valuetext `rangeEditor.position.value` = `formatClockLong` 현재 / 전체, valuemin 0·valuemax 길이)가 눈금 줄 아랫변에 붙은 `--hit-min` 정사각으로 있다(머리가 아래쪽 가운데). Tab 정지점이고 DOM은 위치선 뒤·손잡이 앞(Tab 순서 지금 위치 → 시작 → 끝). ←/→ ∓`SEEK_STEP_SECS`, Home/End = 처음/끝(`onseek`, 옮긴 자리가 보이게 범위를 옮기고 따라가기를 켠다), 끌면 보이는 범위 안에서 탐색. 보이는 범위 밖이면 가장자리에 붙고 머리만 그린다(위치선 없음).
-
-```ts
-type EditorTimelineProps = {
-  length: number;                  // 타임라인 길이(초)
-  start: number; end: number;      // 손잡이 값(초, rangeEdit.selection)
-  band: boolean;                   // 띠를 그리는가(순서가 뒤집히면 false)
-  position: number | null;         // 지금 위치(초). 결합 전에는 null
-  coupled: boolean;                // 영상과 결합: 눈금·트랙 누름 탐색은 결합 중에만
-  view: { start: number; span: number };   // 보이는 범위(부모가 가진다, rangeView)
-  describedby?: string;            // 안내 줄 id
-  narrow?: boolean;                // 좁은 레이아웃: 이름 칸을 접는다(신호는 부모가 .fullsheet-probe로 읽는다, DL13)
-  el?: HTMLElement | null;         // 시간 영역 group
-  onmove: (h: 'start' | 'end', secs: number, phase: 'drag' | 'commit') => void;
-  onseek: (secs: number) => void;
-  onview: (v: View) => void;       // 휠·범위 막대·눈금 두 번 누르기·화면 밖 손잡이가 보이는 범위를 바꿀 때
-  onfollow?: (following: boolean) => void;  // 따라가기를 끌 때
-  ondrag?: (active: boolean) => void;       // 손잡이 끌기 시작·끝(끌기 중에는 확대 키·범위 조작을 막는다, RE13)
-  oncancel?: () => void;           // 끌기를 Esc로 취소(부모가 누르기 전 초안으로 되돌린다)
-};
-// export function cancelDrag(): boolean  — Esc 사다리 처리기가 부른다(끌기 중이었으면 true)
-```
-
-**손잡이 꼴 셋**: ① 보통 — 보이는 폭 `--timeline-handle-w` 12, 누름 폭 `--hit-min`(24, coarse 40)을 앵커에서 구간 **바깥쪽으로만** 편다(붙은 손잡이가 겹치지 않는다). 면 `--accent-ink`, 테두리 1px `--surface`, 가운데 세로 그립. 시작은 오른쪽이 열린 `[`, 끝은 왼쪽이 열린 `]` 모서리. ② 화면 밖 — DOM에서 빼지 않는다(`role="slider"`·값·Tab 순서 그대로). 보이는 범위 밖이면 트랙 칸 왼쪽·오른쪽 가장자리에 붙인 32×64 꼴이고 안에 `chevron-left`·`chevron-right`가 있다. `aria-valuetext`는 `rangeEditor.offscreen.label`("{time} · 보이는 범위 밖"). 누르면 끌기를 시작하지 않고 값은 그대로 둔 채 보이는 범위만 그 손잡이로 옮긴다(`reveal`). 키로 값을 바꾸면 바뀐 값이 보이게 범위를 옮긴다. 포커스만으로는 옮기지 않는다. ③ 같은 쪽 밖 둘 — (UI 개편 M16 DC-46 ②) 시간 순서대로 가로로 나란히, 각 32×64: 앞쪽이면 시작 칩이 가장자리(x = 0)·끝 칩이 그 오른쪽, 뒤쪽이면 끝 칩이 오른쪽 가장자리·시작 칩이 그 왼쪽(`data-pair` = `edge`·`next`, `rangeView.offscreenPair`). 보이는 순서 = 탭 순서(시작 → 끝). 옛 위아래 반 쌓기(`data-stack`)는 없앴다.
-
-**범위 막대**(`role="scrollbar"`, 확대했을 때만): `aria-controls` = 시간 영역 group id, 방향 horizontal, 값 0~100(`start / (L − span)`), `aria-valuetext` `rangeEditor.viewport.value.label`. 엄지 최소 폭 `--hit-min`(`scrollThumb`: 20초 창 / 10800초 / 800px의 비례 폭 1.5px에서도 잡힌다). 엄지 몸통 끌기 = 이동(오프셋 유지), 양 끝 8px 끌기 = 반대쪽 끝을 고정하고 폭 조절(포인터 하나로 하는 확대·축소, WCAG 2.5.1), 엄지 밖 누름 = 그쪽으로 1 span. 키는 ←/→ ∓10% span, Shift+←/→·PageUp/PageDown ∓1 span, Home/End.
-
-**입력**: 휠은 시간 영역에 `addEventListener('wheel', h, { passive: false })`로 직접 단다(Svelte `onwheel`은 passive라 안 된다. 그래서 design-lint DX4가 이 파일을 `guards.ts`와 함께 허용한다). Ctrl(macOS는 ⌘도)+휠은 커서 중심 확대, 그 밖의 휠·Shift+휠·트랙패드 좌우는 이동이다. `preventDefault`는 처리한 이벤트에만 한다(전체 보기이거나 끝에 닿은 이동은 바깥 스크롤로 넘긴다). 끌기 중에는 휠도 `preventDefault`만 하고 보이는 범위를 고정한다. 눈금 줄 두 번 누르기는 그 자리 중심 ×2 확대. 눈금·트랙 누름은 결합 중이면 `onseek` 한 번(포커스를 코드로 옮기지 않는다). 끌기 중 Esc는 취소(손잡이에서 전파를 멈춘다). 첫 줄 `isImeKey`.
-
-**forced-colors**(UI 개편 M16 DC-46 ①, ADR-0082): 구간 안쪽 트랙 면(눈금 줄 제외)을 `.fill-in` `Highlight`로 칠하고 바깥은 `Canvas`, 위아래 띠 선 `CanvasText`. 칠 옆 요소는 짝 규칙: 지금 위치선은 `CanvasText` 심 + 바깥 `Canvas` 1px 윤곽, 손잡이(한쪽만 밖인 칩 포함, 같은 쪽 밖 둘은 칠이 없어 현행 `Highlight` 몸통 + `CanvasText` 테두리 + `HighlightText` chevron)는 `ButtonFace` 몸통 + `ButtonText` 2px 테두리·그립·chevron, 범위 막대 엄지는 `CanvasText` 테두리 + `Canvas` 1px 윤곽. 보통·다크는 흐림 + 띠 그대로(`.fill`을 그리지 않는다). 나머지는 foundations §2.7. **치수**: foundations §13 `--timeline-*`, 대비 쌍은 §2.4. **움직임**: 쪽 넘김·`reveal`은 전환 없이 바로 옮긴다.
-
-**빈 트랙 모드(UI 개편 M15, DC-50, ADR-0081)**: prop `empty?: { id, text } | null`. 길이를 모르면 부모가 `length=0`·`empty`로 같은 격자를 그린다: 이름 칸·트랙 두 칸은 같은 높이, 문장(`rangeEditor.noLength.body`, 본문 글자 `--fg`)은 두 트랙에 걸쳐 가운데, 손잡이·눈금·범위 막대·위치선 없음, group `aria-describedby`에 문장 id를 더하고 `aria-keyshortcuts`는 없다. forced-colors에서 두 트랙은 1px CanvasText 테두리.
-
-Worker: 없다.
-
----
-
-### 2.31 RangeEditor (기능 컴포넌트, 구간 편집 화면)
-
-**해부**: 빠른 다시보기·일반 VOD 카드(`ResolveCard`)가 소유하는 창 전체 시트(`receive/RangeEditor.svelte`, 뿌리는 §2.33 Sheet, D67·ADR-0030·range-editor.md). 위에서부터 머리 줄(h1 "구간 편집"(`rangeEditor.title`, `tabindex=-1`·`data-focus-container`) · 부제(`rangeEditor.context.label`, `--fg`, 레이어의 `aria-describedby`) · [닫기] · [구간 적용하기](primary, kbd `submit`)) → 몸통(머리 줄 밑에서 스크롤): 모니터(영상 자리 + 조작 줄) → 타임라인 패널(제목 `rangeEditor.timeline.title` · 타임라인 · 구간 줄(FieldRow + 칸 둘 + 길이 줄 + [구간 지우기] + 오류 Notice)). 타임라인 패널은 RE-4부터 §2.30 EditorTimeline이다(패널 머리: 제목 · 안내 줄 세 문장 · 확대했을 때만 [전체 보기] `scan`. 보이는 범위 `view`와 따라가기 `following`은 이 화면이 갖는다). 조작 줄(RE-5)은 영상 상자 폭의 3칸 격자 `.editor-controls`(`role="group"`, 이름 `rangeEditor.controls.label`)다: 왼쪽 지금 시각(`--accent-ink`, 결합 뒤에만) · 가운데 아이콘 단추 일곱 `IconButton` md([시작 찍기] `flag-triangle-left`, [구간 처음으로 가기] `skip-back`, [5초 뒤로 가기] `rewind`, [영상 보기 ↔ 일시정지] `play`↔`pause`(한 요소에서 아이콘·이름이 바뀐다), [5초 앞으로 가기] `fast-forward`, [구간 끝으로 가기] `skip-forward`, [끝 찍기] `flag-triangle-right`) · 오른쪽 전체 길이(`--fg-muted`). 보이는 시각은 `aria-hidden`이고 숨은 글자가 짝이다. 키가 있는 단추는 툴팁 `{이름}({키})`와 `aria-keyshortcuts`를 단다. 결합 전에는 일곱 모두 `disabled`다. 좁은 레이아웃은 첫 줄 시각 둘, 둘째 줄 단추 일곱(`layout.css`). [구간 반복하기](§2.1 토글 단추)는 패널 머리 오른쪽에 있다.
-
-```ts
-type RangeEditorProps = {
-  view: ResolvedDto;
-  applied: TimeRangeDto | null;      // 카드의 확정 구간. 열 때 초안의 출발점(draftOf)
-  sizeOf: (secs: number) => string | null;  // 길이 줄의 예상 크기(고른 화질)
-  opener?: HTMLElement | null;       // [구간 편집…]. 닫을 때 포커스 복귀
-  onapply: (applied: TimeRangeDto | null) => void; // 검증을 통과한 확정값(카드가 applied를 바꾸고 닫는다)
-  onclose: () => void;               // [닫기]·Esc: 초안을 버린다
-};
-```
-
-**상태**: 초안 `draft`(칸 두 글자) · 적용 오류 `draftErr` · 세션 단계(`idle`·`opening`·`ready`·`failed`, `watchSession`) · `coupled`(hls.js로 붙고 메타데이터를 읽음) · 반복 · 지금 위치. 결합 전에는 조작 줄이 모두 `disabled`이고 손잡이는 초안만 고친다(RE8). 길이를 모르고 결합 전이면 타임라인 자리에 `rangeEditor.noLength.body` 한 줄, 네이티브 m3u8·mp4 대체 경로에는 패널 머리에 `rangeEditor.uncoupled.body`.
-
-**규칙**: ① [구간 적용하기]·Mod+Enter는 `applyDraft`로 검증한다. 통과하면 `onapply`, 실패하면 화면은 열린 채 그 칸 아래 오류(Notice `role=alert`)·`aria-invalid`·`aria-describedby`·포커스(IME 조합이 아니면 전체 선택)이고 초안은 지우지 않는다. ② [닫기]·Esc는 확인 없이 초안을 버린다. ③ 편집 화면 [구간 지우기]는 초안만 지우고 단추는 늘 있다(포커스가 그 자리에 남는다). ④ 열면 포커스는 h1, 닫으면 [구간 편집…]이다(연 단추가 사라졌으면 입력줄). ⑤ 세션은 [영상 보기]를 눌렀을 때만 연다(열기만으로는 요청 0). ⑥ 열린 동안 `ui.rangeEditorOpen`이 true라 창 수준 처리기가 거른다. ⑦ Esc 순서(첫 줄 `isImeKey`): `e.repeat`면 거르기만, 영상이 전체 화면이면 전파만 막고, 아니면 닫는다. 포커스가 body로 떨어져도 Esc 사다리 맨 안쪽 처리기가 같은 규칙으로 받는다. ⑧ 키는 뿌리 하나가 받는다: Esc → Mod+Enter → Tab 순환(`trapTab`) → 편집 키(I/O·Space·←/→, 손잡이·입력칸이 먼저 처리한 키와 IME는 거른다). ⑨ 칸 ↑/↓ ±1초, 칸을 고치고 빠져나가면 영상 탐색(PVU10, 포커스가 타임라인 영역 `data-timeline`·손잡이로 가면 탐색하지 않는다). ⑩ 알림(적용·지우기)은 레이어가 떨어진 뒤 카드가 announcer로 한다(시트 안은 LiveAnnouncer가 inert 아래다).
-
-**UI 개편 M15(DC-44·DC-45·DC-47·DC-49·DC-50, ADR-0080·ADR-0081)**: ① hls.js 경로는 `controls` 없음·`tabindex=-1`, 조작 줄 오른쪽 끝 소리 끄기 `IconButton`(`volume-2`↔`volume-x`, 이름 고정 `rangeEditor.mute.label`, `aria-pressed` = muted). ② 찍기 둘은 `Button` ghost + 깃발 아이콘 + 보이는 글자, 이웃과 간격 +8(`.editor-mark-start`·`-end`), `.editor-cluster`는 감긴다. ③ 안내는 제목 줄 아래 `.help` 블록(문장마다 `<p>`, 키는 `Kbd` 칩, `tParts`로 나눔), 타임라인 group의 describedby = 그 블록, 시작·끝 칸에는 칸 왼쪽 보이는 라벨(`labelledby`). ④ 크기는 아래 치수의 M15 규칙. ⑤ 길이를 모르면 타임라인 빈 트랙 모드(§2.30), 안내 문장은 길이를 알 때와 같다.
-
-**치수**: (M15부터) 영상 높이 = `max(VIDEO_MIN_H 70, 몸통 − 패널 최대 높이 − 조작 줄 − 여백)`(좁은 레이아웃은 `min(폭 16:9, max(70, round(창 높이 × 0.4)))`, 조작 줄 폭 = `max(영상 폭, controlsMinW − 144)`(시각 칸이 윗줄로 접혀 묶음 몫만, 모니터 폭 상한, M15 리뷰 처리)), 패널 최대 높이는 창 조건이 같으면 누적 최댓값이라 상태가 바뀌어도 영상 상자가 그대로다. `controlsMinW = 5 × control-h + 찍기 실측 폭 + 16 + 184`. 아래는 그 전 기록이다. 영상 상자는 `--watch-max-h`를 쓰지 않고 `monitorSize`(`rangeView.ts`)가 모니터 크기에서 16:9로 계산한다(`ResizeObserver`가 없으면 CSS가 폭 100%·16:9). 조작 줄 폭 = 영상 폭과 `controlsMinW(--control-h)`(7×`--control-h` + 184 = 380, coarse 464) 중 큰 쪽(좁은 레이아웃은 모니터 폭). 영상 최소 높이 `VIDEO_MIN_H` 90. 모자라면 몸통이 세로 스크롤된다. 좁은 레이아웃 신호는 `layout.css`가 `block`으로 바꾸는 보이지 않는 표지 `.fullsheet-probe`다(폭 쿼리는 `layout.css`에만, DL13). 머리 줄은 스크롤 밖의 고정 줄이다(sticky 아님). 움직임: 전환 없음.
-
-Worker: 없다.
-
-### 2.32 RangeSummary (기능 컴포넌트, 카드 구간 줄)
-
-**해부**: 빠른 다시보기·일반 VOD 카드에 그리는 구간 줄(`receive/RangeSummary.svelte`). 일반 VOD에서 "오디오만"을 고르면 "전체"로 꺼진다(app.md 985). `FieldRow`(라벨 `range.label` "구간") + 값 글자 + [구간 편집…](`range.edit.label`) + 구간이 있을 때만 [구간 지우기](`range.clear.label`), 둘 다 `Button size=sm`. 값은 `rangeSummary(applied, 길이)`: 확정값이 없으면 "전체", 끝을 모르면 `0:10:00~`, 그 밖에는 "0:10:00~0:40:00 · 길이 0:30:00"(`range.summary.label`). 생방송·`notOwn`·`unknown`에는 그리지 않는다(PS15).
-
-```ts
-type RangeSummaryProps = {
-  applied: TimeRangeDto | null;
-  durationSecs: number | null;
-  busy?: boolean;          // 받기 요청 중이면 두 단추를 막는다
-  onedit: () => void;
-  onclear: () => void;     // 확정값을 곧바로 지운다(초안이 아니다)
-  editEl?: HTMLButtonElement | null; // 편집 화면이 닫힐 때 포커스를 돌려받는다
-};
-```
-
-**규칙**: [구간 지우기]는 단추가 사라지므로 포커스를 [구간 편집…]으로 옮긴다(`body`로 떨어지지 않게, F-4). 줄에는 `aria-live`가 없다. 지우기 알림은 카드가 announcer로 한 번 한다.
-
-**끝 숫자·[구간 지우기](UI 개편 M16 DC-42)**: 값의 끝은 `min(끝, 내림 길이)` 초 내림(그 값이 시작 이하이면 끝 그대로)이고, 저장될 이름 줄·파일 이름 끝 ` (H.MM.SS~H.MM.SS)`·MP4 제목 태그 끝과 같은 숫자다. 규칙의 원천은 Rust `naming::range_suffix(r, duration_secs)` 하나이고 TS `rangeSummary`는 공유 벡터 `crates/core/testdata/range-name-end-vectors.json`으로 대조한다. 실제 요청 범위는 올림 끝 그대로다(range-editor.md A21). [구간 지우기]는 카드(확정 구간 있을 때만)와 편집 화면(늘) 두 자리, 같은 라벨·secondary sm·neutral(카드 세션 값 두 개만 지운다, 개정 4 danger 조건 밖)이고 확인·되돌리기 토스트가 없다. 포커스는 카드에서 [구간 편집…], 편집 화면에서는 단추에 남는다.
-
-Worker: 없다.
-
-### 2.33 Sheet (`ui/Sheet.svelte`, 창 전체 시트)
-
-**해부**: `div.fullsheet`(fixed, `inset: 0`, `--z-dialog`, `--bg`, 세로 flex, `design/ui.css`) 안에 `role="dialog" aria-modal="true" aria-labelledby aria-describedby tabindex="-1"`. 구간 편집 화면의 뿌리다. 붙으면 공용 `modalLayer`로 body 직속으로 옮겨지고 맨 위 층 말고 body의 모든 자식이 `inert`가 된다. 안은 소비자가 나눈다(머리 줄 + 스크롤되는 몸통).
-
-```ts
-type SheetProps = HTMLAttributes<HTMLDivElement> & {
-  labelledby: string;        // h1 id
-  describedby?: string;
-  opener?: HTMLElement | null;      // 떨어질 때 포커스를 돌려줄 요소(기본: 붙을 때의 포커스 요소)
-  returnFocus?: () => void;  // 연 요소가 사라졌을 때
-  el?: HTMLDivElement | null;
-  children: Snippet;
-};
-```
-
-**규칙**: ADR-0005(대화상자 버튼 배치)의 범위 밖이다. 확인을 묻는 작은 상자가 아니라 창 전체 편집기이고 버튼 줄 규칙이 없다. 키 처리·Esc·Tab 순환은 쓰는 쪽이 한다. 움직임 없음.
-
-Worker: 없다.
+| 번호 | 없앤 것 | 지금 그 일을 하는 것 |
+|---|---|---|
+| 2.29 | `WatchPanel`(카드 안 미리 보기) | §2.49 `Stage` |
+| 2.30 | `receive/EditorTimeline`(트랙 둘·눈금 줄) | §2.49 `EditorTimeline`(트랙 하나) |
+| 2.31 | `RangeEditor`(창 전체 구간 편집 화면) | §2.49 `RangePanel` |
+| 2.32 | `RangeSummary`(카드의 구간 줄) | §2.49의 [영상 전체]·[구간] |
+| 2.33 | `Sheet`(창 전체 시트) | §2.46 `ModalWindow` |
 
 ### 2.34 Link (`ui/Link.svelte`, 링크 요소)
 
@@ -867,6 +765,152 @@ Worker: 없다.
 
 Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(ADR-0802). `required`이고 미리 표시하지 않는다.
 
+### 2.37 Tabs (`ui/Tabs.svelte`, ADR-0805)
+
+`label`(묶음 이름) · `tabs: { id, label }[]` · `value` · `onchange(id)` · `controls`(탭 판의 id).
+
+- W3C 탭: `tablist` > `tab`, 고른 탭만 Tab 순서에 있고 ←→·Home·End가 옮기면서 고른다(판이 이미 준비돼 있다). 탭의 id는 `{controls}-tab-{id}`이고 판이 `role="tabpanel" aria-labelledby`로 잇는다.
+- 고른 탭: 굵기 + 아래 줄(`--accent`) + `aria-selected`. 글자만 쓴다(아이콘 없음). forced: 줄이 Highlight.
+- 글자 키는 단축키가 아니다. IME 조합 중인 키는 보지 않는다(`isImeKey`).
+- 위에 붙은 줄 안에서 화살표로 옮길 때는 초점이 목록을 스크롤하지 않는다(`roving.ts`의 `focusStop`, Chips도 같다): 탭마다 보던 자리를 지킨다.
+
+Worker: 없음(페이지는 링크로 나눈다).
+
+### 2.38 Chips (`ui/Chips.svelte`, ADR-0805)
+
+`label` · `options: { id, label, count?, disabled? }[]` · `value` · `onchange(id)`.
+
+- 하나를 고르는 거르기다: `radiogroup` > `radio`(`aria-checked`), 화살표 이동이 곧 고르기(APG 라디오). `count`를 모르면 넘기지 않는다: 0으로 보이지 않게.
+- 고른 칩: 옅은 파란 면(`--accent-soft`)·`--accent-ink` 글자와 테두리 + 굵기. 안 고른 칩은 `--surface` + `--separator` 테두리. 면이 꽉 찬 파랑은 받은 영상의 배지뿐이다(ADR-0806). 굵은 글의 자리를 미리 잡아 고를 때 옆 칩이 밀리지 않는다. forced: 고른 칩만 Highlight 테두리 두 겹.
+- 꺼진 칩은 `disabled`이고 화살표가 건너뛴다(받은 기록을 읽지 못해 거를 수 없을 때).
+
+Worker: 없음.
+
+### 2.39 Segmented (`ui/Segmented.svelte`, ADR-0805)
+
+`label` · `options: { id, label, disabled?, guide? }[]` · `value` · `onchange(id)`.
+
+- 한 화면의 두 모양을 바꾼다(영상 전체 / 구간). `radiogroup`이고 키보드는 Chips와 같다. 꺼진 선택지는 화살표가 건너뛴다.
+- 고른 자리는 떠오른 면(`--raised` + 1px `--border-strong`, forced는 2px Highlight)이 옮겨 간다(`--motion-base`, 움직임 줄이기에서는 바로). 2~3개까지다. 설정의 고르기는 지금처럼 RadioGroup·Select다.
+
+Worker: 없음.
+
+### 2.40 Thumb (`ui/Thumb.svelte`)
+
+`src: string | null` · `fallback?` · `kind`(`THUMB_KIND`: `image` 영상·클립, `video` 녹화) · `duration?` · `children`(그림 위에 얹는 것).
+
+- 16:9, `--radius-control`, `object-fit: cover`. 그림은 장식이다(`alt=""`): 뜻은 옆의 제목이 말한다. `src`를 못 받으면 `fallback`, 그것도 없으면 아이콘이다. 자리 크기는 그림이 오기 전에도 같다.
+- 길이 칸은 오른쪽 아래, 바탕 `--stage-chip`·글자 `--on-stage`(테마와 무관하게 어둡다: 그림 위라서).
+
+Worker: 없음.
+
+### 2.41 StatusBadge (`ui/StatusBadge.svelte`, ADR-0806)
+
+`tone`(`STATUS_BADGE_TONE`: `done`·`part`·`active`·`problem`) · `icon` · `label` · `lead?` · `id?`.
+
+- 그림 위 왼쪽 위의 상태 하나다. 아이콘과 글자가 늘 함께 있다. `done`만 `--accent` 면이고 나머지는 모두 `--stage-chip`이다. 두 단어까지 쓰고, 상태가 아닌 정보(파일 수)는 카드의 알림 줄에 둔다. 글자 배지 Badge(§2.17)와 다른 부품이다: 저쪽은 종류를 말하고 그림 위에 놓이지 않는다.
+
+- 숫자만 보이는 배지(받는 중 57%)는 `lead`에 무엇의 값인지 적는다. 보이지 않고 먼저 읽힌다.
+
+Worker: 없음.
+
+### 2.42 Avatar (`ui/Avatar.svelte`, 계산 `ui/avatar.ts`)
+
+`name` · `seed`(채널 ID) · `size` 24 | 44.
+
+- 채널 그림을 받지 않으므로 첫 글자와 색으로 그린다. 색상각만 `seed`에서 나오고 밝기·채도는 고정이라 흰 글자의 대비가 어느 색에서도 4.5:1 이상이다. 늘 이름 옆에 놓이는 장식이다(`aria-hidden`).
+
+- 원은 글자 줄보다 작아지지 않는다: 아주 크게에서는 24가 글자 줄 높이(30)로 커진다.
+
+Worker: 없음.
+
+### 2.43 SearchField (`ui/SearchField.svelte`)
+
+`label`(접근 이름이자 자리표시) · `value`(`$bindable`) · `onchange(value)` · `el`(`$bindable`) · 나머지 input 속성.
+
+- `type="search"`, 앞에 `search` 아이콘(장식). 폭 220까지이고 좁으면 줄어든다.
+- 치는 대로 알린다. TextField와 달리 한글을 조합하는 중에도 알린다: 초성으로 찾을 수 있어 중간 글자도 뜻이 있다.
+- 엔진이 그리는 지우기 단추(`::-webkit-search-cancel-button`)는 숨긴다: 앱의 다른 ×와 모양이 다르고 Tab으로 닿지 않는다. 지우기는 화면이 받는 Esc다.
+
+Worker: 없음.
+
+### 2.44 TextArea (`ui/TextArea.svelte`)
+
+`label` 또는 `labelledby` · `value`(`$bindable`) · `onchange(value)` · `rows`(기본 2) · TextField와 같은 `invalid`·`readonly`·`disabled`·`required` · `el`.
+
+- 면·테두리·꺼짐·오류는 TextField(§2.3)와 같다. 한글 조합이 끝나야 알린다. 긴 파일 이름을 두 줄로 보이는 칸에 쓴다.
+
+Worker: 네이티브 `<textarea>`(문의 화면)가 따로 있다.
+
+### 2.45 RowButton (`ui/RowButton.svelte`)
+
+`label`(왼쪽) · `children`(오른쪽 값) · `icon?`(끝) · `disabled` · `el` · 나머지 단추 속성.
+
+- 값 하나를 보이고 누르면 그 값을 바꾸는 줄(저장 폴더·파일 이름)에 쓴다. 높이 40, 창 높이 560 이하면 36(`Select` `row`도 같다). hover `--surface-2`, 눌림 `--surface-pressed`. 안에 다른 누르는 것을 두지 않는다: 있으면 카드(§2.48)처럼 제목 단추를 넓힌다.
+
+Worker: 없음.
+
+### 2.46 ModalWindow (`ui/ModalWindow.svelte`, ADR-0805)
+
+`labelledby` · `describedby?` · `size`(`MODAL_WINDOW_SIZE`: `card`·`normal`·`wide`) · `opener?` · `returnFocus?` · `onclose(why?)` · snippet `media?`·`children`·`footer?`.
+
+- **Dialog(§2.10)와 다른 것이다.** Dialog는 질문 하나와 답 둘이고, 이것은 값을 정하는 작업 창이다. `role="dialog" aria-modal`이고 D36의 단추 순서 규칙은 따르지 않는다. 앞뒤를 가리고(바깥 `inert`) Tab이 안에서 돈다.
+- `{#if}`로 그리면 열린 것이다. 닫히면 `opener`로, 그것이 없거나 초점을 받지 못하면 `returnFocus`로 간다. 바깥을 눌러서는 닫히지 않는다.
+- 대기열(§2.10)에는 `card`만 선다. `normal`·`wide`는 서지 않아 덮어쓰기(D7)·닫기 확인(D1)이 그 위에 뜬다. `card`는 대화상자가 기다리면 `onclose('yield')`로 자리를 내준다.
+- 안의 영상이 전체 화면이면 Esc는 전체 화면을 푸는 웹뷰의 것이다: 전파만 막고 기본 동작은 두며 `onclose`를 부르지 않는다. 초점이 창 밖에 있을 때 받는 앱의 Esc(`GlobalShortcuts`)도 같다.
+- 창이 낮으면 `media`부터 줄고, 그다음 본문이 스크롤된다. 바닥 줄은 늘 보인다.
+- 다운로드 창과 안내 카드의 아래 두 단추는 폭이 반반이고 높이 `--control-h-lg`, 글자는 기본 단추(`md`) 그대로다. `lg`를 쓰지 않는다: 보조 단추까지 굵어진다.
+
+Worker: 없음.
+
+### 2.47 Callout (`ui/Callout.svelte`, 자리 계산 `ui/callout.ts`, ADR-0805)
+
+`anchor` · `ring?` · `ringgap?` · `ringshade?`(`dim`·`clear`) · `placement`(`CALLOUT_PLACEMENT`: `below`·`above`·`side`) · `entry`(`CALLOUT_ENTRY`: `focus`·`announce`) · `role?`(`dialog` 기본·`group`) · `title` · `body?` · `progress? { label, total, now }` · `close? { label }` · `actions` · `onclose`. `anchor`가 Svelte의 옵션 이름과 겹치므로 시험에서는 `{ props: {…} }`로 감싼다.
+
+- 짚은 요소 옆의 말풍선이다. 모달이 아니다: 짚은 것을 그대로 누를 수 있다. 자리가 없으면 반대쪽, 위아래가 모두 없으면 옆(왼쪽, 없으면 오른쪽), 그래도 없으면 창 안(8px)으로 밀고 화살표가 대상을 따라간다. 창 크기·스크롤·안쪽 스크롤이 바뀌면 다시 잰다. 말풍선이 창보다 높으면(아주 큰 글자의 낮은 창) 창 높이로 줄이고 안에서 스크롤하며 화살표는 그리지 않는다. 대상이 스크롤에 가려지면 고리만 숨고 말풍선은 창 가장자리에 남는다. 다음으로 넘어가는 안내는 `dialog`, 알리기만 하는 말(마침, 채널 바꾸기 귀띔)은 `group`이다.
+- 고리는 대상 둘레의 2px 선이고 `dim`이면 바깥을 어둡게 한다(`--shadow-spotlight`). 고리는 누름을 막지 않는다. forced: 어둠이 없고 선은 Highlight.
+- 제목이 바뀔 때 한 번만 읽는다. Esc는 `onclose`다. 창 안에서 쓸 때 Tab을 함께 도는 일은 쓰는 쪽이 맡는다.
+- 대상이 크기 변화 없이 자리만 옮겼으면 쓰는 쪽이 `refresh()`로 다시 재게 한다. 강조하지 않는 단추의 글자는 `--fg-muted`다.
+
+Worker: 없음.
+
+### 2.48 VideoCard (`ui/VideoCard.svelte`, ADR-0805·ADR-0806)
+
+`id?` · `title` · `meta` · `thumb { src, fallback?, kind, duration?, spoken? }` · `badge?` · `notes?: CardNote[]` · `action?` · `folder?` · `progress? { value, state }` · `highlighted` · `guide?` · `status?` · `children`.
+
+- **차례**: 그림(배지 왼쪽 위, 길이 오른쪽 아래, 진행 막대 아래 끝) → 제목 두 줄 → 알림 줄들 → 한 줄(`meta`, 카드 맨 아래에서 가지런하다) → `children`.
+- **누르는 자리는 제목 단추 하나**이고 카드 전체로 넓힌다. 한 줄 제목에서도 단추 상자는 `--hit-min` 이상이다(글자 자리는 그대로). 단추 안에 단추를 두지 않는다. Tab은 제목 → 폴더 → 알림 줄 차례다. 제목의 이름은 `제목, 동작`, 설명은 배지 · 한 줄 · 길이다. 진행 퍼센트가 바뀌어도 읽지 않는다.
+- 올리거나 초점이 들어오면 카드 바깥 `--space-6`까지 면이 깔리고 그림 오른쪽 위에 흰 단추가 보인다. 맨 오른쪽은 카드 전체의 동작을 그린 장식이고, 왼쪽의 폴더 단추만 진짜 단추다. `action`이 없으면 셋 모두 없다. 말풍선은 `CARD_TIP_MS` 뒤에 뜬다.
+- 잘린 제목에는 포인터가 올 때 제목 전체를 `title`로 단다(`ui/clipTitle.ts`). 제목 글의 id는 `{id}-title`이라 `children`의 단추가 `aria-labelledby`로 제목을 자기 이름에 넣는다. 말풍선이 떠 있으면 Esc는 말풍선만 없앤다(메뉴·창 안의 Esc는 그쪽이 받는다).
+- 알림 줄은 `CARD_NOTE_TONE`(`plain`·`neutral`·`warning`)이고 `onclick`이 있으면 꺾쇠가 붙은 단추다.
+
+Worker: 없음.
+
+### 2.49 다운로드 창 (기능 컴포넌트, `components/download/`, ADR-0807)
+
+기능 컴포넌트라 `ui/` 갤러리 매트릭스의 대상이 아니다. 화면 규칙은 patterns.md §6.6이다.
+
+| 부품 | 맡는 것 |
+|---|---|
+| `DownloadDialog` | `ModalWindow size=wide`를 띄운다. 닫힐 때 초안을 적고 `ui.downloadOpen`을 끈다 |
+| `DownloadBody` | 불러오는 중·실패·다 불러온 폼 가운데 하나. 제목은 셋이 같은 요소라 초점이 남는다 |
+| `DownloadForm` | 검사(`check_output`)·막힘·넣기 전 확인·넣기 |
+| `HadLines` · `SettingRows` · `NameRow` | 받은 것, 설정 네 줄, 이름 고치기 |
+| `Stage` | 그림·재생 단추·영상·조작 줄·시각 배지. [영상 전체]는 브라우저 조작 줄, [구간]은 앱 조작 줄이고 같은 `<video>`를 이어 쓴다 |
+| `RangePanel` | 타임라인·확대·시각 칸·찍기·안내 한 줄 |
+| `EditorTimeline` | 트랙 하나와 손잡이 둘, 지금 위치, 확대한 범위 막대 |
+| `Player`(`player.svelte.ts`) | 시각·지금 위치·반복·확대의 상태. 영상을 여는 일은 `WatchSession`에 맡긴다 |
+
+- **손잡이**는 `role="slider"`이고 보이는 몸통(`--timeline-handle-w`)보다 상자가 넓다(`--hit-min` 이상). 두 손잡이가 붙어도 서로 덮지 않게 바깥쪽으로 더 넓고, 초점 링은 몸통에 그린다. 확대해서 화면 밖에 있으면 가장자리에 흐리게 남고 누르면 그쪽을 보인다.
+- **넣은 구간**(받은 기록과 목록의 작업)은 트랙에 빗금으로 보인다. 장식이라 읽지 않는다: 글은 받은 것 줄에 있다.
+- **단추 줄**은 아래에 더 있을 때만 위에 구분선(`--separator`)을 둔다. 바탕(`--raised`)은 한 칸일 때만 칠한다: 두 칸에서 칠하면 어두운 화면에서 창 안쪽 테두리를 덮는다.
+- 앱이 바꾼 이름의 줄을 다시 열면 칸에는 줄에 보이던 이름이 있다. 고치지 않고 닫으면 처음 적은 이름이 남는다.
+- 시각 칸이 비면 그쪽 끝이고 화면에는 그 시각을 보인다. 틀린 값은 칸을 떠나거나 Enter를 누른 뒤에 말한다.
+- 키는 `EDITOR_KEYS`(재생·5초·찍기·확대)다. 글자 칸에서는 찍기 키가 글자다.
+- 보는 동안 조작 줄은 `CONTROLS_IDLE_MS` 뒤에 흐려지고, 포인터나 초점이 오면 돌아온다.
+
+Worker: 없음.
+
 ## 3. forced-colors · 대비 증가 · 움직임 줄이기 종합표
 
 `foundations.md §2.7`의 매핑을 컴포넌트별로 내린 것이다. 표에 없는 컴포넌트를 더하면 §2.7과 이 표에 행을 더한다(`R9`). 강제: `design-gallery`(`forcedColors: 'active'`·`prefers-contrast: more`·`reduce` 에뮬레이션 axe + 스냅).
@@ -884,12 +928,11 @@ Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(
 | Select의 펼친 목록(ADR-0804) | 목록 테두리 `2px solid CanvasText`(그림자가 사라진다), 가리키는 항목 `Highlight` 윤곽선, 고른 항목 체크, 꺼진 항목 글자 `GrayText` | 가리키는 항목 윤곽선 | — |
 | 막힌 TextField·Select·꺼진 묶음의 라디오 | 테두리 `GrayText`, 선택 라디오 윤곽·점도 `GrayText`(켜진 것과 경계가 달라야 한다, DC-13 ④) | — | — |
 | 오류 TextField·SecretField·Select(`aria-invalid="true"`) | 굵기로 가른다(DC-18 ①): 오류 `2px solid CanvasText`(늘어난 1px만큼 안쪽 여백 −1px, 글자 자리 ±0.5px) · 보통 1px `CanvasText` · 꺼짐 1px `GrayText`. 그림자·outline을 쓰지 않는다(포커스 링과 겹친다): 포커스된 오류 칸은 2px 테두리와 2px offset 링이 둘 다 보인다. 자리 글은 시스템 관례대로 `GrayText`(꺼진 칸 글자와 같은 색이라 경계 색이 둘을 가른다, DF-M04, `app.md` 구현 중 변경 159) | — | — |
+| 다운로드 창(§2.49) | 트랙·설정 면 `1px solid CanvasText`, 고른 구간 안쪽 `Highlight` + 위아래 선 `CanvasText`, 손잡이 `ButtonFace` 면 + `ButtonText` 2px 테두리·홈, 넣은 구간 빗금 `GrayText`, 위치선 `CanvasText` + `Canvas` 윤곽(ADR-0082의 짝) | — | 손잡이·위치선에는 처음부터 전환이 없다 |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
 | ReportBlock | 글자 `CanvasText`, 상자 없음 | 토큰이 처리 | 움직임 없음 |
 | Spinner·Icon·DropOverlay | `currentColor`, 오버레이 `2px dashed CanvasText` | — | Spinner `animation: none`, 호 유지 |
 | Skeleton·Toolbar | Skeleton은 테두리 없는 `CanvasText` 채움(ADR-0053, 꺼진 컨트롤·입력칸과 구별), 툴바 아래 `1px solid CanvasText` | — | 애니메이션이 없다 |
-| WatchPanel 화면 | `1px solid CanvasText` 윤곽(`<video>`·열리는 중 자리) | — | 애니메이션이 없다 |
-| EditorTimeline | 트랙 `Canvas` + `1px solid CanvasText`(흐림은 그리지 않는다), 띠·손잡이·범위 막대 구간 위치 `Highlight`, 손잡이 테두리 `CanvasText`, 지금 위치선·범위 막대 엄지 `CanvasText`, 화면 밖 손잡이 `Highlight` 면 + chevron `HighlightText` | 손잡이 모양·가장자리 chevron이 위치를 말한다(foundations §2.7) |
 | Link | 글자 `LinkText` + 밑줄, 테두리·면 없음 | 토큰이 처리 | — |
 | 포커스 링 | outline을 `Highlight`로 명시한다(2px, offset 2px. `.field-wrap` 겉 상자 링 포함, DC-11 ②) | — | — |
 

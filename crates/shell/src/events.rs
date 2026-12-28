@@ -12,6 +12,12 @@ use crate::dto::JobEvent;
 /// 매니저를 다시 부르면 안 된다.
 pub trait EventSink: Send + Sync {
     fn send(&self, e: JobEvent) -> bool;
+
+    /// 상태는 그대로인데 레코드의 다른 값만 바뀐 `Status`(완료한 파일이 지금 있는가, 파일을 옮긴 자리). 웹뷰에는
+    /// `send`와 같게 가고, 상태가 바뀐 것을 알리는 출구(완료 알림)만 이것을 가른다.
+    fn refresh(&self, e: JobEvent) -> bool {
+        self.send(e)
+    }
 }
 
 impl<F> EventSink for F

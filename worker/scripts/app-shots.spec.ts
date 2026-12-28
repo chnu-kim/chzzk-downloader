@@ -9,14 +9,15 @@
 // 저장 폴더를 Windows 모양의 합성 경로로 바꾼다(가짜 백엔드 기본값은 /e2e/videos라 Windows 화면과 맞지 않는다),
 // 로그인한 채널 이름을 모든 그림이 같이 쓰는 예시 채널로 바꾼다.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { LOADER_DELAY_MS } from '../../app/e2e/copy';
-import { expect, test } from '../../app/e2e/fixtures';
-import { SCREENS, scenarioFor, type Env, type Screen } from '../../app/e2e/screens-data';
-import { resolved } from '../../app/src/test/fixtures';
-import { hlsProg, job, prog } from '../../app/src/test/jobFixtures';
+import { CHECK_DEBOUNCE_MS, LOADER_DELAY_MS, t } from '../../app/e2e/copy';
+import { expect, openJobs, test } from '../../app/e2e/fixtures';
+import { downloadGo, downloadWindow, SCREENS, scenarioFor, type App, type Env, type Screen } from '../../app/e2e/screens-data';
+import { libraryRecord } from '../../app/src/test/fixtures';
+import { job, prog } from '../../app/src/test/jobFixtures';
 import { jobRowName } from '../../app/src/test/jobRow';
+import { CHANNEL, CHANNEL_ID, channelScene, OTHER, thumbOf, TITLES } from './app-scene';
 
-/** 그림 표. clip은 CSS 픽셀이다. 크기는 spec §8.1 표이고 worker-gen.mjs SHOT_SIZES와 같아야 한다 */
+/** 그림 표. clip은 CSS 픽셀이다. 크기는 worker-gen.mjs SHOTS와 같아야 한다 */
 interface Shot {
   name: string;
   /** 찍을 장면(app/e2e/screens-data.ts SCREENS 장면 또는 아래 웹 그림 전용 장면) */
@@ -37,21 +38,11 @@ const bySlug = (slug: string) => {
   return s;
 };
 
-// ---- 웹 그림 전용 장면(사이트 개편 K5): 첫 방문자가 보는 그림은 문제 상태가 아니라 대표 상태(받는 중·완료·대기)다 ----
-// 합성 제목·채널(실제 방송 아님). 받다 만 작업(중단·실패)이 없어 ‘이어받기’ 띠도 나오지 않는다
-/** 모든 그림의 예시 채널 이름(그림끼리 같은 이름이고 채우지 않은 자리표시처럼 보이지 않는다) */
-const CHANNEL = '예시 채널';
-const TITLES = {
-  a: '금요 저녁 방송 - 신작 게임 첫 플레이 (1부)',
-  b: '주말 합동 방송 다시보기',
-  c: '새벽 노래 방송 하이라이트',
-  d: '목요 토크 방송 다시보기',
-  e: '오늘의 명장면 클립',
-} as const;
+// ---- 웹 그림 전용 장면: 첫 방문자가 보는 그림은 문제 상태가 아니라 대표 상태다 ----
+// 채널·영상은 합성이다(app-scene.ts). 처음 안내와 업데이트 안내는 뜨지 않는 상태다(가짜 백엔드 기본값 guide 'done')
 /**
- * 창 폭. 앱 창의 최소 폭이 720이라(app/src-tauri/tauri.conf.json minWidth) 히어로 넓은 판을 뺀 모든 그림을 720 창에서 찍는다.
- * 휴대폰·좁은 화면도 같은 그림을 원래 크기 그대로 보이고 웹이 가로로 밀어 보게 한다(site.css .shot-scroll, 사이트 개편 6회차).
- * 예전 휴대폰 판(창 왼쪽 300만 잘라 낸 판)은 본문이 가리키는 오른쪽 단추와 글자를 잘라 내서 지웠다(phone-figure-crop-*)
+ * 창 폭. 앱 창의 최소 폭이 720이라(app/src-tauri/tauri.conf.json minWidth) 모든 그림을 720 창에서 찍는다.
+ * 휴대폰·좁은 화면도 같은 그림을 원래 크기 그대로 보이고 웹이 가로로 밀어 보게 한다(site.css .shot-scroll, 사이트 개편 6회차)
  */
 const APP_MIN_W = 720;
 /**
@@ -60,26 +51,12 @@ const APP_MIN_W = 720;
  */
 const APP_X = 8;
 const APP_W = 704;
-/** 다운로드 목록(720 창): 머리줄부터 넷째 행(완료) 카드 바닥(722) 아래 8까지 */
-const CLIP_JOBS_H = 730;
-/** 구간 카드(720 창): 머리줄부터 카드 바닥(660) 아래 8까지 */
-const CLIP_RANGE_H = 668;
-/** 설정 넓은 판: 받기 묶음 카드(파일 이름 규칙 행과 예시 줄까지) 바닥 아래 여백까지(짝수). 행 중간에서 끊기지 않는다(2026-12-17 캡처 검토) */
-const CLIP_SETTINGS_H = 888;
-/** 로그인 화면(720 창): 머리줄부터 로그인 패널 바닥(404) 아래 8까지 */
-const CLIP_LOGIN_H = 412;
-/** 계정 메뉴(720 창): 머리줄부터 펼친 메뉴 아래까지. 앱의 채널 이름을 누르면 [로그아웃…] 메뉴가 열린다(AccountSlot.svelte) */
-const CLIP_ACCOUNT_H = 148;
-/** 랜딩 기능 줄 잘라 보기(720 창 좌표): 폭 680, 구간 편집 화면은 타임라인 눈금 위 16부터 구간 길이 아래까지(그 위 도움말 줄은 비운다), 받는 중 카드는 카드 둘 둘레에 앱 바탕 12를 둔다(묶음 제목은 비운다) */
+/** 랜딩 기능 줄 잘라 보기의 폭(카드 안쪽) */
 const CROP_W = 680;
-const CROP_RANGE_Y = 692;
-const CROP_RANGE_H = 208;
-const CROP_JOBS_Y = 198;
-const CROP_JOBS_H = 268;
 /**
  * 휴대폰 판(이름 끝 -narrow, 2026-12-25): 앱을 좁은 창에서 다시 배치해 찍은 그림이다. 앱은 큰 글자 설정(Windows 텍스트 225%)에서 CSS 폭 320까지
  * 이 배치로 그리므로(app/e2e/gallery.spec.ts) 잘라 낸 것도 줄인 것도 아니다. 316은 360 휴대폰의 본문 폭(318) 안에 든다.
- * 편집자 목록만 340 창의 카드 폭(300)이다: 390 휴대폰의 랜딩 카드(왼쪽 안쪽 여백 24)에서 좌우 여백이 같다
+ * 편집자 목록(340 창)과 구간 부분(332 창)만 300 폭이다: 390 휴대폰의 랜딩 카드(왼쪽 안쪽 여백 24)에서 좌우 여백이 같다
  */
 const NARROW_VW = 320;
 const NARROW_X = 2;
@@ -88,84 +65,130 @@ const NARROW_W = 316;
 const MIN_TEXT_PX = 12;
 /** 기기 배율(파일 픽셀 = CSS 크기 × 2.5, app-shots.config.mjs·worker-gen SHOT_SCALE과 같다) */
 const SCALE = 2.5;
-/**
- * 완료 시각: 촬영 시계(T0, 방송 다음 날 2026. 10. 4. 오후 10:30) 바로 전인 같은 날 오후 9:47(shot-sample-data-placeholder:
- * 예전 값은 T0보다 뒤인 1월 1일 오전 8:00이라 기본값처럼 보였다)
- */
+/** 첫 영상의 방송일: 촬영 시계(T0)의 전날 */
+const LAST = '2026-10-03';
+/** 완료 시각: 촬영 시계(T0, 2026. 10. 4. 오후 10:30) 바로 전인 같은 날 오후 9:47(shot-sample-data-placeholder) */
 const FINISHED_AT = 1_791_118_020;
 /** 남은 시간 = 남은 크기 ÷ 속도(shot-sample-eta-mismatch: 합성 값끼리 계산이 맞게) */
 const withEta = (p: ReturnType<typeof prog>): ReturnType<typeof prog> => {
-  const total = p.totalBytes ?? p.totalBytesEstimate;
-  return total === null || p.speedBps === null ? p : { ...p, etaSecs: Math.round((total - p.bytes) / p.speedBps) };
+  return p.totalBytes === null || p.speedBps === null ? p : { ...p, etaSecs: Math.round((p.totalBytes - p.bytes) / p.speedBps) };
 };
-/**
- * 조각으로 받는 행: 받은 크기를 조각 진행률(1,210/5,580 ≈ 21.7%)과 같은 비율로 둔다(shot-progress-percent-mismatch: 1.2GB / 약 5.1GB = 23.5%가
- * 21%와 어긋났다). 남은 시간은 withEta가 다시 계산한다
- */
+/** 빠른 다시보기 행의 전체 크기 */
 const HLS_TOTAL = 5_476_083_302;
-const hlsHero = () => hlsProg({ bytes: Math.round((HLS_TOTAL * 1210) / 5580), totalBytesEstimate: HLS_TOTAL });
-/** 넓은 판: 받는 중 둘(진행 막대·속도·남은 시간) → 대기 하나 → 완료 하나. 마지막 카드가 그림 안에서 끝난다(카드 머리만 보이다 잘리지 않게) */
-const HERO_WIDE: Screen = {
-  id: '웹 히어로(넓은 판)',
-  slug: 'web-hero-wide',
+/** 목록의 행 하나: 제목·그림·방송일이 채널 화면의 같은 영상과 맞는다 */
+const row = (id: number, videoNo: number, title: string, over: Parameters<typeof job>[1] = {}) =>
+  job(id, { title, channelName: CHANNEL, channelId: CHANNEL_ID, content: { kind: 'video', videoNo }, thumb: thumbOf(videoNo), ...over });
+const running = () => row(1, 6, TITLES.a, { status: 'running', progress: withEta(prog()) });
+/** 랜딩 첫 그림: 내 채널의 영상 카드. 하나는 받는 중(아래 막대에 진행률), 둘은 이미 받았다 */
+const got = (videoNo: number, title: string) => libraryRecord(videoNo, { content: { kind: 'video', videoNo }, channelId: CHANNEL_ID, channelName: CHANNEL, title, finishedAt: FINISHED_AT });
+const HOME: Screen = {
+  id: '웹 채널 화면',
+  slug: 'web-home',
+  scenario: () => ({ ...channelScene(LAST), jobs: [running()], library: [got(5, TITLES.d), got(3, TITLES.c)] }),
+  // 처음 열면 주소 칸에 초점이 있다. 그림에서는 초점 테두리가 주소 칸을 고르라는 말처럼 보여 뺀다
+  drive: (app) => app.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()),
+  ready: (p) => p.locator('[data-card-title]', { hasText: TITLES.a }),
+};
+/** 펼친 다운로드 목록: 받는 중 하나(진행 막대·속도·남은 시간) → 대기 하나 → 완료 하나. 한 번에 하나만 받는 설정이라 둘째가 기다린다 */
+const JOBS: Screen = {
+  id: '웹 다운로드 목록',
+  slug: 'web-jobs',
   scenario: () => ({
-    jobs: [
-      job(1, { title: TITLES.a, channelName: CHANNEL, status: 'running', progress: withEta(prog()) }),
-      job(2, { title: TITLES.b, channelName: CHANNEL, status: 'running', playbackKind: 'liveRewindHls', progress: withEta(hlsHero()) }),
-      job(3, { title: TITLES.c, channelName: CHANNEL, status: 'queued' }),
-      job(5, { title: TITLES.e, channelName: CHANNEL, kind: 'clip', qualityLabel: '720p', status: 'completed', finalBytes: 52_428_800, finishedAt: FINISHED_AT }),
-    ],
+    ...channelScene(LAST),
+    settings: { maxParallelDownloads: 1 },
+    jobs: [running(), row(3, 4, TITLES.b, { status: 'queued' }), row(5, 3, TITLES.c, { qualityLabel: '720p', status: 'completed', finalBytes: 1_288_490_189, finishedAt: FINISHED_AT })],
   }),
+  drive: async (app) => {
+    await openJobs(app);
+    // 끝까지 내린다: 완료 묶음의 행이 통째로 보인다
+    await app.page.locator('.download-panel').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  },
   ready: (p) => p.getByRole('article', { name: jobRowName(TITLES.a) }),
 };
 /** 랜딩 ‘끊겨도 이어서’: 받다가 멈춘 영상 둘(멈춘 자리의 진행 막대와 받은 크기) */
 const RESUME: Screen = {
-  ...HERO_WIDE,
+  ...JOBS,
   id: '웹 이어받기',
   slug: 'web-resume',
   scenario: () => ({
+    ...channelScene(LAST),
     jobs: [
-      job(1, { title: TITLES.a, channelName: CHANNEL, status: 'paused', progress: null, partialBytes: 2_362_232_013, partialTotalBytes: 4_294_967_296 }),
-      job(2, { title: TITLES.b, channelName: CHANNEL, status: 'paused', playbackKind: 'liveRewindHls', progress: null, partialBytes: 1_187_466_300, partialTotalBytes: HLS_TOTAL }),
+      row(1, 6, TITLES.a, { status: 'paused', partialBytes: 2_362_232_013, partialTotalBytes: 4_294_967_296 }),
+      row(2, 5, TITLES.d, { status: 'paused', playbackKind: 'liveRewindHls', partialBytes: 1_187_466_300, partialTotalBytes: HLS_TOTAL }),
     ],
   }),
 };
-/** 구간 카드: app 장면 card-range의 동작 그대로, 파일 이름 머리 날짜를 방송일(2026. 10. 3.)과 맞춘 영상 정보로 */
-const RANGE_BASE = bySlug('card-range');
-// 파일 이름은 기본 규칙({prefix} {channel} - {title})대로 만든 전체 제목이다(문서가 말하는 규칙과 그림이 같다).
-// 제목은 히어로 첫 영상과 같은 예시 방송이고(shot-sample-data-placeholder), 480p에도 예상 크기가 보이게 비트레이트를 준다(문서: 길이를 알면 화질마다 예상 크기)
-const RANGE_BASE_R = resolved();
-const RANGE_R = resolved({
-  meta: { ...RANGE_BASE_R.meta, channelName: CHANNEL, title: TITLES.a },
-  qualities: RANGE_BASE_R.qualities.map((q) => (q.bandwidth === null ? { ...q, bandwidth: 1_500_000 } : q)),
-  suggestedFileName: `[261003] ${CHANNEL} - ${TITLES.a}`,
-});
-const RANGE: Screen = {
-  ...RANGE_BASE,
-  slug: 'web-range',
-  scenario: () => ({ resolve: { [RANGE_R.url]: RANGE_R } }),
-  ready: (p) => p.getByText(/\(0\.10\.00~2\.30\.00\)/).first(),
+/** 첫 영상의 다운로드 창을 카드에서 연다. 이름 검사가 끝나 주 단추가 켜질 때까지 시간을 흘린다 */
+const openCard = async (app: App, env: Env) => {
+  await app.page.locator('[data-card-title]').first().click();
+  await downloadWindow(app.page).locator('.download-foot').waitFor();
+  await env.tick?.(CHECK_DEBOUNCE_MS + 200);
+  await expect(downloadGo(app.page)).not.toHaveAttribute('aria-disabled', 'true');
 };
-/** 랜딩 ‘필요한 구간만’: 시작·끝을 정하는 구간 편집 화면의 타임라인과 시각 칸(재생 전). 휴대폰 폭(326)에서도 손잡이 둘과 시각 칸 둘이 모두 보이게 앞쪽 40분을 고른다 */
-const RANGE_EDITOR: Screen = {
-  ...bySlug('editor-idle'),
-  slug: 'web-range-editor',
-  scenario: (env, now) => ({ ...bySlug('editor-idle').scenario(env, now), resolve: { [RANGE_R.url]: RANGE_R } }),
+/** 영상 다운로드 문서: 화질 목록을 편 창 */
+const QUALITY_LIST: Screen = {
+  id: '웹 화질 목록',
+  slug: 'web-quality',
+  scenario: () => channelScene(LAST),
   drive: async (app, env) => {
-    await bySlug('editor-idle').drive?.(app, env);
-    await app.page.getByRole('textbox', { name: '시작 시각' }).fill('0:20:00');
-    await app.page.getByRole('textbox', { name: '끝 시각' }).fill('1:00:00');
-    await app.page.getByRole('textbox', { name: '끝 시각' }).blur();
+    await openCard(app, env);
+    await downloadWindow(app.page).getByRole('combobox', { name: /^화질/ }).click();
   },
-  ready: (p) => p.locator('.range-length'),
+  ready: (p) => p.getByRole('option', { name: /480p/ }),
 };
-/** 구간만 받기 문서의 ‘시작 찍기·끝 찍기’: 영상을 보며 두 곳을 찍은 구간 편집 화면(찍기 버튼은 영상이 열려 있을 때만 눌린다) */
-const MARK: Screen = {
-  ...bySlug('editor-coupled'),
-  slug: 'web-mark',
-  scenario: (env, now) => ({ ...bySlug('editor-coupled').scenario(env, now), resolve: { [RANGE_R.url]: RANGE_R } }),
+/** 구간 문서·랜딩 ‘필요한 구간만’: 영상을 보며 두 곳을 찍은 창. 실제 재생은 하지 않는다: 영상 자리에는 그 영상의 그림이 놓인다 */
+const HLS_PLAYLIST = 'http://watch.example.invalid/pl.m3u8';
+const RANGE_START = 1_200;
+const RANGE_END = 3_600;
+const RANGE: Screen = {
+  id: '웹 구간',
+  slug: 'web-range',
+  scenario: () => ({ ...channelScene(LAST), watchSrc: HLS_PLAYLIST }),
+  drive: async (app, env) => {
+    const { page } = app;
+    const win = downloadWindow(page);
+    await openCard(app, env);
+    await win.getByText(t('range.label'), { exact: true }).first().click();
+    // playlist 응답은 끝내 쥐고 있는다
+    await page.route(HLS_PLAYLIST, () => new Promise<void>(() => {}));
+    await win.locator('.download-play').click();
+    const video = win.locator('video');
+    await expect(video).toBeVisible();
+    await video.evaluate(
+      (v: HTMLVideoElement, a: { poster: string; secs: number }) => {
+        let at = 0;
+        v.poster = a.poster;
+        Object.defineProperty(v, 'duration', { value: a.secs, configurable: true });
+        Object.defineProperty(v, 'currentTime', {
+          configurable: true,
+          get: () => at,
+          set: (x: number) => {
+            at = x;
+            queueMicrotask(() => ['seeked', 'timeupdate'].forEach((e) => v.dispatchEvent(new Event(e))));
+          },
+        });
+        v.dispatchEvent(new Event('loadedmetadata'));
+      },
+      { poster: thumbOf(6), secs: 11_565 },
+    );
+    const seek = async (secs: number) => {
+      await video.evaluate((v: HTMLVideoElement, x: number) => {
+        v.currentTime = x;
+      }, secs);
+      await expect(win.getByRole('slider', { name: t('rangeEditor.position.label'), exact: true })).toHaveAttribute('aria-valuenow', String(secs));
+    };
+    await seek(RANGE_START);
+    await win.getByRole('button', { name: t('watch.mark.start') }).click();
+    await seek(RANGE_END);
+    await win.getByRole('button', { name: t('watch.mark.end') }).click();
+    await seek((RANGE_START + RANGE_END) / 2);
+    await env.tick?.(CHECK_DEBOUNCE_MS + 200);
+    await expect(downloadGo(page)).not.toHaveAttribute('aria-disabled', 'true');
+  },
+  ready: (p) => downloadWindow(p).getByRole('slider', { name: t('download.handle.end'), exact: true }).and(p.locator(`[aria-valuenow="${RANGE_END}"]`)),
 };
-const SETTINGS: Screen = bySlug('settings-windows');
+/** 설정 문서. 로그인한 채널은 다른 그림과 같다 */
+const SETTINGS: Screen = { ...bySlug('settings-windows'), slug: 'web-settings', scenario: () => channelScene(LAST) };
 /** 처음 쓰기 문서의 로그인 화면(로그인하지 않은 앱의 첫 화면) */
 const LOGIN: Screen = { ...bySlug('login-idle'), slug: 'web-login' };
 /** 랜딩 ‘편집자와 함께’: 설정의 편집자 묶음 */
@@ -185,42 +208,45 @@ const EDITORS: Screen = {
   },
   ready: (p) => p.getByRole('button', { name: '초대 주소 만들기' }),
 };
-/** 계정과 기기 문서: 머리줄의 채널 이름을 눌러 연 계정 메뉴. 로그인 상태는 설정 장면과 같다 */
+/** 계정과 기기 문서: 머리줄의 채널 이름을 눌러 연 계정 메뉴(내 채널과 맡은 채널) */
 const ACCOUNT: Screen = {
-  ...HERO_WIDE,
   id: '웹 계정 메뉴',
   slug: 'web-account',
-  scenario: (env, now) => ({ ...HERO_WIDE.scenario(env, now), auth: SETTINGS.scenario(env, now).auth }),
+  // 받은 기록이 있는 채널: ‘폴더에서 찾기’ 안내 줄이 메뉴 뒤에 겹치지 않는다
+  scenario: () => ({ ...channelScene(LAST), library: [got(3, TITLES.c), got(2, TITLES.f)] }),
   drive: async (app) => {
-    await app.page.getByRole('button', { name: CHANNEL }).click();
+    await app.page.locator('[data-account-button]').click();
   },
   ready: (p) => p.getByRole('menuitem', { name: '로그아웃…' }),
 };
 
+/** 앱 창의 최소 높이(tauri.conf.json minHeight). 채널 화면 그림은 이 높이의 창이라 아래 막대까지 한 화면이다 */
+const APP_MIN_H = 520;
+/** 다운로드 창 그림의 창 높이: 다운로드 창의 위 끝이 머리줄(56)과 채널 이름(75) 사이에 와서 뒤 화면의 글자가 반쯤 가려지지 않는다 */
+const DIALOG_H = 584;
+const MARKS = ['시작 찍기', '끝 찍기'];
+
 export const SHOTS: Shot[] = [
-  // 다운로드 목록(720 창): 랜딩 히어로(바탕판 위 앱 창)·/docs/jobs. 1200 이상 넓은 판(960 창)은 2026-12-17에 뺐다(히어로를 글 옆 바탕판으로)
-  { name: 'shot-jobs', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_JOBS_H }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.c, TITLES.e] },
-  // 랜딩 기능·/docs/range·/docs/download: 구간과 화질을 고른 카드(머리줄부터 카드 끝까지)
-  { name: 'shot-range', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_RANGE_H }, inside: [{ selector: '.video-card', count: 1 }] },
-  // 랜딩 기능 줄(부분 잘라 보기, 2026-12-17): 구간 편집 화면의 타임라인·시각 칸과 다운로드 목록의 받는 중 카드 둘. 카드 왼쪽 여백 12 안쪽 680 폭
-  { name: 'shot-range-card', scene: RANGE_EDITOR, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: 0, y: CROP_RANGE_Y, width: CROP_W, height: CROP_RANGE_H }, inside: [], texts: ['시작 시각', '끝 시각'], hide: ['[role="dialog"] .help'] },
-  { name: 'shot-jobs-active', scene: RESUME, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: CROP_JOBS_Y, width: CROP_W, height: CROP_JOBS_H }, inside: [], texts: [TITLES.a, TITLES.b], hide: ['.list h3', 'article button'] },
-  { name: 'shot-editors', scene: EDITORS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: 442, width: CROP_W, height: 158 }, inside: [], texts: ["편집자 하나", "편집자 둘"] },
-  { name: 'shot-editors-narrow', scene: EDITORS, viewport: { width: 340, height: 900 }, clip: { x: 20, y: 426, width: 300, height: 190 }, inside: [], texts: ["편집자 하나", "편집자 둘"] },
-  // /docs/settings: 설정 목록 위쪽
-  { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
-  // /docs/start: 로그인 화면
-  { name: 'shot-login', scene: LOGIN, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_LOGIN_H }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }], texts: ['치지직으로 로그인'] },
-  { name: 'shot-login-narrow', scene: LOGIN, viewport: { width: NARROW_VW, height: 600 }, clip: { x: NARROW_X, y: 0, width: NARROW_W, height: 494 }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }, { selector: 'section.surface', count: 1 }], texts: ['치지직으로 로그인'] },
-  // /docs/range: 구간 편집 화면의 재생 줄(찍기 버튼 둘)과 타임라인
-  { name: 'shot-mark', scene: MARK, viewport: { width: APP_MIN_W, height: 720 }, clip: { x: APP_X, y: 352, width: APP_W, height: 288 }, inside: [{ selector: '[data-timeline]', count: 1 }], texts: ['시작 찍기', '끝 찍기'] },
-  { name: 'shot-mark-narrow', scene: MARK, viewport: { width: NARROW_VW, height: 900 }, clip: { x: NARROW_X, y: 305, width: NARROW_W, height: 306 }, inside: [{ selector: '[data-timeline]', count: 1 }], texts: ['시작 찍기', '끝 찍기'] },
-  // /docs/account: 펼친 계정 메뉴
-  { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_ACCOUNT_H }, inside: [{ selector: '[role="menu"]', count: 1 }], texts: [CHANNEL, '로그아웃…'] },
+  { name: 'shot-home', scene: HOME, viewport: { width: APP_MIN_W, height: APP_MIN_H }, clip: { x: APP_X, y: 0, width: APP_W, height: APP_MIN_H }, inside: [], texts: [TITLES.a, '57%', '다운로드함'] },
+  { name: 'shot-quality', scene: QUALITY_LIST, viewport: { width: APP_MIN_W, height: DIALOG_H }, clip: { x: APP_X, y: 0, width: APP_W, height: DIALOG_H }, inside: [{ selector: '[role="option"]', count: 3 }], texts: ['약 10.7GB', '약 5.3GB', '약 2.0GB'] },
+  { name: 'shot-quality-narrow', scene: QUALITY_LIST, viewport: { width: NARROW_VW, height: 890 }, clip: { x: NARROW_X, y: 162, width: NARROW_W, height: 566 }, inside: [{ selector: '.download', count: 1 }, { selector: '[role="option"]', count: 3 }] },
+  { name: 'shot-range', scene: RANGE, viewport: { width: APP_MIN_W, height: DIALOG_H }, clip: { x: APP_X, y: 0, width: APP_W, height: DIALOG_H }, inside: [{ selector: '[data-timeline]', count: 1 }], texts: MARKS },
+  // 구간 부분(재생 줄·타임라인·시각 칸·안내 줄): 창 왼쪽 칸의 아래쪽. 740 창이면 이 칸이 랜딩 카드(1024 폭에서 428)에 통째로 들고, 높이는 옆 카드 그림(shot-jobs-active)과 같다
+  { name: 'shot-range-card', scene: RANGE, viewport: { width: 740, height: APP_MIN_H }, clip: { x: 20, y: 226, width: 412, height: 258 }, inside: [{ selector: '.download-times', count: 1 }, { selector: '[data-timeline]', count: 1 }], texts: MARKS },
+  { name: 'shot-range-card-narrow', scene: RANGE, viewport: { width: 332, height: 900 }, clip: { x: 16, y: 228, width: 300, height: 190 }, inside: [{ selector: '.download-times', count: 1 }, { selector: '[data-timeline]', count: 1 }], texts: MARKS },
+  // 펼친 목록과 그 아래 막대만(목록의 높이는 420까지라 세 묶음이 다 보이게 받는 중은 하나다)
+  { name: 'shot-jobs', scene: JOBS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 418, width: APP_W, height: 482 }, inside: [{ selector: 'section.surface', count: 3 }], texts: [TITLES.a, TITLES.b, TITLES.c] },
+  { name: 'shot-jobs-active', scene: RESUME, viewport: { width: APP_MIN_W, height: 720 }, clip: { x: APP_X, y: 395, width: CROP_W, height: 258 }, inside: [], texts: [TITLES.a, TITLES.d], hide: ['.list h3', 'article button'] },
+  { name: 'shot-editors', scene: EDITORS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: 448, width: CROP_W, height: 158 }, inside: [], texts: ['편집자 하나', '편집자 둘'] },
+  { name: 'shot-editors-narrow', scene: EDITORS, viewport: { width: 340, height: 900 }, clip: { x: 20, y: 432, width: 300, height: 190 }, inside: [], texts: ['편집자 하나', '편집자 둘'] },
+  { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: 900 }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 2 }] },
+  { name: 'shot-login', scene: LOGIN, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: 424 }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }, { selector: 'section.surface', count: 1 }], texts: ['치지직으로 로그인'] },
+  { name: 'shot-login-narrow', scene: LOGIN, viewport: { width: NARROW_VW, height: 600 }, clip: { x: NARROW_X, y: 0, width: NARROW_W, height: 504 }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }, { selector: 'section.surface', count: 1 }], texts: ['치지직으로 로그인'] },
+  { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: 204 }, inside: [{ selector: '[role="menu"]', count: 1 }], texts: [CHANNEL, OTHER.channelName, '로그아웃…'] },
 ];
 
-/** WebP 품질(0~1). 글자 가장자리가 번지지 않는 값 중 예산(합계 800 KiB) 안에 드는 값(6회차 그림 여섯에서 0.9 → 0.88) */
-const QUALITY = 0.88;
+/** WebP 품질(0~1). 글자 가장자리가 번지지 않는 값 중 예산안에 드는 값(6회차에 0.9 → 0.88, 2026-12-28에 채널 화면·화질 그림을 더하며 0.86) */
+const QUALITY = 0.86;
 const T0 = new Date('2026-10-04T22:30:00+09:00');
 const NOW = Math.floor(T0.getTime() / 1000);
 const ASSETS = new URL('../assets/', import.meta.url);
@@ -256,7 +282,7 @@ for (const shot of SHOTS) {
       expect(await page.evaluate(() => devicePixelRatio), '기기 배율 2.5').toBe(SCALE);
       // 잘림 값 재기(APP_SHOTS_MEASURE=1): 요소 상자를 찍고 전체 화면만 남긴다(그림 파일은 쓰지 않는다)
       if (process.env.APP_SHOTS_MEASURE === '1') {
-        const sel = ['form.urlbar', '.list h2', 'article', '.video-card', 'h1', 'h2', 'main button', 'section.surface', '[role="menu"]', 'header', '[data-timeline]', '.track', '.range-length', 'dialog input', '[role="dialog"] input', '[role="dialog"] button', '.stage'];
+        const sel = ['form.urlbar', '.list h2', 'article', '.video-card', 'h1', 'h2', 'main button', 'section.surface', '[role="menu"]', 'header', '[data-timeline]', '.track', '.range-length', 'dialog input', '[role="dialog"] input', '[role="dialog"] button', '.stage', '.download-panel', '.bar-row', '[role="dialog"]', '.download-length', '[role="dialog"] .help'];
         const rects = await page.evaluate((ss) => ss.map((q) => [q, [...document.querySelectorAll(q)].slice(0, 4).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; })]), sel);
         console.log(`measure ${shot.name}-${scheme} ${JSON.stringify(rects)}`);
         mkdirSync(PNG_DIR, { recursive: true });

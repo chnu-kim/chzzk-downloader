@@ -15,6 +15,29 @@ function rule(file: string, selector: string): string {
 }
 
 describe('스타일 회귀', () => {
+  // 갤러리와 함께 만들면(CHZZK_GALLERY=1, 화면 시험이 쓰는 빌드) 둘이 같이 쓰는 CSS가 한 묶음으로 먼저 실린다.
+  // 화면별 파일이 갤러리에 없으면 layout.css보다 늦게 실려 좁은 창 규칙을 덮는다
+  it.each(['app-v2', 'download', 'files', 'home', 'live', 'guide'])('%s.css는 앱과 갤러리 모두에서 layout.css보다 먼저 싣는다', (name) => {
+    for (const entry of ['./main.ts', './gallery/main.ts']) {
+      const src = readFileSync(fileURLToPath(new URL(entry, import.meta.url)), 'utf8');
+      const at = src.search(new RegExp(`^import '[./]+/styles/${name}\\.css'`, 'm'));
+      expect(at, entry).toBeGreaterThan(-1);
+      expect(at, entry).toBeLessThan(src.indexOf('/styles/layout.css'));
+    }
+  });
+
+  // 낮은 창에서 목록을 펼치면 .main은 0까지 줄어야 한다. 안여백은 줄지 않아 아래 막대가 창 밖으로 밀리고 문서가 스크롤됐다
+  it('토스트 자리는 .main의 안여백이 아니라 .toast-room의 높이와 바깥 여백이다', () => {
+    expect(rule('./App.svelte', '.main.has-toast')).not.toMatch(/(^|\s)padding/);
+    expect(rule('./App.svelte', '.toast-room')).toMatch(/margin-bottom:\s*calc\(2 \* var\(--edge\)\)/);
+  });
+
+  it('확대한 타임라인의 범위 막대는 누름 자리가 24다(보이는 막대와 링은 틈 8 안)', () => {
+    const file = './lib/components/download/EditorTimeline.svelte';
+    expect(rule(file, '.bar')).toMatch(/height:\s*var\(--space-24\)/);
+    expect(rule(file, '.bar::after')).toMatch(/height:\s*var\(--space-8\)/);
+  });
+
   it('작업 항목은 overflow로 깎지 않는다([⋯] 메뉴가 잘리고 항목 안이 스크롤됐다)', () => {
     expect(rule('./lib/components/jobs/JobItem.svelte', '.item')).not.toMatch(/overflow\s*:\s*(hidden|clip|auto|scroll)/);
   });

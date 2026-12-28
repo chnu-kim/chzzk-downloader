@@ -6,8 +6,9 @@
 import type { Locator, Page } from '@playwright/test';
 import type { AppError, ErrorCode } from '../src/lib/bindings';
 import { resolved } from '../src/test/fixtures';
-import { t } from './copy';
-import { expect, test, type App } from './fixtures';
+import { t, tRegex } from './copy';
+import { expect, openDownload, test, type App } from './fixtures';
+import { expectBlocked, timeOf, toRange } from './window';
 
 const SLOT_ID = 'url-status-slot';
 const ERR_URL = 'https://chzzk.naver.com/video/5555555';
@@ -46,7 +47,8 @@ async function systemColor(page: Page, name: string) {
 async function flipInvalid(input: Locator) {
   return input.evaluate((el) => {
     const px = (v: string) => parseFloat(v) || 0;
-    const box = el.parentElement?.classList.contains('field-wrap') ? el.parentElement : el;
+    // 테두리는 칸이나 칸을 품은 상자(비밀 칸, 위 막대의 주소 칸)가 진다
+    const box = el.closest('.field-wrap, .topbar .urlbar') ?? el;
     const take = () => {
       const r = el.getBoundingClientRect();
       const cs = getComputedStyle(el);
@@ -127,8 +129,11 @@ test.describe('T18.5 앱 화면(forced): 뒤집기 글자 자리·오류 글 간
     expect(r.dx).toBeLessThanOrEqual(0.5);
     expect(r.dy).toBeLessThanOrEqual(0.5);
     const gap = await app.page.evaluate((id) => {
-      const field = document.getElementById('url-input')!.getBoundingClientRect();
-      const notice = document.getElementById(id)!.querySelector('.notice')!.getBoundingClientRect();
+      const field = document.getElementById('url-input')!.closest('.urlbar')!.getBoundingClientRect();
+      // 오류 글은 칸 바로 아래 뜬 면이 품는다: 면의 윗변까지다
+      const slot = document.getElementById(id)!;
+      if (!slot.querySelector('.notice')) throw new Error('오류 글이 없다');
+      const notice = slot.getBoundingClientRect();
       const space8 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-8'));
       return { gap: notice.top - field.bottom, space8 };
     }, SLOT_ID);
@@ -157,22 +162,26 @@ test.describe('T18.5 앱 화면(forced): 뒤집기 글자 자리·오류 글 간
     const R = resolved();
     await app.page.emulateMedia({ forcedColors: 'active' });
     await app.open({ resolve: { [R.url]: R } });
-    await load(app, R.url);
-    await app.page.getByRole('button', { name: t('range.edit.label') }).click();
-    const dialog = app.page.getByRole('dialog', { name: t('rangeEditor.title') });
-    await dialog.waitFor();
-    const start = dialog.getByRole('textbox', { name: t('range.start') });
+    const dialog = await openDownload(app, R.url);
+    await toRange(app.page);
+    const [start, end] = [timeOf(app.page, 'start'), timeOf(app.page, 'end')];
+    await start.fill('0:10:00');
+    await start.press('Tab');
+    await expect(dialog.locator('.picked')).toHaveCount(1);
     await start.fill('열시');
-    await dialog.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
+    // 고치는 중에는 말하지 않고, 칸을 떠나 정해졌을 때 알린다
+    await expect(start).not.toHaveAttribute('aria-invalid');
+    await start.press('Tab');
     await expect(start).toHaveAttribute('aria-invalid', 'true');
-    await expect(dialog.getByRole('textbox', { name: t('range.end') })).not.toHaveAttribute('aria-invalid');
+    await expect(end).not.toHaveAttribute('aria-invalid');
+    await expectBlocked(app.page);
     const r = await flipInvalid(start);
     expect(r.bad.border.w).toEqual(['2px', '2px', '2px', '2px']);
     expect(r.dx).toBeLessThanOrEqual(0.5);
     expect(r.dy).toBeLessThanOrEqual(0.5);
-    // 오류 동안 띠 없음·도움말 남음(DC-18 ④)
-    await expect(dialog.locator('.band')).toHaveCount(0);
-    await expect(dialog.getByText(t('range.help.unknown'))).toBeVisible();
+    // 오류 동안 고른 띠가 없고, 안내 줄이 고칠 방법을 말한다(DC-18 ④)
+    await expect(dialog.locator('.picked')).toHaveCount(0);
+    await expect(dialog.getByText(tRegex('range.error.format'))).toBeVisible();
   });
 });
 
@@ -200,8 +209,9 @@ test('T18.7 x-resolve-error-auth: 주소 칸 aria-invalid 없음·aria-described
   await expect(input).toHaveAttribute('aria-describedby', SLOT_ID);
   await expect(input).toHaveValue(ERR_URL);
   await expect(input).not.toBeFocused();
-  // 상태 칸은 주소 칸 바로 아래 한 자리(DC-29)다: 오류 알림을 품는다
-  await expect(slot.getByRole('alert').or(slot.getByRole('status')).first()).toBeVisible();
+  // 상태 칸은 주소 칸 바로 아래 뜨는 면이다: 오류 알림을 품는다
+  const notice = slot.locator('.notice');
+  await expect(notice.getByRole('alert').or(notice.getByRole('status'))).toBeVisible();
 });
 
 /** 칸(들)의 아랫변 중 가장 아래 → 오류 글(Notice) 윗변. 칸 둘이 한 행이면 행 아래에서 잰다(사양 모순 절 1) */
@@ -251,19 +261,18 @@ test.describe('T18.5 오류 글 간격: 칸 아랫변 → 오류 글 윗변 ≤ 
   test('구간 칸: 칸 행 아래 오류 글', async ({ app }) => {
     const R = resolved();
     await app.open({ resolve: { [R.url]: R } });
-    await load(app, R.url);
-    await app.page.getByRole('button', { name: t('range.edit.label') }).click();
-    const dialog = app.page.getByRole('dialog', { name: t('rangeEditor.title') });
-    await dialog.waitFor();
-    const start = dialog.getByRole('textbox', { name: t('range.start') });
-    const end = dialog.getByRole('textbox', { name: t('range.end') });
+    const dialog = await openDownload(app, R.url);
+    await toRange(app.page);
+    const [start, end] = [timeOf(app.page, 'start'), timeOf(app.page, 'end')];
     await start.fill('열시');
-    await dialog.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
+    await start.press('Tab');
     await expect(start).toHaveAttribute('aria-invalid', 'true');
-    const g = await gapBelow([start, end], dialog.locator('.range-error .notice'));
-    // 구간 오류는 칸 아래 오류 글이 아니라 알림 상자라 카드 알림과 같은 위 간격 --space-12다(decisions 개정 22 visual-4가 이 칸의 ≤ --space-8을 대신한다)
-    const space12 = await app.page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-12')));
-    expect(space12).toBe(12);
-    expect(Math.abs(g.gap - space12)).toBeLessThanOrEqual(0.5);
+    // 알림 상자가 아니라 칸 아래의 안내 줄이 오류로 바뀐다: 칸 아래 오류 글과 같은 간격이다
+    const line = dialog.locator(`[id="${await start.getAttribute('aria-describedby')}"]`);
+    await expect(line).toHaveText(tRegex('range.error.format'));
+    await expect(line).toBeVisible();
+    const g = await gapBelow([start, end], line);
+    expect(g.gap).toBeGreaterThanOrEqual(0);
+    expect(g.gap).toBeLessThanOrEqual(g.space8);
   });
 });

@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runGate } from './allow.mjs';
-import { deckEntries, exprEnd, matchClose, tokenize } from './copy.mjs';
+import { KO_PARTS, deckEntries, exprEnd, matchClose, tokenize } from './copy.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const FAMILIES = ['DI'];
@@ -303,6 +303,8 @@ function actionOf(file, usage) {
     const open = text.lastIndexOf('{', usage.index);
     const close = text.indexOf('}', usage.index);
     win = open >= 0 && close > open ? text.slice(open, close) : '';
+    // 상태 배지다: 아이콘은 동작이 아니라 상태를 그린다
+    if (/\btone:/.test(win) && !/\bonclick\b/.test(win)) return null;
   } else if (start < 0) {
     return null;
   } else {
@@ -322,11 +324,11 @@ function actionOf(file, usage) {
 }
 
 function di4(root, files, v) {
-  const koText = readText(root, PATHS.ko);
+  const koTexts = [PATHS.ko, ...KO_PARTS].map((rel) => readText(root, rel));
   const wText = readText(root, PATHS.workerCopy);
   // 키가 달라도 보이는 글자가 같으면 같은 동작이다(common.close = card.close = "닫기")
   const values = new Map();
-  for (const text of [koText, wText]) {
+  for (const text of [...koTexts, wText]) {
     if (text === null) continue;
     for (const e of deckEntries(text)) if (!values.has(e.key)) values.set(e.key, e.value);
   }
@@ -337,6 +339,8 @@ function di4(root, files, v) {
       const action = actionOf(f, u);
       if (action === null) continue;
       const label = values.get(action) ?? action;
+      // 접근 이름의 틀이다: 동작은 끼워 넣는 말이라 여기서 알 수 없다(revealLabel을 바로 쓴 자리와 같다)
+      if (action.startsWith('a11y.') && label.includes('{action}')) continue;
       if (!byIcon.has(u.icon)) byIcon.set(u.icon, { first: u, actions: new Map() });
       const rec = byIcon.get(u.icon);
       if (!rec.actions.has(label)) rec.actions.set(label, `${u.file}:${u.line}`);

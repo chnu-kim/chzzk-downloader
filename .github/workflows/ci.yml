@@ -237,7 +237,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -333,7 +333,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -378,7 +378,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -426,6 +426,65 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: ratchet-measurements-tests-app-${{ matrix.os }}
+          path: target/ci/measure/tests.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # macOS 검사는 작업 하나로 묶는다(rust·release-selftest·tauri-clippy·tauri). 무료 macOS 러너는 동시에 몇 개만 배정돼, 셋으로 나누면
+  # 배정을 세 번 기다리다 "not acquired by Runner"로 취소됐다(cicd.md 구현 중 변경 140). 같은 target을 이어 써 컴파일도 한 번이다
+  macos:
+    name: macos
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read # checkout
+    steps:
+      - name: disable autocrlf
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: rust
+        run: node scripts/ci/run.mjs rust
+      - name: release-selftest
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run.mjs release-selftest
+      - name: tauri-clippy
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run.mjs tauri-clippy
+      - name: tauri
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run.mjs tauri
+      # chzzk-app 테스트 수 ratchet(tests.app.<os>). tauri gate의 테스트 빌드를 다시 쓴다. tauri-build보다 먼저 돈다: tauri CLI가
+      # 빌드에 주는 환경 변수(macOS MACOSX_DEPLOYMENT_TARGET 등)가 cc 빌드 스크립트를 다시 돌게 해 테스트 빌드가 무효가 된다
+      - name: test-count-app
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run.mjs test-count-app
+      - name: tauri-build
+        run: node scripts/ci/run.mjs tauri-build
+      # 방금 만든 debug 바이너리를 --smoke로 띄운다(dist 로드·CSP·IPC, 60초 안 exit 0 + 마커)
+      - name: smoke-bin
+        run: node scripts/ci/run.mjs smoke-bin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ratchet-measurements-tests-app-macos-latest
           path: target/ci/measure/tests.json
           retention-days: 7
           if-no-files-found: ignore
@@ -968,7 +1027,7 @@ jobs:
   # needs는 ci.yml의 다른 모든 작업이다(parity가 강제).
   ci-ok:
     name: ci-ok
-    needs: [changes, lint, scripts-windows, supply, rust, frontend, worker, tauri-clippy, tauri, coverage, bundle-linux, bundle-windows, smoke-install-linux, bundle]
+    needs: [changes, lint, scripts-windows, supply, rust, frontend, worker, tauri-clippy, tauri, macos, coverage, bundle-linux, bundle-windows, smoke-install-linux, bundle]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -985,7 +1044,7 @@ jobs:
           || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
           || (github.event_name != 'pull_request' && contains(needs.*.result, 'skipped'))
           || (needs.changes.outputs.app != 'false'
-          && (needs.supply.result == 'skipped' || needs.rust.result == 'skipped' || needs.tauri-clippy.result == 'skipped' || needs.tauri.result == 'skipped' || needs.coverage.result == 'skipped' || needs.bundle-linux.result == 'skipped' || needs.smoke-install-linux.result == 'skipped'))
+          && (needs.supply.result == 'skipped' || needs.rust.result == 'skipped' || needs.tauri-clippy.result == 'skipped' || needs.tauri.result == 'skipped' || needs.macos.result == 'skipped' || needs.coverage.result == 'skipped' || needs.bundle-linux.result == 'skipped' || needs.smoke-install-linux.result == 'skipped'))
           || (needs.changes.outputs.frontend != 'false'
           && (needs.frontend.result == 'skipped'))
           || (needs.changes.outputs.worker != 'false'

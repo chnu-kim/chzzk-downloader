@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DELEGATED_VIDEO_NO, HLS_VIDEO_NO, OTHER_VIDEO_NO, STUB_HANDLE } from './e2e-fixture-server.mjs';
+import { DELEGATED_VIDEO_NO, HLS_VIDEO_NO, OTHER_VIDEO_NO, OWN_CHANNEL_ID, STUB_HANDLE } from './e2e-fixture-server.mjs';
 import { cliExeFor, isWindowVisible, judge, judgeCli, judgeWorker, pickWindowsDriver, until } from './e2e-native.mjs';
 
 // golden이 둘이다: 본인 채널·맡은 채널(`©ART`·`©cmt`가 달라 바이트가 다르다)
 const EXP = { own: { sha256: 'a'.repeat(64), bytes: 10 }, delegated: { sha256: 'b'.repeat(64), bytes: 12 } };
 const LOG = [
+  `/service/v1/channels/${OWN_CHANNEL_ID}/videos`,
   `/service/v2/videos/${HLS_VIDEO_NO}`,
   `/service/v2/videos/${OTHER_VIDEO_NO}`,
   `/service/v2/videos/${DELEGATED_VIDEO_NO}`,
@@ -126,6 +127,11 @@ test('judge가 다른 채널 info 요청을 요구한다', () => {
   assert.equal(judge(OK, without, EXP).length, 1);
 });
 
+test('judge가 채널 홈의 영상 목록 요청을 요구한다', () => {
+  const without = LOG.filter((l) => !l.path.endsWith(`/channels/${OWN_CHANNEL_ID}/videos`));
+  assert.equal(judge(OK, without, EXP).length, 1);
+});
+
 test('judgeWorker: start 201·login 303·redeem 200 각 1번·오류 응답 없음. /update는 보지 않는다', () => {
   const w = (method, path, status) => ({ method, path, status });
   const good = [w('POST', '/auth/start', 201), w('GET', `/auth/login/${STUB_HANDLE}`, 303), w('POST', '/auth/redeem', 200), w('GET', '/update/0.1.0', 204)];
@@ -138,10 +144,10 @@ test('judgeWorker: start 201·login 303·redeem 200 각 1번·오류 응답 없�
   assert.deepEqual(judgeWorker([...good, w('GET', '/update/0.1.0', 404)]), []);
 });
 
-test('CARD_DOWNLOAD_XPATH: 버튼 전체 글자가 아니라 이름 글자 노드로 찾는다(단축키 표시가 라벨 span 안에 붙는다)', async () => {
-  const { CARD_DOWNLOAD_XPATH } = await import('./e2e-native.mjs');
-  assert.match(CARD_DOWNLOAD_XPATH, /\/\/button\[\.\/\/text\(\)\[normalize-space\(\.\)='다운로드'\]\]$/);
-  assert.match(CARD_DOWNLOAD_XPATH, /section\[contains\(@class,'card'\)\]/);
+test('WINDOW_DOWNLOAD_XPATH: 버튼 전체 글자가 아니라 이름 글자 노드로 찾는다(단축키 표시가 라벨 span 안에 붙는다)', async () => {
+  const { WINDOW_DOWNLOAD_XPATH } = await import('./e2e-native.mjs');
+  assert.match(WINDOW_DOWNLOAD_XPATH, /\/\/button\[\.\/\/text\(\)\[normalize-space\(\.\)='다운로드'\]\]$/);
+  assert.match(WINDOW_DOWNLOAD_XPATH, /^\/\/\*\[@role='dialog'\]/);
 });
 
 test('셀렉터의 한글이 ko.ts 값과 같다(card.download·auth.login·auth.pending.body)', async () => {

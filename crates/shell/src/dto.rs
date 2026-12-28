@@ -11,8 +11,8 @@
 //!   늘면 컴파일이 깨져, 그 필드를 경계 너머로 보낼지 정하게 한다.
 
 use chzzk_core::{
-    ContentKind, ContentMeta, ContentRef, DuplicatePolicy, LegacyImport, Phase, Platform,
-    PlaybackKind, Progress, Quality, RecentKind, RecentVod, Resolved, TextScale, Theme, TimeRange,
+    ContentKind, ContentMeta, ContentRef, DuplicatePolicy, Guide, LegacyImport, Phase, Platform,
+    PlaybackKind, Progress, Quality, Resolved, TextScale, Theme, TimeRange,
     naming::{FileNameTemplate, default_filename, render_filename, suggested_stem},
 };
 use serde::{Deserialize, Deserializer, Serialize};
@@ -23,6 +23,8 @@ use crate::auth::{
 };
 use crate::chat::{ChatStateDto, SubtitleFormatTs};
 use crate::error::AppError;
+use crate::library::{LibraryRecord, LiveInfo, Origin};
+use crate::library_files::drive_of;
 use chzzk_core::chat::SubtitleFormat;
 
 // ---------------------------------------------------------------------------
@@ -138,27 +140,6 @@ impl From<Theme> for ThemeTs {
             Theme::System => ThemeTs::System,
             Theme::Light => ThemeTs::Light,
             Theme::Dark => ThemeTs::Dark,
-        }
-    }
-}
-
-/// `chzzk_core::RecentKind`의 TS 모양(프런트 배지 `vod`·`rewind`·`clip`과 같은 이름).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename = "RecentKind")]
-pub enum RecentKindTs {
-    Vod,
-    Rewind,
-    Clip,
-}
-
-impl From<RecentKind> for RecentKindTs {
-    /// 빠짐없는 match.
-    fn from(k: RecentKind) -> Self {
-        match k {
-            RecentKind::Vod => RecentKindTs::Vod,
-            RecentKind::Rewind => RecentKindTs::Rewind,
-            RecentKind::Clip => RecentKindTs::Clip,
         }
     }
 }
@@ -470,7 +451,6 @@ pub struct Features {
 #[serde(rename_all = "camelCase")]
 pub struct LegacyCandidate {
     pub dir: String,
-    pub recent_count: u32,
     pub has_cookies: bool,
     /// 옛 쿠키가 있지만 옛 설정의 '성인 컨텐츠'가 꺼져 있어 가져오면 사용이 꺼진 채 들어온다.
     /// 매핑은 core.md 결정 그대로이고 안내용 읽기 전용 표시다(app.md 구현 중 변경 130).
@@ -481,7 +461,6 @@ pub struct LegacyCandidate {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct LegacyImportDto {
-    pub recent_count: u32,
     pub has_cookies: bool,
     pub warnings: Vec<String>,
 }
@@ -489,7 +468,6 @@ pub struct LegacyImportDto {
 impl From<&LegacyImport> for LegacyImportDto {
     fn from(l: &LegacyImport) -> Self {
         LegacyImportDto {
-            recent_count: count_u32(l.settings.recent_vods.len()),
             has_cookies: l.cookies.is_some(),
             warnings: l.warnings.clone(),
         }
@@ -510,8 +488,6 @@ pub struct SettingsDto {
     pub use_naver_cookies: bool,
     pub naver_cookies_saved: bool,
     pub last_quality_label: Option<String>,
-    pub last_url: Option<String>,
-    pub recent_vods: Vec<RecentVodDto>,
     pub segment_concurrency: u8,
     /// 동시 다운로드 수(1~3, 기본 2). §16
     pub max_parallel_downloads: u8,
@@ -550,6 +526,39 @@ pub struct SettingsDto {
     pub last_ask_folder: Option<String>,
     /// 시간대별 속도 제한(f7 DC-F7.2). 끈 상태에서도 값이 남는다
     pub rate_window: RateWindowDto,
+    /// 처음 안내 카드를 어느 말로 띄울지(`done` = 띄우지 않는다)
+    pub guide: GuideState,
+    /// 닉네임 말풍선을 이미 봤다
+    pub guide_tip_seen: bool,
+}
+
+/// 처음 안내 카드의 상태.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum GuideState {
+    /// 처음 설치했다
+    Installed,
+    /// 이 안내가 없던 버전에서 올라왔다
+    Updated,
+    /// 답했다. 다시 띄우지 않는다
+    Done,
+}
+
+impl From<Guide> for GuideState {
+    fn from(g: Guide) -> Self {
+        match g {
+            Guide::Installed => GuideState::Installed,
+            Guide::Updated => GuideState::Updated,
+            Guide::Done => GuideState::Done,
+        }
+    }
+}
+
+/// `SettingsPatch.guide`가 받는 값. 답한 것을 되돌리는 값은 없다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum GuideAnswer {
+    Done,
 }
 
 /// 시간대별 속도 제한(코어 `RateWindow` 미러, f7 DC-F7.2·F7.3). 시각은 자정부터 분(현지 시각)이고 `[start, end)`,
@@ -595,30 +604,6 @@ pub struct RateWindowPatch {
     #[serde(default)]
     #[ts(as = "Option<Option<u64>>", optional)]
     pub total_rate_limit: Nullable<u64>,
-}
-
-/// 최근 VOD 한 항목.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct RecentVodDto {
-    pub url: String,
-    pub title: String,
-    /// 종류(옛 항목은 없다)
-    #[ts(as = "Option<RecentKindTs>")]
-    pub kind: Option<RecentKind>,
-    /// 방송·공개 날짜(API 문자열 그대로, 프런트 format이 읽는다). 옛 항목은 없다
-    pub date: Option<String>,
-}
-
-impl From<&RecentVod> for RecentVodDto {
-    fn from(r: &RecentVod) -> Self {
-        RecentVodDto {
-            url: r.url.clone(),
-            title: r.title.clone(),
-            kind: r.kind,
-            date: r.date.clone(),
-        }
-    }
 }
 
 /// `update_settings` 인자. 없는 키는 바꾸지 않는다.
@@ -695,10 +680,14 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[ts(optional)]
     pub rate_window: Option<RateWindowPatch>,
-    /// 최근 영상에서 이 주소의 항목을 지운다(홈 최근 목록의 [지우기], app.md 구현 중 변경 963). 없는 주소는 무동작
+    /// 처음 안내 카드에 답했다
     #[serde(default)]
     #[ts(optional)]
-    pub remove_recent: Option<String>,
+    pub guide: Option<GuideAnswer>,
+    /// 닉네임 말풍선을 봤다. `false`는 `invalidInput`이다
+    #[serde(default)]
+    #[ts(type = "true", optional)]
+    pub guide_tip_seen: Option<bool>,
 }
 
 /// 키 없음·`null`·값을 구분하는 패치 필드. `#[serde(default)]`와 함께 써야 키 없음이 `Keep`이 된다.
@@ -728,8 +717,8 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Nullable<T> {
 // resolve
 // ---------------------------------------------------------------------------
 
-/// `resolve` 결과. 서명 URL은 없다.
-#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+/// `resolve` 결과. 서명 URL은 없다. `Debug`는 그림 주소를 찍지 않는다.
+#[derive(Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedDto {
     /// 정규화된 입력 주소
@@ -746,6 +735,23 @@ pub struct ResolvedDto {
     /// 파일 이름 규칙(기본은 `default_filename`)으로 만든 이름에서 `.mp4`를 뗀 것
     pub suggested_file_name: String,
     pub ownership: Ownership,
+    /// `<img>`가 읽을 앱 전용 주소. 그림이 없으면 `null`
+    pub thumb: Option<String>,
+}
+
+impl std::fmt::Debug for ResolvedDto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResolvedDto")
+            .field("url", &self.url)
+            .field("content", &self.content)
+            .field("meta", &self.meta)
+            .field("playback_kind", &self.playback_kind)
+            .field("qualities", &self.qualities)
+            .field("default_quality_index", &self.default_quality_index)
+            .field("suggested_file_name", &self.suggested_file_name)
+            .field("ownership", &self.ownership)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ResolvedDto {
@@ -775,6 +781,7 @@ impl ResolvedDto {
             default_quality_index: count_u32(r.default_quality(last_quality_label)),
             suggested_file_name,
             ownership,
+            thumb: None,
         }
     }
 }
@@ -1075,6 +1082,10 @@ pub struct EnqueueRequest {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub scheduled_at: Option<u64>,
+    /// 생방송만: 사용자가 화면에서 보고 고른 방송의 번호. 그 사이 다른 방송이 켜졌으면 `notLive`다. 없으면 조회한 방송이다
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub live_id: Option<u64>,
 }
 
 /// 완성 파일이 이미 있을 때.
@@ -1172,6 +1183,17 @@ pub struct JobDto {
     /// 예약 받기의 시작 시각(UTC unix 초, f7 DC-F7.5). `queued`면 예약 대기, `paused`면 놓친 예약("예약 시각 지남").
     /// 예약이 없으면 null. 표시만 현지 시각으로 바꾼다(D49)
     pub scheduled_at: Option<u64>,
+    /// 카드와 작업을 잇는 열쇠. `url` 글자를 견주지 않는다
+    #[ts(as = "ContentRefTs")]
+    pub content: ContentRef,
+    /// 녹화한 방송의 번호. 모르거나 녹화가 아니면 null
+    pub live_id: Option<u64>,
+    /// `<img>`가 읽을 앱 전용 주소. 그림이 없으면 null
+    pub thumb: Option<String>,
+    /// 방송 시작 시각(치지직이 준 문자열 그대로, KST). 모르면 null
+    pub broadcast_at: Option<String>,
+    /// 녹화의 첫 조각을 받은 시각(unix 초). 녹화가 아니거나 아직이면 null
+    pub recording_started_at: Option<u64>,
 }
 
 /// 웹뷰 엔진 기능 검사(platform §5, `frontend_ready`의 인자). 하나라도 false면 프런트가 경고 배너를 띄운다.
@@ -1678,6 +1700,231 @@ pub struct ChannelLiveStatusDto {
     pub channel_id: String,
     /// 방송 중이 아니면 `null`
     pub live: Option<ChannelLiveDto>,
+}
+
+// ---------------------------------------------------------------------------
+// 받은 기록(channel-library.md §5)
+// ---------------------------------------------------------------------------
+
+/// 받은 기록이 어떻게 생겼는가.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryOriginDto {
+    /// 올라온 영상·클립을 다운로드했다
+    Downloaded,
+    /// 생방송을 녹화했다
+    Recorded,
+    /// 폴더에서 찾았다
+    Linked,
+}
+
+impl From<Origin> for LibraryOriginDto {
+    /// 빠짐없는 match. 기록에 갈래가 늘면 여기서 컴파일이 깨진다.
+    fn from(o: Origin) -> Self {
+        match o {
+            Origin::Downloaded => LibraryOriginDto::Downloaded,
+            Origin::Recorded => LibraryOriginDto::Recorded,
+            Origin::Linked => LibraryOriginDto::Linked,
+        }
+    }
+}
+
+/// 녹화한 기록에만 있는 정보.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryLiveDto {
+    /// 방송 번호
+    pub live_id: Option<u64>,
+    /// 첫 영상 조각을 받은 시각(unix 초)
+    pub started_at: Option<u64>,
+    pub end: Option<LiveEndDto>,
+}
+
+impl From<LiveInfo> for LibraryLiveDto {
+    fn from(l: LiveInfo) -> Self {
+        let LiveInfo {
+            live_id,
+            started_at,
+            end,
+        } = l;
+        LibraryLiveDto {
+            live_id,
+            started_at,
+            end,
+        }
+    }
+}
+
+/// `list_library`의 항목: 받은 파일 하나의 기록. `Debug`는 제목·채널·경로를 찍지 않는다.
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryRecordDto {
+    pub id: u64,
+    /// 이 기록을 만든 작업. 폴더에서 찾은 기록은 null
+    pub job_id: Option<u64>,
+    #[ts(as = "ContentRefTs")]
+    pub content: ContentRef,
+    pub channel_id: Option<String>,
+    pub channel_name: String,
+    pub title: String,
+    pub origin: LibraryOriginDto,
+    #[ts(as = "PlaybackKindTs")]
+    pub playback_kind: PlaybackKind,
+    /// `linked`는 화질을 모른다(빈 글)
+    pub quality_label: String,
+    pub audio_only: bool,
+    /// 없으면 전체
+    pub range: Option<TimeRangeDto>,
+    /// 일부인데 시각을 모른다
+    pub range_unknown: bool,
+    pub output: String,
+    /// Windows는 `D:`나 `\\서버\공유`, 그 밖은 외장 볼륨 이름. 내장이면 null
+    pub drive: Option<String>,
+    pub bytes: Option<u64>,
+    /// unix 초
+    pub finished_at: u64,
+    /// 방송 시작 시각(받은 문자열 그대로)
+    pub broadcast_at: Option<String>,
+    /// 영상이 올라온 시각(받은 문자열 그대로)
+    pub published_at: Option<String>,
+    pub duration_secs: Option<f64>,
+    pub live: Option<LibraryLiveDto>,
+    /// 그 경로의 파일이 다른 영상으로 바뀌었다
+    pub replaced: bool,
+    /// 저장해 둔 그림의 앱 전용 주소
+    pub thumb: Option<String>,
+    /// 같은 방송으로 이은 영상 번호
+    pub linked_video: Option<u64>,
+}
+
+impl std::fmt::Debug for LibraryRecordDto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LibraryRecordDto")
+            .field("id", &self.id)
+            .field("origin", &self.origin)
+            .field("finished_at", &self.finished_at)
+            .finish_non_exhaustive()
+    }
+}
+
+impl From<&LibraryRecord> for LibraryRecordDto {
+    /// `thumb`는 기록에 없는 값이라 비워 둔다(`App::list_library`가 채운다).
+    fn from(r: &LibraryRecord) -> Self {
+        // `..` 없이 분해한다. 기록에 필드가 늘면 여기서 컴파일이 깨진다.
+        let LibraryRecord {
+            id,
+            job_id,
+            content,
+            channel_id,
+            channel_name,
+            title,
+            playback_kind,
+            broadcast_at,
+            published_at,
+            duration_secs,
+            quality_label,
+            audio_only,
+            range,
+            output,
+            bytes,
+            finished_at,
+            origin,
+            live,
+            replaced,
+            linked_video,
+            range_unknown,
+            earlier: _,
+        } = r;
+        LibraryRecordDto {
+            id: *id,
+            job_id: (*job_id != 0).then_some(*job_id),
+            content: content.clone(),
+            channel_id: channel_id.clone(),
+            channel_name: channel_name.clone(),
+            title: title.clone(),
+            origin: (*origin).into(),
+            playback_kind: *playback_kind,
+            quality_label: quality_label.clone(),
+            audio_only: *audio_only,
+            range: range.map(TimeRangeDto::from),
+            range_unknown: *range_unknown,
+            output: output.to_string_lossy().into_owned(),
+            drive: drive_of(output, Platform::current()).map(|d| d.label),
+            bytes: *bytes,
+            finished_at: *finished_at,
+            broadcast_at: broadcast_at.clone(),
+            published_at: published_at.clone(),
+            duration_secs: *duration_secs,
+            live: live.map(LibraryLiveDto::from),
+            replaced: *replaced,
+            thumb: None,
+            linked_video: *linked_video,
+        }
+    }
+}
+
+/// `remove_library_record`의 단계.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryRemoveStage {
+    /// 지울 것으로 표시한다. 목록에서만 빠진다
+    Hold,
+    /// 표시를 푼다
+    Undo,
+    /// 지운다(파일은 둔다)
+    Commit,
+}
+
+/// `check_library_files`가 본 파일 하나.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryFileDto {
+    pub id: u64,
+    pub state: LibraryFileState,
+}
+
+/// 받은 파일이 지금 어떤가.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryFileState {
+    Present,
+    /// 드라이브가 연결되어 있지 않다
+    DriveMissing,
+    Missing,
+    /// 그 자리에 다른 파일이 있다
+    Different,
+    /// 제때 확인하지 못했다. 있다고도 없다고도 말하지 않는다
+    Unknown,
+}
+
+/// `relink_library_file` 결과.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RelinkResultDto {
+    /// 이었다. `others`는 같은 폴더에서 함께 찾은 수
+    Linked { others: u32 },
+    /// 파일 안의 주소가 다른 영상이다
+    OtherVideo,
+    /// 이미 다른 기록의 파일이다
+    Taken,
+}
+
+/// `scan_library_folder` 결과.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResultDto {
+    /// 기록에 더하거나 이은 수
+    pub linked: u32,
+    /// 이미 기록에 있던 수
+    pub already: u32,
+    /// 치지직 주소가 들어 있지 않은 수
+    pub no_address: u32,
+    /// 상한에 걸려 끝까지 보지 못했다
+    pub truncated: bool,
 }
 
 /// 편집자 상태

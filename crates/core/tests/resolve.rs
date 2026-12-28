@@ -427,6 +427,42 @@ async fn no_playback_and_empty_tracks() {
     ));
 }
 
+/// 영상 정보만 읽기: 재생 정보가 없어 `resolve`가 실패하는 성인 영상도 정보를 주고, 요청은 하나뿐이다.
+/// 쿠키는 `resolve`와 같이 켰을 때만 보낸다.
+#[tokio::test]
+async fn video_meta_does_not_need_playback() {
+    for with_cookies in [true, false] {
+        let server = MockServer::start().await;
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&fixture("testdata/hls/video_info.json")).unwrap();
+        v["content"]["liveRewindPlaybackJson"] = serde_json::Value::Null;
+        v["content"]["adult"] = true.into();
+        let body = serde_json::to_vec(&v).unwrap();
+        mount_info(&server, "/service/v2/videos/1", body).await;
+        let c = Chzzk::new(ClientConfig {
+            cookies: with_cookies.then(|| NaverCookies::new("a", "b")),
+            ..config(&server)
+        })
+        .unwrap();
+        assert!(matches!(
+            c.resolve(&video(1)).await,
+            Err(Error::NoPlayback { adult: true })
+        ));
+
+        let meta = c.video_meta(1).await.unwrap();
+        assert_eq!(meta.live_open_date.as_deref(), Some("2026-01-02 12:00:00"));
+        assert_eq!(meta.duration_secs, Some(740.0));
+        assert!(meta.adult);
+        let all = server.received_requests().await.unwrap();
+        assert_eq!(all.len(), 2, "조회마다 요청 하나");
+        assert_eq!(
+            header(&all[1], "cookie"),
+            with_cookies.then_some("NID_AUT=a; NID_SES=b")
+        );
+        assert!(c.video_meta(2).await.is_err());
+    }
+}
+
 /// spec §8.2 SendsHeaders(설계 §4.2로 변경): 쿠키는 켰을 때 API·MPD에만.
 #[tokio::test]
 async fn api_headers_cookie_opt_in() {

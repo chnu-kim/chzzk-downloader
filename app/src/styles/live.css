@@ -1,0 +1,23 @@
+/* 생방송 탭의 지금 방송 줄(app.md 구현 중 변경 988). 한 줄 상태는 data-line을 단다(그림이 없고 접히지 않는다).
+   layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
+   그 밖의 치수는 각 .svelte의 <style>에 둔다. */
+
+.live-now {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  margin-block-end: var(--space-24);
+  padding: var(--space-12);
+}
+.live-now-thumb {
+  /* 136 */
+  width: calc(var(--space-96) + var(--space-40));
+  flex: none;
+}
+.live-now-text {
+  min-width: 0;
+  flex: 1;
+}
+.live-now-actions {
+  flex: none;
+}

@@ -3,7 +3,7 @@
 mod common;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -13,11 +13,11 @@ use chzzk_core::{
 };
 use chzzk_shell::dto::{self, EnqueueRequest, JobStatus, LiveEndDto};
 use chzzk_shell::jobs::{ContentFacts, JobStore};
-use chzzk_shell::library::{Library, LibraryRecord, Origin};
+use chzzk_shell::library::{Health, LIBRARY_VERSION, Library, LibraryRecord, Origin};
 use chzzk_shell::manager::{ClientFn, MAX_FINISHED};
-use chzzk_shell::{DownloadManager, ManagerConfig};
+use chzzk_shell::{DownloadManager, ErrorCode, ManagerConfig};
 use common::fake::{FakeBackend, Script, progress};
-use common::harness::{Harness, live_request, request, settle, until};
+use common::harness::{Harness, live_request, manager, request, settle, unsavable, until};
 
 fn records(m: &DownloadManager<FakeBackend>) -> Vec<Arc<LibraryRecord>> {
     m.library().unwrap().records()
@@ -394,7 +394,7 @@ async fn newer_file_is_never_rewritten() {
     let h = Harness::new(1);
     complete(&h, video(1, "a")).await;
     let mut v = library_json(&h);
-    v["v"] = 2.into();
+    v["v"] = 3.into();
     let body = v.to_string();
     let data = h.dir.path().join("data");
     write(&data, &body);
@@ -417,6 +417,174 @@ async fn newer_file_is_never_rewritten() {
     assert!(backups(&data).is_empty());
 }
 
+/// 앞 형식(1)은 그대로 읽어 이어 쓰고, 다음에 저장할 때 지금 형식이 된다.
+#[tokio::test(start_paused = true)]
+async fn v1_opens_and_is_rewritten_as_v2() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    let before = records(&h.mgr);
+    let mut v = library_json(&h);
+    assert_eq!(v["v"], 2);
+    v["v"] = 1.into();
+    let r = v["records"][0].as_object_mut().unwrap();
+    assert!(r.remove("linkedVideo").is_some() && r.remove("rangeUnknown").is_some());
+    let data = h.dir.path().join("data");
+    write(&data, &v.to_string());
+
+    let l = Library::open(&data);
+    assert_eq!(l.health(), Health::Ok);
+    assert_eq!(l.records(), before);
+    l.hold(before[0].id).unwrap();
+    drop(l);
+
+    let m = h.reopen(1);
+    let id = m.enqueue(video(2, "b"), &h.defaults()).unwrap().id;
+    until("완료", || {
+        m.list()
+            .iter()
+            .any(|j| j.id == id && j.status == JobStatus::Completed)
+    })
+    .await;
+    m.flush();
+    let v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(data.join("library.json")).unwrap()).unwrap();
+    assert_eq!(v["v"], LIBRARY_VERSION);
+    assert_eq!(v["records"].as_array().unwrap().len(), 2);
+    assert!(backups(&data).is_empty());
+}
+
+/// 파일이 있는데 읽지 못했으면 빈 목록이라고 하지 않는다. 다시 부르면 다시 열고, 그 사이 완료한 것도 합친다.
+#[tokio::test(start_paused = true)]
+async fn unreadable_file_is_opened_again() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    complete(&h, video(2, "b")).await;
+    let first = library_json(&h);
+    let data = h.dir.path().join("data");
+    let blocked = Arc::new(AtomicBool::new(true));
+    let library = {
+        let blocked = Arc::clone(&blocked);
+        Library::open_with_io(
+            &data,
+            Arc::new(move |p| match blocked.load(Ordering::SeqCst) {
+                true => Err(std::io::ErrorKind::PermissionDenied.into()),
+                false => std::fs::read(p),
+            }),
+            Arc::new(atomic_write),
+        )
+    };
+    let settings = |e: chzzk_shell::AppError| assert_eq!(e.code, ErrorCode::Settings);
+    settings(library.list().unwrap_err());
+    settings(library.hold(1).unwrap_err());
+    settings(library.require_writable().unwrap_err());
+
+    let fake = FakeBackend::new();
+    let mgr = DownloadManager::open(ManagerConfig {
+        client: Arc::new(move || Arc::clone(&fake)),
+        store: JobStore::new(&data),
+        library: Some(library.clone()),
+        runtime: tokio::runtime::Handle::current(),
+        max_parallel: 1,
+        auto_resume: false,
+        total_rate_limit: None,
+        job_rate_limit: None,
+    })
+    .unwrap();
+    let id = mgr.enqueue(video(3, "c"), &h.defaults()).unwrap().id;
+    until("완료", || {
+        mgr.list()
+            .iter()
+            .any(|j| j.id == id && j.status == JobStatus::Completed)
+    })
+    .await;
+    mgr.flush();
+    settings(library.list().unwrap_err());
+    let on_disk = std::fs::read(data.join("library.json")).unwrap();
+    let on_disk: serde_json::Value = serde_json::from_slice(&on_disk).unwrap();
+    assert_eq!(on_disk, first, "읽지 못한 파일은 고치지 않는다");
+
+    let told = Arc::new(AtomicUsize::new(0));
+    library.set_observer({
+        let told = Arc::clone(&told);
+        Arc::new(move || {
+            told.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+    blocked.store(false, Ordering::SeqCst);
+    let titles: Vec<_> = library
+        .list()
+        .unwrap()
+        .iter()
+        .map(|r| (r.id, r.title.clone()))
+        .collect();
+    let want = [(1, "제목 a"), (2, "제목 b"), (3, "제목 c")];
+    assert_eq!(titles, want.map(|(id, t)| (id, t.to_string())));
+    assert_eq!(told.load(Ordering::SeqCst), 1);
+    library.flush();
+    assert_eq!(Library::open(&data).records().len(), 3);
+}
+
+/// 완료가 목록에서 빠지기 전에 읽지 못했던 기록 파일을 다시 연다: 어디에도 없는 완료가 생기지 않는다.
+#[tokio::test(start_paused = true)]
+async fn waiting_for_writes_opens_an_unreadable_file_again() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    h.mgr.flush();
+    let data = h.dir.path().join("data");
+    let blocked = Arc::new(AtomicBool::new(true));
+    let library = {
+        let blocked = Arc::clone(&blocked);
+        Library::open_with_io(
+            &data,
+            Arc::new(move |p| match blocked.load(Ordering::SeqCst) {
+                true => Err(std::io::ErrorKind::PermissionDenied.into()),
+                false => std::fs::read(p),
+            }),
+            Arc::new(atomic_write),
+        )
+    };
+    assert_eq!(library.health(), Health::Unreadable);
+    library.flush();
+    assert_eq!(library.health(), Health::Unreadable);
+    blocked.store(false, Ordering::SeqCst);
+    library.flush();
+    assert_eq!(library.health(), Health::Ok);
+    assert_eq!(library.records().len(), 1);
+}
+
+/// 지울 것으로 표시하면 목록에서만 빠진다. 디스크는 그대로이고, 바뀐 때만 알린다.
+#[tokio::test(start_paused = true)]
+async fn hold_and_undo_change_only_the_list() {
+    let h = Harness::new(1);
+    let library = h.mgr.library().unwrap().clone();
+    let told = Arc::new(AtomicUsize::new(0));
+    library.set_observer({
+        let (told, library) = (Arc::clone(&told), library.clone());
+        Arc::new(move || {
+            // 잠금 밖에서 부르므로 다시 불러도 된다
+            let _ = library.visible();
+            told.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+    let told = || told.load(Ordering::SeqCst);
+    complete(&h, video(1, "a")).await;
+    until("완료를 알림", || told() == 1).await;
+    let before = library_json(&h);
+    let id = library.visible()[0].id;
+    library.hold(id).unwrap();
+    library.hold(id).unwrap();
+    library.hold(id + 1).unwrap();
+    assert_eq!(told(), 2);
+    assert!(library.visible().is_empty() && library.list().unwrap().is_empty());
+    assert_eq!(library.get(id), None);
+    assert_eq!(library.records().len(), 1);
+    assert_eq!(library_json(&h), before);
+    library.undo(id);
+    library.undo(id);
+    assert_eq!(told(), 3);
+    assert_eq!(library.visible().len(), 1);
+}
+
 /// 로그에 찍혀도 무엇을 받았는지 드러나지 않는다.
 #[tokio::test(start_paused = true)]
 async fn debug_hides_title_and_path() {
@@ -427,4 +595,229 @@ async fn debug_hides_title_and_path() {
         !s.contains("비밀") && !s.contains("채널") && !s.contains("downloads"),
         "{s}"
     );
+}
+
+// ----- 저장하지 못한 기록 -----
+
+/// 받은 기록을 저장하지 못하는 동안 완료한 작업이 목록에서 빠져도(지우기·비우기·밀려남·처음부터 다시 받기) 다음
+/// 실행이 그 기록을 되살린다. 목록에는 돌아오지 않고, 저장한 뒤에는 작업 파일에 남지 않는다.
+#[tokio::test(start_paused = true)]
+async fn a_completion_leaves_the_job_file_only_after_its_record_is_saved() {
+    for way in ["remove", "clear", "prune", "restart", "unreadable"] {
+        let h = Harness::new(3);
+        let data = h.dir.path().join("data");
+        let broken = Arc::new(AtomicBool::new(true));
+        let library = if way == "unreadable" {
+            write(&data, "{\"v\":2,\"records\":[]}");
+            let broken = Arc::clone(&broken);
+            Library::open_with_io(
+                &data,
+                Arc::new(move |p| match broken.load(Ordering::SeqCst) {
+                    true => Err(std::io::ErrorKind::PermissionDenied.into()),
+                    false => std::fs::read(p),
+                }),
+                Arc::new(atomic_write),
+            )
+        } else {
+            unsavable(&data, &broken)
+        };
+        let mgr = manager(&data, &h.fake, library);
+        let n = if way == "prune" { MAX_FINISHED + 1 } else { 1 };
+        for i in 0..n {
+            mgr.enqueue(video(i as u64, &format!("v{i}")), &h.defaults())
+                .unwrap();
+        }
+        until("모두 완료", || records(&mgr).len() == n).await;
+        let first = mgr.list()[0].id;
+        match way {
+            "remove" => mgr.remove(first).await.unwrap(),
+            "restart" => {
+                h.fake
+                    .script_for(h.output("v0"), Script::new().wait_cancel());
+                mgr.resume(first, true).unwrap();
+            }
+            "prune" => {}
+            _ => mgr.clear_finished(),
+        }
+        mgr.flush();
+        let listed = mgr.list().len();
+        // 꺼지기 직전의 디스크로 다시 연다
+        let after = tempfile::tempdir().unwrap();
+        for f in ["jobs.json", "library.json"] {
+            if data.join(f).exists() {
+                std::fs::copy(data.join(f), after.path().join(f)).unwrap();
+            }
+        }
+        // 여전히 저장하지 못해도 잃지 않는다
+        let still = Arc::new(AtomicBool::new(true));
+        let again = manager(after.path(), &h.fake, unsavable(after.path(), &still));
+        again.clear_finished();
+        again.flush();
+        drop(again);
+        let again = manager(after.path(), &h.fake, Library::open(after.path()));
+        assert_eq!(records(&again).len(), n, "{way}");
+        assert!(again.list().len() <= listed, "{way}: 뺀 작업이 돌아왔다");
+        again.flush();
+        drop(again);
+        assert_eq!(Library::open(after.path()).records().len(), n, "{way}");
+        let jobs = std::fs::read_to_string(after.path().join("jobs.json")).unwrap();
+        let jobs: serde_json::Value = serde_json::from_str(&jobs).unwrap();
+        assert_eq!(jobs.get("unrecorded"), None, "{way}");
+    }
+}
+
+/// 받은 기록을 한 번 저장하지 못했으면 다음에 작업 목록을 저장할 때 다시 쓴다. 새 완료를 기다리지 않는다.
+#[tokio::test(start_paused = true)]
+async fn a_failed_record_save_is_tried_again() {
+    let h = Harness::new(1);
+    let data = h.dir.path().join("data");
+    let broken = Arc::new(AtomicBool::new(true));
+    let mgr = manager(&data, &h.fake, unsavable(&data, &broken));
+    mgr.enqueue(video(1, "a"), &h.defaults()).unwrap();
+    until("완료", || records(&mgr).len() == 1).await;
+    mgr.flush();
+    assert!(Library::open(&data).records().is_empty());
+    broken.store(false, Ordering::SeqCst);
+    mgr.clear_finished();
+    mgr.flush();
+    assert_eq!(Library::open(&data).records().len(), 1);
+}
+
+/// 읽지 못하던 깨진 파일을 두 곳에서 함께 다시 연다. 먼저 연 쪽이 저장한 새 파일을 나중 쪽이 깨진 파일로 알고 치우지 않는다.
+#[test]
+fn a_broken_file_is_moved_aside_once() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "{\"v\":2,\"rec");
+    let reads = Arc::new(AtomicUsize::new(0));
+    let library = {
+        let reads = Arc::clone(&reads);
+        Library::open_with_io(
+            dir.path(),
+            Arc::new(move |p| {
+                let n = reads.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                }
+                let body = std::fs::read(p);
+                // 첫 다시 열기는 다른 쪽도 읽을 때까지, 둘째는 첫째가 새 파일을 저장할 때까지 기다려 준다
+                for _ in 0..200 {
+                    let on_disk = std::fs::read_to_string(p).unwrap_or_default();
+                    let go = match n {
+                        1 => reads.load(Ordering::SeqCst) > 2,
+                        _ => on_disk.contains("제목"),
+                    };
+                    if go {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                body
+            }),
+            Arc::new(atomic_write),
+        )
+    };
+    let job: chzzk_shell::jobs::JobsFile = serde_json::from_str(JOBS_0_24_0).unwrap();
+    library.fill(&job.jobs);
+    assert_eq!(library.health(), Health::Unreadable);
+    std::thread::scope(|s| {
+        for _ in 0..2 {
+            s.spawn(|| {
+                library.flush();
+                library.list().unwrap()
+            });
+        }
+    });
+    library.flush();
+    assert_eq!(backups(dir.path()).len(), 1);
+    drop(library);
+    assert_eq!(Library::open(dir.path()).records().len(), 2);
+}
+
+/// 0.24.0이 저장하는 모양의 작업 목록: 덮어쓰인 완료, 완료, 채팅까지 받은 완료, 멈춘 작업. 그 버전에는 받은 기록이 없었다.
+const JOBS_0_24_0: &str = r#"{
+  "v": 1,
+  "nextId": 9,
+  "jobs": [
+    {"id": 2, "url": "https://chzzk.naver.com/video/11", "content": {"kind": "video", "videoNo": 11},
+     "title": "제목 하나", "channelName": "채널", "channelId": null, "kind": "video", "qualityId": "720p",
+     "qualityLabel": "720p", "expectedKind": "progressive", "output": "one.mp4", "onExisting": "skip",
+     "concurrency": 4, "embedMetadata": true, "status": "completed", "createdAt": 10, "finishedAt": 20,
+     "stoppedAt": null, "finalBytes": 5, "lastError": null, "discardOnStart": false, "outputReplaced": true},
+    {"id": 3, "url": "https://chzzk.naver.com/video/12", "content": {"kind": "video", "videoNo": 12},
+     "title": "제목 둘", "channelName": "채널", "channelId": "ch", "kind": "video", "qualityId": "1080p",
+     "qualityLabel": "1080p60", "expectedKind": "liveRewindHls", "range": {"startMs": 1000, "endMs": 9000},
+     "output": "one.mp4", "onExisting": "overwrite", "concurrency": 4, "embedMetadata": false,
+     "status": "completed", "createdAt": 21, "finishedAt": 30, "stoppedAt": null, "finalBytes": 7,
+     "lastError": null, "discardOnStart": false},
+    {"id": 7, "url": "https://chzzk.naver.com/video/13", "content": {"kind": "video", "videoNo": 13},
+     "title": "제목 셋", "channelName": "채널", "channelId": "ch", "kind": "video", "qualityId": "720p",
+     "qualityLabel": "720p", "expectedKind": "progressive", "output": "three.mp4", "onExisting": "skip",
+     "concurrency": 2, "embedMetadata": true, "status": "paused", "createdAt": 40, "finishedAt": null,
+     "stoppedAt": 41, "finalBytes": null, "lastError": null, "discardOnStart": false}
+  ]
+}"#;
+
+/// 0.24.0의 작업 목록을 그대로 읽는다: 작업은 그대로이고 완료한 것은 받은 기록이 된다. 첫 실행에 받은 기록을 저장하지
+/// 못하고 목록을 비워도 다음 실행에 남는다.
+#[tokio::test(start_paused = true)]
+async fn the_job_list_of_0_24_0_opens_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let jobs = dir.path().join("jobs.json");
+    std::fs::write(&jobs, JOBS_0_24_0).unwrap();
+    let fake = FakeBackend::new();
+    let mgr = manager(dir.path(), &fake, Library::open(dir.path()));
+    let ids: Vec<_> = mgr.list().iter().map(|j| (j.id.0, j.status)).collect();
+    use JobStatus::{Completed, Paused};
+    assert_eq!(ids, [(2, Completed), (3, Completed), (7, Paused)]);
+    let r = records(&mgr);
+    let kept: Vec<_> = r.iter().map(|r| (r.title.as_str(), r.replaced)).collect();
+    assert_eq!(kept, [("제목 하나", true), ("제목 둘", false)]);
+    assert_eq!(
+        (r[1].job_id, r[1].finished_at, r[1].bytes),
+        (3, 30, Some(7))
+    );
+    mgr.flush();
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&jobs).unwrap()).unwrap();
+    let before: serde_json::Value = serde_json::from_str(JOBS_0_24_0).unwrap();
+    assert_eq!(saved, before, "다시 저장해도 같은 값이다");
+    assert_eq!(saved["jobs"].as_array_mut().unwrap().len(), 3);
+    drop(mgr);
+
+    std::fs::remove_file(dir.path().join("library.json")).unwrap();
+    let broken = Arc::new(AtomicBool::new(true));
+    let mgr = manager(dir.path(), &fake, unsavable(dir.path(), &broken));
+    mgr.clear_finished();
+    mgr.flush();
+    drop(mgr);
+    let mgr = manager(dir.path(), &fake, Library::open(dir.path()));
+    assert_eq!(records(&mgr).len(), 2);
+    assert_eq!(mgr.list().len(), 1);
+}
+
+/// 0.24.0은 붙여 넣은 주소를 그대로 저장했다. 읽을 때 공개 페이지 주소로 바꿔 화면에도 다시 저장한 파일에도 남기지 않는다.
+#[tokio::test(start_paused = true)]
+async fn addresses_saved_by_0_24_0_lose_their_query() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jobs.json");
+    let mut jobs: serde_json::Value = serde_json::from_str(JOBS_0_24_0).unwrap();
+    for j in jobs["jobs"].as_array_mut().unwrap() {
+        let url = j["url"].as_str().unwrap();
+        j["url"] = format!("{url}?hdnts=SYNTHETIC-SECRET").into();
+    }
+    jobs["unrecorded"] = vec![jobs["jobs"][1].clone()].into();
+    std::fs::write(&path, jobs.to_string()).unwrap();
+    // 받은 기록을 저장하지 못해 unrecorded도 다시 적는 경우다
+    let broken = Arc::new(AtomicBool::new(true));
+    let mgr = manager(
+        dir.path(),
+        &FakeBackend::new(),
+        unsavable(dir.path(), &broken),
+    );
+    let urls: Vec<_> = mgr.list().into_iter().map(|j| j.url).collect();
+    let page = |no| format!("https://chzzk.naver.com/video/{no}");
+    assert_eq!(urls, [11, 12, 13].map(page));
+    mgr.flush();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("unrecorded") && !saved.contains("SYNTHETIC"));
 }

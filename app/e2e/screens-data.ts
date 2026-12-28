@@ -1,13 +1,16 @@
 // 화면 갤러리가 여는 화면과 환경의 표(screens.spec.ts가 검사하고 shots.spec.ts가 찍는다). 이 파일은 Playwright가 Node에서 읽는다:
 // 화면 글자는 모두 e2e/copy.ts(copy deck)에서 오고, 데이터는 합성이다(실제 채널·영상 값 아님).
 import type { Page, Locator } from '@playwright/test';
-import type { AuthStatusDto, ChannelRefDto, Os, RecentVodDto, UpdateInfoDto } from '../src/lib/bindings';
-import { check as outputCheck, resolved, vodResolved, worstCaseResolved, WORST_TITLE } from '../src/test/fixtures';
+import type { AuthStatusDto, ChannelRefDto, LibraryRecordDto, Os, UpdateInfoDto } from '../src/lib/bindings';
+import { check as outputCheck, libraryRecord, resolved, vodResolved, worstCaseResolved, WORST_TITLE } from '../src/test/fixtures';
+import { channelClips, channelVideo, channelVideos } from '../src/test/channelFixtures';
 import { finishedSet, job, jobStateSet, liveProg, MY_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
-import { CHECK_DEBOUNCE_MS, revealLabel, t } from './copy';
-import { expect, type App } from './fixtures';
-import type { Scenario } from './mock/backend';
+import { formatClock } from '../src/lib/format/duration';
+import { CHECK_DEBOUNCE_MS, revealLabel, t, tRegex, type CopyKey } from './copy';
+import { expect, openDownload, openJobs, type App } from './fixtures';
+import type { ChannelScenario, Scenario } from './mock/backend';
 import { jobRowName } from '../src/test/jobRow';
+import { listOf, pick } from './select';
 
 export type { App };
 
@@ -57,13 +60,6 @@ const AVAILABLE_NOTES: UpdateInfoDto = {
   notes: '구간을 고르는 화면이 빨라졌어요\n받기가 멈추면 바로 알려 줘요\n목록에서 파일 이름이 잘리지 않아요',
 };
 
-const RECENT: RecentVodDto[] = [
-  { url: 'https://chzzk.naver.com/video/1111111', title: SAME_PREFIX_TITLES[0], kind: 'rewind', date: '2026-10-03 21:00:00' },
-  { url: 'https://chzzk.naver.com/video/2222222', title: SAME_PREFIX_TITLES[1], kind: 'vod', date: '2026-10-02 20:00:00' },
-  { url: 'https://chzzk.naver.com/clips/3333333', title: '짧은 클립', kind: 'clip', date: null },
-  { url: 'https://chzzk.naver.com/video/4444444', title: '옛 항목(종류 없음)', kind: null, date: null },
-];
-
 const R = resolved();
 // 편집자 위임 화면용 합성 채널 ID(실제 값 아님)
 const EDITOR_ID = '000000000000000000000000000000b2';
@@ -110,7 +106,7 @@ export interface Screen {
   toastAction?: (app: App) => Promise<void>;
   /** 로그인 화면: 네 요소(와 버튼)가 720×520 기본 글자에서 뷰포트 안 */
   login?: boolean;
-  /** 카드 [받기]가 720×520 기본 글자에서 뷰포트 안 */
+  /** 다운로드 창이 열려 있다: 바닥의 주 단추가 720×520 기본 글자에서 뷰포트 안이고, 채움 단추는 그것 하나다 */
   card?: boolean;
   /** 이 환경들에서만(이름 목록). 없으면 전부 */
   only?: string[];
@@ -118,15 +114,36 @@ export interface Screen {
 
 export const open = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
-const loadCard = async (app: App, url: string) => {
+/** 주소를 넣고 불러오기까지만 누른다(불러오는 중에 머무는 화면) */
+const loadUrl = async (app: App, url: string) => {
   await app.page.getByLabel(t('url.label')).fill(url);
   await open(app.page, t('common.load')).click();
 };
 
-// 높이 231에서는 sticky 입력줄·카드 바닥이 화면의 절반을 쓴다. 스크롤 위치는 포커스·레이아웃 순서에 따라 달라지고,
-// 입력줄이 카드 머리의 [닫기]를 덮으면 axe가 대상 크기(가려짐)로 잡는다: 카드 머리를 입력줄 바로 아래에 두고 잰다
-const settleCardTop = async (page: Page, env: Env) => {
-  if (env.vp.height < 400) await page.locator('.video-card').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+/** 다운로드 창(patterns.md §6.6)과 그 바닥의 주 단추 */
+export const downloadWindow = (page: Page) => page.getByRole('dialog').filter({ has: page.locator('.download') });
+export const downloadGo = (page: Page) => downloadWindow(page).locator('.download-foot .btn-primary');
+
+/** 주소로 다운로드 창을 열고 이름 검사가 불릴 때까지 시간을 흘린다(검사가 끝나기 전에는 주 단추가 막혀 있다) */
+const openWindow = async (app: App, env: Env, url: string) => {
+  await openDownload(app, url);
+  await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+};
+/** 검사가 끝나 주 단추가 켜진 뒤의 모습 */
+const enabled = (app: App) => expect(downloadGo(app.page)).not.toHaveAttribute('aria-disabled', 'true');
+const blocked = (page: Page) => expect(downloadGo(page), '구간이 정해지지 않으면 다운로드가 막힌다').toHaveAttribute('aria-disabled', 'true');
+
+// 한 열로 쌓인 창은 통째로 스크롤된다. 바닥 단추 줄이 붙어 있어 멈춘 자리에 따라 칸을 반쯤 덮으면 axe가 대상 크기(가려짐)로 잡는다:
+// 맨 위에서 잰다. 나머지는 스크롤로 닿는지 따로 본다(screens.spec의 expectReachable)
+const settleWindowTop = async (page: Page) => {
+  await downloadWindow(page).locator('.download').evaluate((el) => el.scrollTo(0, 0));
+};
+
+/** 구간을 고르는 창: 아주 낮은 창에서는 바닥 줄이 타임라인을 반쯤 덮는 자리라, 타임라인을 맨 위로 올려 잰다 */
+const settleRange = async (page: Page, env: Env) => {
+  await settleWindowTop(page);
+  const timeline = downloadWindow(page).locator('[data-timeline]');
+  if (env.vp.height > 0 && env.vp.height < 400 && (await timeline.count())) await timeline.evaluate((el) => el.scrollIntoView({ block: 'start' }));
 };
 
 /** 설정 › 정보 절 머리를 화면 위로(F3-M4 장면): 절 제목이 뷰포트 맨 위에 오게 스크롤한다 */
@@ -134,34 +151,59 @@ const settleAbout = async (page: Page) => {
   await page.getByRole('heading', { name: t('settings.about.title'), level: 2 }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
 };
 
-/** 구간 편집 화면(range-editor.md, D67): 카드를 불러와 [구간 편집…]을 눌러 연다. 편집 화면은 body 직속 모달 층이다 */
-const editorDialog = (page: Page) => page.getByRole('dialog', { name: t('rangeEditor.title') });
-const openEditorScene = async (app: App, env: Env, url: string) => {
-  await loadCard(app, url);
+/** 다운로드 창에서 [구간]을 고른다. 구간은 따로 화면이 없고 이 창 안에서 정한다(patterns.md §6.6) */
+const openRange = async (app: App, env: Env, url: string) => {
+  await openWindow(app, env, url);
+  const radio = downloadWindow(app.page).getByRole('radio', { name: t('range.label'), exact: true });
+  await downloadWindow(app.page).getByText(t('range.label'), { exact: true }).first().click();
+  await expect(radio).toBeChecked();
+};
+const rangeHandle = (page: Page, which: 'start' | 'end') => downloadWindow(page).getByRole('slider', { name: t(`download.handle.${which}`), exact: true });
+/** 시작·끝 시각을 적고 확정한다. 이름 검사가 새 이름으로 다시 불릴 만큼 시간을 흘린다 */
+const setTimes = async (app: App, env: Env, start: string, end: string) => {
+  await downloadWindow(app.page).getByRole('textbox', { name: t('download.start'), exact: true }).fill(start);
+  const last = downloadWindow(app.page).getByRole('textbox', { name: t('download.end'), exact: true });
+  await last.fill(end);
+  await last.press('Enter');
   await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-  await open(app.page, t('range.edit.label')).click();
-  await editorDialog(app.page).waitFor();
 };
-/** 편집 화면에서 [영상 보기]를 눌러 hls.js 경로로 붙인다(playlist 응답은 끝내 쥐고 있는다) */
-const startEditorWatch = async (app: App) => {
+const watchStart = (page: Page) => downloadWindow(page).getByRole('button', { name: t('watch.start.a11y', { title: '\u0000' }).split('\u0000')[1] });
+/** 재생 단추를 눌러 hls.js 경로로 붙인다(playlist 응답은 끝내 쥐고 있는다) */
+const startWatch = async (app: App) => {
   await app.page.route(HLS_PLAYLIST, () => new Promise<void>(() => {}));
-  await editorDialog(app.page).locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
-  await expect(editorDialog(app.page).locator('video')).toBeVisible();
+  await watchStart(app.page).click();
+  await expect(downloadWindow(app.page).locator('video')).toBeVisible();
 };
-/** 메타데이터가 읽혔고 길이·재생 위치가 있는 것처럼 만든다(실제 재생은 하지 않는다) */
-const loadEditorMeta = (page: Page, time: number) =>
-  editorDialog(page)
+/** 메타데이터가 읽혔고 길이·재생 위치가 있는 것처럼 만든다(실제 재생은 하지 않는다). 자리를 옮기면 옮겨 간 것으로 답한다 */
+const loadMeta = (page: Page, time: number) =>
+  downloadWindow(page)
     .locator('video')
     .evaluate((v: HTMLVideoElement, tm: number) => {
+      let at = tm;
       Object.defineProperty(v, 'duration', { value: 11565, configurable: true });
-      Object.defineProperty(v, 'currentTime', { value: tm, configurable: true, writable: true });
+      Object.defineProperty(v, 'currentTime', {
+        configurable: true,
+        get: () => at,
+        set: (x: number) => {
+          at = x;
+          queueMicrotask(() => ['seeked', 'timeupdate'].forEach((e) => v.dispatchEvent(new Event(e))));
+        },
+      });
       v.dispatchEvent(new Event('loadedmetadata'));
     }, time);
+const seekTo = async (page: Page, secs: number) => {
+  await downloadWindow(page)
+    .locator('video')
+    .evaluate((v: HTMLVideoElement, x: number) => {
+      v.currentTime = x;
+    }, secs);
+  await expect(downloadWindow(page).getByRole('slider', { name: t('rangeEditor.position.label'), exact: true })).toHaveAttribute('aria-valuenow', String(secs));
+};
 
 /** 타임라인을 Ctrl+휠로 확대한다(트랙 칸의 `at` 비율 x가 중심). 실제 휠 대신 이벤트를 쏜다: 스냅샷이 마우스 위치에 기대지 않게 */
 export const zoomEditor = (page: Page, at: number, deltaY = -900) =>
-  editorDialog(page)
-    .locator('.track')
+  downloadWindow(page)
+    .locator('[data-timeline] .track')
     .evaluate(
       (el, [ratio, dy]: readonly [number, number]) => {
         const r = el.getBoundingClientRect();
@@ -172,38 +214,112 @@ export const zoomEditor = (page: Page, at: number, deltaY = -900) =>
       [at, deltaY] as const,
     );
 
+/** 펼친 다운로드 목록 안의 단추(아래 막대의 단추와 이름이 같을 수 있다) */
+const jobButton = (page: Page, name: string) => page.locator('#download-panel').getByRole('button', { name, exact: true });
+
 export const SCREENS: Screen[] = [
   {
     id: '홈 빈 상태(첫 실행)',
     slug: 'home-first',
     scenario: (_env, now) => ({}),
     ready: (p) => p.getByText(t('list.empty.title')),
-    aligned: ['입력줄 왼쪽', '입력줄 오른쪽'],
+    aligned: ['주소 칸 왼쪽', '주소 칸 오른쪽', '툴바 끝 요소'],
   },
   {
     id: '홈 빈 상태(비운 뒤)',
     slug: 'home-cleared',
-    scenario: (_env, now) => ({ settings: { lastUrl: R.url } }),
+    // 다운로드한 기록은 있고 목록은 비었다
+    scenario: () => ({ library: [libraryRecord(1)] }),
     ready: (p) => p.getByText(t('list.cleared')),
   },
   {
-    id: '홈 최근 영상',
-    slug: 'home-recent',
-    scenario: (_env, now) => ({ settings: { recentVods: RECENT, lastUrl: RECENT[0].url }, jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })] }),
-    ready: (p) => p.getByRole('heading', { name: t('recent.title') }),
+    // 채널 홈의 카드와 아래 막대(ADR-0809). 최근 영상 목록은 없어졌고 이 격자가 그 자리다
+    id: '홈 영상 카드',
+    slug: 'home-videos',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      channels: { [MY_CHANNEL_ID]: { videos: channelVideos([1, 2, 3, 4], { videos: [channelVideo(5, { title: WORST_TITLE, adult: true }), ...[4, 3, 2, 1].map((n) => channelVideo(n))] }) } },
+      library: [libraryRecord(1, { content: { kind: 'video', videoNo: 1 }, channelId: MY_CHANNEL_ID }), libraryRecord(2, { content: { kind: 'video', videoNo: 2 }, channelId: MY_CHANNEL_ID, range: { startMs: 60_000, endMs: 120_000 } })],
+      jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })],
+    }),
+    ready: (p) => p.locator('[data-card-title]', { hasText: WORST_TITLE }),
+    aligned: ['주소 칸 왼쪽', '주소 칸 오른쪽', '툴바 끝 요소', '카드 격자 왼쪽', '카드 격자 오른쪽', '아래 막대 왼쪽', '아래 막대 오른쪽'],
+  },
+  {
+    id: '홈 찾은 것 없음',
+    slug: 'home-no-match',
+    scenario: () => channelScenario(),
+    drive: async (app) => {
+      await app.page.getByRole('searchbox', { name: t('home.search.videos') }).fill('없는 말');
+    },
+    ready: (p) => p.getByText(t('home.noMatch', { query: '없는 말' })).first(),
+  },
+  // 생방송 탭(ADR-0810): 위에 지금 방송, 아래에 녹화한 방송(하나는 파일이 없다)
+  {
+    id: '홈 생방송 탭',
+    slug: 'home-live',
+    scenario: () => ({
+      ...channelScenario({ live: { liveId: 77, title: WORST_TITLE, openDate: '2025-12-31 20:02:00', adult: false, thumbnail: null } }),
+      library: [recordedLive(24), recordedLive(20)],
+      libraryFiles: { 20: 'missing' },
+    }),
+    drive: async (app) => {
+      await app.page.getByRole('tab', { name: t('kind.live'), exact: true }).click();
+    },
+    ready: (p) => p.getByRole('button', { name: t('card.live.start'), exact: true }),
+    aligned: ['카드 격자 왼쪽', '카드 격자 오른쪽'],
+  },
+  // 처음 안내(ADR-0811): 카드 → 영상 → 손잡이 → 마침 띠, 그리고 영상이 없는 채널
+  {
+    id: '처음 안내 카드',
+    slug: 'guide-card',
+    scenario: () => ({ ...channelScenario(), guide: 'installed' }),
+    ready: (p) => p.getByRole('dialog', { name: t('guide.installed.title') }),
+  },
+  {
+    id: '처음 안내: 영상 고르기',
+    slug: 'guide-video',
+    scenario: () => ({ ...channelScenario(), guide: 'updated' }),
+    drive: (app) => guideTo(app, ['guide.video.title']),
+    ready: (p) => p.locator('.guide-ring'),
+  },
+  {
+    id: '처음 안내: 손잡이',
+    slug: 'guide-handle',
+    scenario: () => ({ ...channelScenario(), guide: 'updated' }),
+    drive: (app) => guideTo(app, ['guide.video.title', 'guide.range.title', 'guide.handle.title']),
+    ready: (p) => p.locator('.guide-ring'),
+    card: true,
+  },
+  {
+    id: '처음 안내: 마침 띠',
+    slug: 'guide-done',
+    scenario: () => ({ ...channelScenario({}, OTHER_CHANNELS), guide: 'updated' }),
+    drive: async (app) => {
+      await guideTo(app, ['guide.video.title', 'guide.range.title', 'guide.handle.title', 'guide.account.title']);
+      await open(app.page, t('guide.skip')).click();
+    },
+    ready: (p) => p.getByRole('group', { name: t('guide.done.title') }),
+  },
+  {
+    id: '홈 영상이 없는 채널',
+    slug: 'home-no-videos',
+    scenario: () => ({ ...channelScenario({ videos: channelVideos([]) }, OTHER_CHANNELS), guide: 'updated', guideTipSeen: false }),
+    ready: (p) => p.locator('.callout').getByRole('heading', { name: t('guide.hint.title') }),
   },
   {
     id: '홈 불러오는 중',
     slug: 'home-loading',
     scenario: (_env, now) => ({ resolveHold: [SLOW_URL] }),
     drive: async (app) => {
-      await loadCard(app, SLOW_URL);
+      await loadUrl(app, SLOW_URL);
     },
     // 스피너와 한 줄은 LOADER_DELAY_MS 뒤에 나타난다
     ready: (p) => p.getByText(t('resolve.loading')),
   },
+  // ── 다운로드 창(patterns.md §6.6). slug는 기준선·다른 spec이 쓰는 이름이라 옛것 그대로 둔다(card-* = 영상 전체, editor-* = 구간) ──
   {
-    id: '카드 최악 조합',
+    id: '다운로드 창 최악 조합',
     slug: 'card-worst',
     scenario: (_env, now) => ({
       resolve: { [WORST.url]: WORST },
@@ -211,219 +327,193 @@ export const SCREENS: Screen[] = [
       jobs: [job(1, { title: '지난번에 받다 멈춘 영상', status: 'interrupted', partialBytes: 1024, progress: prog() })],
     }),
     drive: async (app, env) => {
-      await loadCard(app, WORST.url);
+      await openWindow(app, env, WORST.url);
       // 같은 이름 경고까지 그려진 뒤의 모습(check_output은 CHECK_DEBOUNCE_MS 뒤에 불린다)
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
       await expect(app.page.getByText(t('conflict.exists'))).toBeVisible();
+      await enabled(app);
     },
-    ready: (p) => p.getByRole('region', { name: WORST_TITLE }),
-    settle: settleCardTop,
-    aligned: ['입력줄 왼쪽', '배너 왼쪽', '배너 오른쪽', '카드 왼쪽', '카드 오른쪽'],
+    ready: (p) => downloadWindow(p).getByRole('heading', { name: WORST_TITLE }),
+    settle: settleWindowTop,
+    aligned: ['주소 칸 왼쪽', '배너 왼쪽', '배너 오른쪽', '창 왼쪽', '창 오른쪽', '아래 막대 왼쪽'],
     card: true,
   },
   {
-    id: '카드 일반 VOD 오디오만',
+    id: '다운로드 창 일반 VOD 오디오만',
     slug: 'card-vod-audio',
     scenario: () => ({ resolve: { [VOD.url]: VOD } }),
     drive: async (app, env) => {
-      await loadCard(app, VOD.url);
-      // 오디오만 행을 고른 모습: 이름 칸 확장자가 .m4a, 꼬리표는 비디오 행에만
-      // 그 행이 바닥 고정 줄 위로 올라올 만큼만 내린 뒤 누른다(audio.spec과 같은 이유: 자동 스크롤은 가운데로 끌어온다)
-      const audio = app.page.locator('label').filter({ hasText: t('quality.audioOnly') });
-      await audio.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
-      await audio.click();
-      // 고른 뒤에는 다른 카드 장면처럼 맨 위(카드 머리)에서 잰다: 스크롤 중간 위치는 장면마다 달라 고정 줄 가림 판정이 흔들린다
-      await app.page.locator('main.main').evaluate((el) => el.scrollTo(0, 0));
+      await openWindow(app, env, VOD.url);
+      const quality = downloadWindow(app.page).getByRole('combobox', { name: new RegExp(`^${t('quality.title')}`) });
+      await quality.click();
+      await listOf(quality).getByRole('option', { name: new RegExp(t('quality.audioOnly')) }).click();
+      await expect(listOf(quality)).toHaveCount(0);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+      await enabled(app);
     },
-    // 이름 칸 확장자가 바뀌고 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-    ready: (p) => p.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) }),
-    settle: settleCardTop,
+    // 이름 줄의 확장자가 바뀐 모습
+    ready: (p) => downloadWindow(p).getByRole('button', { name: t('download.name.a11y', { name: `${VOD.suggestedFileName}.m4a` }), exact: true }),
+    settle: settleWindowTop,
     card: true,
   },
   {
-    id: '카드 미리보기 표지 자리',
+    id: '다운로드 창 영상 열기 전',
     slug: 'card-watch-idle',
     scenario: () => ({ resolve: { [VOD.url]: VOD } }),
     drive: async (app, env) => {
-      await loadCard(app, VOD.url);
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
-      // 기본 펼침 그대로다: [영상 보기]를 누르기 전에는 watch_open이 없다(PS6·PS8)
+      await openWindow(app, env, VOD.url);
+      await enabled(app);
     },
-    ready: (p) => p.getByRole('button', { name: t('watch.start.label') }),
-    settle: settleCardTop,
+    ready: watchStart,
+    // 창을 여는 것만으로는 영상을 열지 않는다(PS6·PS8)
+    extra: async (p) => {
+      expect(await p.evaluate(() => window.__e2e.calls.filter((c) => c.cmd === 'watch_open').length)).toBe(0);
+    },
+    settle: settleWindowTop,
     card: true,
   },
   {
-    id: '카드 구간 줄 전체(빠른 다시보기)',
+    id: '다운로드 창 영상 전체(빠른 다시보기)',
     slug: 'card-rewind-default',
     scenario: () => ({ resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await loadCard(app, R.url);
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(open(app.page, t('card.download'))).not.toHaveAttribute('aria-disabled', 'true');
+      await openWindow(app, env, R.url);
+      await enabled(app);
     },
-    // 미리보기 섹션 없이 구간 줄 하나("구간 · 전체 [구간 편집…]")만 있다
-    ready: (p) => p.getByRole('button', { name: t('range.edit.label') }),
-    settle: settleCardTop,
+    // 처음에는 [영상 전체]이고 타임라인은 없다
+    ready: (p) => downloadWindow(p).getByRole('radio', { name: t('download.whole'), exact: true, checked: true }),
+    extra: async (p) => {
+      await expect(downloadWindow(p).getByRole('slider')).toHaveCount(0);
+    },
+    settle: settleWindowTop,
     card: true,
   },
   {
-    id: '카드 미리보기 접힘(기억한 상태, 일반 VOD)',
-    slug: 'card-section-collapsed',
-    scenario: () => ({ resolve: { [VOD.url]: VOD } }),
-    drive: async (app, env) => {
-      await loadCard(app, VOD.url);
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      await app.page.locator('.watch summary').click();
-      await expect(open(app.page, t('card.download'))).not.toHaveAttribute('aria-disabled', 'true');
-    },
-    ready: (p) => p.locator('.watch summary'),
-    settle: settleCardTop,
-    card: true,
-  },
-  {
-    id: '카드 미리보기 펼침',
+    id: '다운로드 창 영상 보는 중',
     slug: 'card-watch',
     scenario: () => ({ resolve: { [VOD.url]: VOD }, watchSrc: 'data:video/mp4;base64,AAAA' }),
     drive: async (app, env) => {
-      await loadCard(app, VOD.url);
+      await openWindow(app, env, VOD.url);
       // 실제 재생은 하지 않는다: 웹뷰가 mp4를 읽는다고 하고, 자리표시 주소의 media 오류를 앱이 보기 전에 삼킨다
       await app.page.evaluate(() => {
         HTMLMediaElement.prototype.canPlayType = () => 'maybe';
         window.addEventListener('error', (e) => e.target instanceof HTMLMediaElement && e.stopImmediatePropagation(), true);
       });
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
-      await app.page.getByRole('button', { name: t('watch.start.label') }).click();
+      await enabled(app);
+      await watchStart(app.page).click();
     },
-    ready: (p) => p.locator('video'),
-    settle: settleCardTop,
+    ready: (p) => downloadWindow(p).locator('video'),
+    settle: settleWindowTop,
     card: true,
   },
   {
-    id: '카드 미리보기 실패',
+    id: '다운로드 창 영상을 열지 못함',
     slug: 'card-watch-failed',
     scenario: () => ({ resolve: { [VOD.url]: VOD }, watch: 'error' }),
     drive: async (app, env) => {
-      await loadCard(app, VOD.url);
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
-      await app.page.getByRole('button', { name: t('watch.start.label') }).click();
+      await openWindow(app, env, VOD.url);
+      await enabled(app);
+      await watchStart(app.page).click();
     },
-    ready: (p) => p.getByText(t('watch.error.body')),
-    settle: settleCardTop,
+    ready: (p) => downloadWindow(p).getByText(t('watch.error.body')),
+    settle: settleWindowTop,
     card: true,
   },
   {
-    id: '카드 구간 줄(확정 구간)',
+    id: '다운로드 창 구간을 정함',
     slug: 'card-range',
     scenario: () => ({ resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
+      await openRange(app, env, R.url);
       // 두 손잡이가 떨어져 있게 넓은 구간을 고른다(붙은 손잡이는 axe 대상 크기 간격에 걸린다)
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
-      await app.page.getByRole('textbox', { name: t('range.end') }).fill('2:30:00');
-      await app.page.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
-      await editorDialog(app.page).waitFor({ state: 'hidden' });
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+      await setTimes(app, env, '0:10:00', '2:30:00');
+      await enabled(app);
     },
-    ready: (p) => p.getByText(t('filename.willSaveAs', { name: `${R.suggestedFileName} (0.10.00~2.30.00)` })),
-    settle: settleCardTop,
+    ready: (p) => downloadWindow(p).getByRole('button', { name: t('download.name.a11y', { name: `${R.suggestedFileName} (0.10.00~2.30.00).mp4` }), exact: true }),
+    settle: settleRange,
     card: true,
   },
   {
-    // f7 카드 인라인 예약 펼침(DC-F7.11, AC-F7-12): 채움은 바닥 줄 [받기] 하나이고 확정 [예약]은 테두리다
-    id: '카드 예약 펼침',
+    // 예약(DC-F7.11, AC-F7-12): 채움은 바닥 줄 [다운로드] 하나이고, 확정 단추가 따로 없다
+    id: '다운로드 창 예약',
     slug: 'card-schedule-open',
     scenario: () => ({ resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await loadCard(app, R.url);
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      // 마우스로 누른다. locator.click()은 누르기 전에 붙은 바닥 줄 단추를 제자리까지 스크롤해(사람은 하지 않는 이동) 카드 머리가 가린다
-      // 검사 결과 전에는 [받기]와 같이 막혀 있다(aria-disabled): 풀린 뒤 누른다
-      const btn = open(app.page, t('card.schedule'));
-      await expect(btn).not.toHaveAttribute('aria-disabled', 'true');
-      // 바닥 줄이 고정되지 않는 좁은 창·큰 글자에서는 단추가 화면 밖이다: 그때만 사람처럼 스크롤해 보인 뒤 누른다
-      const vp = app.page.viewportSize();
-      let box = await btn.boundingBox();
-      if (box && vp && (box.y < 0 || box.y + box.height > vp.height)) {
-        await btn.scrollIntoViewIfNeeded();
-        box = await btn.boundingBox();
-      }
-      if (!box) throw new Error('[다운로드 예약] 상자 없음');
-      await app.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      await app.page.getByRole('group', { name: t('schedule.group') }).waitFor();
+      await openWindow(app, env, R.url);
+      await enabled(app);
+      const when = downloadWindow(app.page).getByRole('combobox', { name: new RegExp(`^${t('download.when')}`) });
+      await when.click();
+      await listOf(when).getByRole('option', { name: t('schedule.confirm'), exact: true }).click();
+      await downloadWindow(app.page).getByRole('group', { name: t('download.when.at') }).waitFor();
     },
-    ready: (p) => p.getByRole('group', { name: t('schedule.group') }).getByRole('button', { name: t('schedule.confirm'), exact: true }),
-    // 앱이 둔 스크롤 자리 그대로 잰다(펼치면 시 칸에 포커스가 있고 그 칸이 보이게 맞춘다): 카드 머리로 올리면 포커스가 화면 밖에 남는다
+    ready: (p) => downloadWindow(p).locator('.download-status', { hasText: tRegex('schedule.startsAt') }),
+    settle: settleWindowTop,
     card: true,
     extra: async (page) => {
-      const prim = await page.evaluate(() =>
-        [...document.querySelectorAll('.btn-primary')].filter((e) => !e.closest('[inert]')).map((e) => e.closest('.card-footer') != null),
-      );
-      expect(prim, '예약 펼침의 채움 버튼은 바닥 줄 [받기] 하나').toEqual([true]);
-      const confirm = page.getByRole('group', { name: t('schedule.group') }).getByRole('button', { name: t('schedule.confirm'), exact: true });
-      await expect(confirm).not.toHaveClass(/btn-primary/);
+      await expect(downloadWindow(page).getByRole('group', { name: t('download.when.at') }).getByRole('combobox')).toHaveCount(2);
     },
   },
   {
-    id: '구간 편집 화면(재생 전)',
+    id: '구간 고르기(재생 전)',
     slug: 'editor-idle',
     scenario: () => ({ resolve: { [R.url]: R }, watchSrc: HLS_PLAYLIST }),
-    drive: (app, env) => openEditorScene(app, env, R.url),
-    // 표지 자리와 [영상 보기], meta 길이로 그린 타임라인, 빈 두 칸과 "전체 길이" 줄
-    ready: (p) => editorDialog(p).locator('.range-length').filter({ hasText: /^전체 길이: / }),
+    drive: (app, env) => openRange(app, env, R.url),
+    // 그림과 재생 단추, meta 길이로 그린 타임라인, 양 끝 시각과 전체 길이, 할 일 안내
+    ready: (p) => downloadWindow(p).getByText(t('download.need')),
+    extra: async (p) => {
+      await expect(watchStart(p)).toBeVisible();
+      await expect(downloadWindow(p).locator('.download-length')).toContainText(formatClock(R.meta.durationSecs!));
+      await blocked(p);
+    },
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '구간 편집 화면(영상과 결합)',
+    id: '구간 고르기(영상과 결합)',
     slug: 'editor-coupled',
     scenario: () => ({ resolve: { [R.url]: R }, watchSrc: HLS_PLAYLIST }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
-      await startEditorWatch(app);
-      await loadEditorMeta(app.page, 3000);
-      await editorDialog(app.page).getByRole('button', { name: t('watch.mark.start') }).click();
-      await editorDialog(app.page).locator('video').evaluate((v: HTMLVideoElement) => {
-        (v as unknown as { currentTime: number }).currentTime = 8400;
-      });
-      await editorDialog(app.page).getByRole('button', { name: t('watch.mark.end') }).click();
-      await editorDialog(app.page).locator('video').evaluate((v: HTMLVideoElement) => {
-        (v as unknown as { currentTime: number }).currentTime = 5400;
-        v.dispatchEvent(new Event('timeupdate'));
-      });
+      await openRange(app, env, R.url);
+      await startWatch(app);
+      await loadMeta(app.page, 3000);
+      await seekTo(app.page, 3000);
+      await downloadWindow(app.page).getByRole('button', { name: t('watch.mark.start') }).click();
+      await seekTo(app.page, 8400);
+      await downloadWindow(app.page).getByRole('button', { name: t('watch.mark.end') }).click();
+      await seekTo(app.page, 5400);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+      await expect(rangeHandle(app.page, 'start')).toHaveAttribute('aria-valuenow', '3000');
+      await enabled(app);
     },
-    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.end') }),
+    ready: (p) => rangeHandle(p, 'end').and(p.locator('[aria-valuenow="8400"]')),
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '구간 편집 화면(조작 줄·반복 켜짐)',
+    id: '구간 고르기(조작 줄·반복 켜짐)',
     slug: 'editor-loop-on',
     scenario: () => ({ resolve: { [R.url]: R }, watchSrc: HLS_PLAYLIST }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
-      await startEditorWatch(app);
-      await loadEditorMeta(app.page, 3000);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:50:00');
-      await app.page.getByRole('textbox', { name: t('range.end') }).fill('1:20:00');
-      await editorDialog(app.page).getByRole('button', { name: t('watch.range.loop.label') }).click();
+      await openRange(app, env, R.url);
+      await startWatch(app);
+      await loadMeta(app.page, 3000);
+      await setTimes(app, env, '0:50:00', '1:20:00');
+      await downloadWindow(app.page).getByRole('button', { name: t('watch.range.loop.label') }).click();
+      await enabled(app);
     },
-    // 아이콘 조작 줄 일곱과 반복 토글 켜짐(중립 눌림 면 + 1px 테두리, forced는 Highlight 면). 960·720·320(좁은 레이아웃: 시각 둘이 첫 줄)
-    ready: (p) => editorDialog(p).getByRole('button', { name: t('watch.range.loop.label') }).and(p.locator('[aria-pressed="true"]')),
+    // 영상에 겹친 조작 줄 일곱과 반복 켜짐(forced는 Highlight 면). 960·720·320
+    ready: (p) => downloadWindow(p).getByRole('button', { name: t('watch.range.loop.label') }).and(p.locator('[aria-pressed="true"]')),
+    settle: settleRange,
+    card: true,
     only: ['라이트 960', '다크 720', 'forced-colors 960', '라이트 320', '아주 크게 320 다크'],
   },
   {
-    id: '구간 편집 화면(조작 줄 coarse, 720×520 확대)',
+    id: '구간 고르기(조작 줄 coarse, 720×520 확대)',
     slug: 'editor-controls-coarse',
     scenario: () => ({ resolve: { [R.url]: R }, watchSrc: HLS_PLAYLIST }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
-      await startEditorWatch(app);
-      await loadEditorMeta(app.page, 3000);
+      await openRange(app, env, R.url);
+      await startWatch(app);
+      await loadMeta(app.page, 3000);
       // 이 Chromium 컨텍스트는 any-pointer: coarse를 켜지 않는다: tokens.css [coarse] 블록과 같은 값을 직접 건다
       await app.page.evaluate(() => {
         const r = document.documentElement.style;
@@ -431,71 +521,98 @@ export const SCREENS: Screen[] = [
         r.setProperty('--control-h-sm', '40px');
         r.setProperty('--hit-min', '40px');
       });
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('1:00:00');
-      await app.page.getByRole('textbox', { name: t('range.end') }).fill('2:00:00');
+      await setTimes(app, env, '1:00:00', '2:00:00');
       await zoomEditor(app.page, 0.47, -700);
+      await enabled(app);
     },
-    // 조작 줄 최소 폭 464가 넘치지 않는지(가로 스크롤 0은 screens.spec의 공통 검사가 본다)
-    ready: (p) => editorDialog(p).getByRole('scrollbar'),
+    // 조작 줄이 영상 폭을 넘치지 않는지(창 안의 가로 스크롤 0은 screens.spec의 공통 검사가 본다)
+    ready: (p) => downloadWindow(p).getByRole('scrollbar'),
+    extra: async (p) => {
+      const out = await downloadWindow(p)
+        .locator('.controls')
+        .evaluate((el) => {
+          const box = el.closest('.download-video')!.getBoundingClientRect();
+          return [el, ...el.querySelectorAll('button:not(.download-step)')].filter((e) => e.getBoundingClientRect().left < box.left - 0.5 || e.getBoundingClientRect().right > box.right + 0.5).length;
+        });
+      expect(out, '영상 밖으로 나간 조작 단추').toBe(0);
+    },
+    card: true,
     only: ['라이트 720'],
   },
   {
-    id: '구간 편집 화면(타임라인 확대)',
+    id: '구간 고르기(타임라인 확대)',
     slug: 'editor-zoomed',
     scenario: () => ({ resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('1:00:00');
-      await app.page.getByRole('textbox', { name: t('range.end') }).fill('2:00:00');
-      // 구간 가운데(전체의 약 47%)를 중심으로 확대: 범위 막대와 [전체 보기]가 나오고 두 손잡이가 보이는 범위 안에 있다
+      await openRange(app, env, R.url);
+      await setTimes(app, env, '1:00:00', '2:00:00');
+      // 구간 가운데(전체의 약 47%)를 중심으로 확대: 범위 막대가 나오고 [타임라인 축소]가 켜지고 두 손잡이가 보이는 범위 안에 있다
       await zoomEditor(app.page, 0.47, -700);
+      await enabled(app);
     },
-    ready: (p) => editorDialog(p).getByRole('scrollbar'),
+    ready: (p) => downloadWindow(p).getByRole('scrollbar'),
+    extra: async (p) => {
+      await expect(downloadWindow(p).getByRole('button', { name: t('download.zoomOut') })).not.toHaveAttribute('aria-disabled', 'true');
+      for (const h of ['start', 'end'] as const) await expect(rangeHandle(p, h)).toHaveAttribute('data-placement', 'inside');
+    },
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '구간 편집 화면(손잡이 하나가 화면 밖)',
+    id: '구간 고르기(손잡이 하나가 화면 밖)',
     slug: 'editor-offscreen-end',
     scenario: () => ({ resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:05:00');
-      await app.page.getByRole('textbox', { name: t('range.end') }).fill('2:30:00');
+      await openRange(app, env, R.url);
+      await setTimes(app, env, '0:05:00', '2:30:00');
       // 왼쪽 끝을 중심으로 확대하면 끝 손잡이(2:30:00)는 보이는 범위 오른쪽 밖에서 가장자리에 붙는다
       await zoomEditor(app.page, 0.02, -1200);
+      await enabled(app);
     },
-    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.end') }).and(p.locator('[data-placement="after"]')),
+    ready: (p) => rangeHandle(p, 'end').and(p.locator('[data-placement="after"]')),
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '구간 편집 화면(손잡이 둘이 같은 쪽 밖)',
+    id: '구간 고르기(손잡이 둘이 같은 쪽 밖)',
     slug: 'editor-offscreen-both',
     scenario: () => ({ resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
-      await app.page.getByRole('textbox', { name: t('range.end') }).fill('0:40:00');
+      await openRange(app, env, R.url);
+      await setTimes(app, env, '0:10:00', '0:40:00');
       // 오른쪽 끝을 중심으로 확대하면 두 손잡이가 모두 왼쪽 밖이라 시간 순서대로 가로로 나란히 선다(DC-46 ②: 시작 칩이 가장자리)
       await zoomEditor(app.page, 0.98, -1200);
+      await enabled(app);
     },
-    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.start') }).and(p.locator('[data-pair="edge"]')),
+    ready: (p) => rangeHandle(p, 'start').and(p.locator('[data-pair="edge"]')),
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '구간 편집 화면(적용 오류)',
+    id: '구간 고르기(시각 오류)',
     slug: 'editor-error',
     scenario: () => ({ resolve: { [R.url]: R } }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
-      await app.page.getByRole('textbox', { name: t('range.start') }).fill('2:00:00');
-      await app.page.getByRole('textbox', { name: t('range.end') }).fill('0:20:00');
-      await app.page.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
+      await openRange(app, env, R.url);
+      await setTimes(app, env, '2:00:00', '0:20:00');
     },
-    ready: (p) => editorDialog(p).getByRole('alert').filter({ hasText: t('range.error.order') }),
+    // 오류는 타임라인 아래 안내 줄(role=status)이 말하고 틀린 칸이 가리킨다
+    ready: (p) => downloadWindow(p).getByRole('status').filter({ hasText: t('range.error.order') }),
+    extra: async (p) => {
+      const bad = downloadWindow(p).locator('input[aria-invalid="true"]');
+      await expect(bad).toHaveCount(1);
+      await expect(bad).toHaveAccessibleDescription(t('range.error.order'));
+      await blocked(p);
+    },
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '구간 편집 화면(네이티브 m3u8 대체)',
+    id: '구간 고르기(네이티브 m3u8 대체)',
     slug: 'editor-native',
     scenario: () => ({ resolve: { [R.url]: R }, watchSrc: HLS_PLAYLIST }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
+      await openRange(app, env, R.url);
       // 네이티브 경로는 playlist 주소를 video src로 쓴다: 응답을 끝내 쥐고 있어 이름 풀이 실패가 console.error로 남지 않게 한다
       await app.page.route(HLS_PLAYLIST, () => new Promise<void>(() => {}));
       // hls.js를 못 쓰고 네이티브 m3u8을 읽는 웹뷰를 흉내 낸다(media 오류는 앱이 보기 전에 삼킨다)
@@ -504,45 +621,50 @@ export const SCREENS: Screen[] = [
         HTMLMediaElement.prototype.canPlayType = (type: string) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : '');
         window.addEventListener('error', (e) => e.target instanceof HTMLMediaElement && e.stopImmediatePropagation(), true);
       });
-      await editorDialog(app.page).locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
+      await watchStart(app.page).click();
     },
-    ready: (p) => editorDialog(p).getByText(t('rangeEditor.uncoupled.body')),
+    ready: (p) => downloadWindow(p).getByText(t('rangeEditor.uncoupled.body')),
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '구간 편집 화면(미리보기 실패)',
+    id: '구간 고르기(영상을 열지 못함)',
     slug: 'editor-failed',
     scenario: () => ({ resolve: { [R.url]: R }, watch: 'error' }),
     drive: async (app, env) => {
-      await openEditorScene(app, env, R.url);
-      await editorDialog(app.page).locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
+      await openRange(app, env, R.url);
+      await watchStart(app.page).click();
     },
-    ready: (p) => editorDialog(p).getByText(t('watch.error.body')),
+    ready: (p) => downloadWindow(p).getByText(t('watch.error.body')),
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '구간 편집 화면(길이 모름)',
+    id: '구간 고르기(길이 모름)',
     slug: 'editor-no-length',
     scenario: () => {
       const r = resolved({ meta: { ...R.meta, durationSecs: null } });
       return { resolve: { [r.url]: r } };
     },
-    drive: (app, env) => openEditorScene(app, env, R.url),
-    ready: (p) => editorDialog(p).getByText(t('rangeEditor.noLength.body')),
+    drive: (app, env) => openRange(app, env, R.url),
+    ready: (p) => downloadWindow(p).getByText(t('rangeEditor.noLength.body')),
+    settle: settleRange,
+    card: true,
   },
   {
-    id: '카드 구간 줄(길이 모름)',
+    id: '다운로드 창 영상 전체(길이 모름)',
     slug: 'card-range-unknown',
     scenario: () => {
       const r = resolved({ meta: { ...R.meta, durationSecs: null } });
       return { resolve: { [r.url]: r } };
     },
     drive: async (app, env) => {
-      await loadCard(app, R.url);
-      // 검사가 끝나 [받기]가 활성이 된 뒤의 모습(전환 중 색 대비를 피한다)
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      await expect(open(app.page, t('card.download'))).not.toHaveAttribute('aria-disabled', 'true');
+      await openWindow(app, env, R.url);
+      await enabled(app);
     },
-    ready: (p) => p.getByRole('button', { name: t('range.edit.label') }),
-    settle: settleCardTop,
+    // 길이를 몰라도 구간을 고를 수 있다
+    ready: (p) => downloadWindow(p).getByRole('radio', { name: t('range.label'), exact: true, disabled: false }),
+    settle: settleWindowTop,
     card: true,
   },
   {
@@ -554,6 +676,7 @@ export const SCREENS: Screen[] = [
         job(2, { title: '끝까지 받은 구간', status: 'completed', range: { startMs: 600000, endMs: null } }),
       ],
     }),
+    drive: openJobs,
     ready: (p) => p.getByRole('article', { name: jobRowName('구간 받는 영상') }),
   },
   {
@@ -566,13 +689,15 @@ export const SCREENS: Screen[] = [
       jobs: [...jobStateSet(true, now), job(30, { title: '녹화 중인 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })],
       keepAwake: true,
     }),
+    drive: openJobs,
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
-    aligned: ['배너 왼쪽', '배너 오른쪽', '툴바 끝 요소'],
+    aligned: ['배너 왼쪽', '배너 오른쪽', '툴바 끝 요소', '다운로드 목록 왼쪽', '다운로드 목록 오른쪽', '아래 막대 왼쪽', '아래 막대 오른쪽'],
   },
   {
     id: '작업 목록(완료 12개 접힘)',
     slug: 'jobs-folded',
     scenario: (_env, now) => ({ jobs: finishedSet(12) }),
+    drive: openJobs,
     ready: (p) => p.getByRole('button', { name: t('list.group.finished', { n: 12 }) }),
   },
   {
@@ -580,6 +705,7 @@ export const SCREENS: Screen[] = [
     slug: 'jobs-open',
     scenario: (_env, now) => ({ jobs: finishedSet(12) }),
     drive: async (app) => {
+      await openJobs(app);
       await app.page.getByRole('button', { name: t('list.group.finished', { n: 12 }) }).click();
     },
     ready: (p) => p.getByRole('article', { name: jobRowName('완료한 영상 1') }),
@@ -588,6 +714,7 @@ export const SCREENS: Screen[] = [
     id: '작업 목록(토스트)',
     slug: 'jobs-toast',
     scenario: (_env, now) => ({ jobs: jobStateSet(false, now) }),
+    drive: openJobs,
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
     // 목록 맨 위 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다). 복사 성공은 토스트가 없으므로(DC-16 T16.2) 실패 토스트(danger)를 띄운다
     toastAction: async (app) => {
@@ -662,17 +789,19 @@ export const SCREENS: Screen[] = [
     only: ['라이트 720', '다크 960', '아주 크게 320 다크'],
   },
   {
-    id: '카드(남의 영상)',
+    id: '다운로드 창(남의 영상)',
     slug: 'card-not-own',
     scenario: (_env, now) => ({
       auth: { ...SIGNED_IN, delegationsCheckedAt: now - 3600 },
       resolve: { [NOT_OWN.url]: NOT_OWN },
     }),
-    drive: async (app) => {
-      await loadCard(app, NOT_OWN.url);
+    drive: (app, env) => openWindow(app, env, NOT_OWN.url),
+    ready: (p) => downloadWindow(p).getByRole('heading', { name: NOT_OWN.meta.title }),
+    // 내 채널 영상이 아니면 막힌다
+    extra: async (p) => {
+      await expect(downloadGo(p)).toHaveAttribute('aria-disabled', 'true');
     },
-    ready: (p) => p.getByRole('region', { name: NOT_OWN.meta.title }),
-    settle: settleCardTop,
+    settle: settleWindowTop,
     card: true,
   },
   {
@@ -719,7 +848,7 @@ export const SCREENS: Screen[] = [
       info: { crashNotice: { crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' }, acknowledged: false, send: 'pending', autoEligible: true } },
     }),
     ready: (p) => p.getByText(t('crash.banner.title'), { exact: true }),
-    aligned: ['입력줄 왼쪽', '배너 왼쪽', '배너 오른쪽'],
+    aligned: ['주소 칸 왼쪽', '배너 왼쪽', '배너 오른쪽'],
   },
   {
     id: '로그인 처음',
@@ -776,7 +905,8 @@ export const SCREENS: Screen[] = [
     slug: 'dialog-d2',
     scenario: (_env, now) => ({ jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog(), partialBytes: 2_469_606_195 })] }),
     drive: async (app) => {
-      await open(app.page, t('a11y.cancelJob', { title: '받는 중인 영상' })).click();
+      await openJobs(app);
+      await jobButton(app.page, t('a11y.cancelJob', { title: '받는 중인 영상' })).click();
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.cancel.title', { title: '받는 중인 영상' }) }),
     dialog: true,
@@ -788,7 +918,8 @@ export const SCREENS: Screen[] = [
       jobs: [job(1, { title: '녹화 중인 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })],
     }),
     drive: async (app) => {
-      await open(app.page, t('action.stopRecording')).click();
+      await openJobs(app);
+      await jobButton(app.page, t('action.stopRecording')).click();
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '녹화 중인 방송' }) }),
     dialog: true,
@@ -816,13 +947,14 @@ export const SCREENS: Screen[] = [
         job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 }),
       ],
     }),
+    drive: openJobs,
     ready: (p) => p.getByRole('combobox', { name: t('afterDone.label') }),
   },
   {
     // UI 개편 DC-71: 예전 설정 가져오기는 대화상자가 아니라 홈 안 알림이다(옛 장면 dialog-d3)
     id: '홈 예전 설정 가져오기 알림',
     slug: 'home-legacy',
-    scenario: (_env, now) => ({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: false } } }),
+    scenario: (_env, now) => ({ info: { legacyCandidate: { dir: '/e2e/legacy', hasCookies: true, cookiesOff: false } } }),
     ready: (p) => p.locator('.legacy-notice'),
   },
   {
@@ -863,7 +995,8 @@ export const SCREENS: Screen[] = [
     slug: 'dialog-d7',
     scenario: (_env, now) => ({ jobs: [job(1, { title: '같은 이름이 있어 받지 않은 영상', status: 'skipped', output: '/e2e/videos/같은 이름.mp4', finishedAt: 1_767_322_800 })] }),
     drive: async (app) => {
-      await open(app.page, t('action.overwriteAndDownload')).click();
+      await openJobs(app);
+      await jobButton(app.page, t('action.overwriteAndDownload')).click();
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.overwrite.title') }),
     dialog: true,
@@ -882,7 +1015,92 @@ export const SCREENS: Screen[] = [
     ready: (p) => p.getByRole('alertdialog', { name: t('crash.consent.title') }),
     dialog: true,
   },
+  // 내 파일(app.md 구현 중 변경 990): 줄 상태 다섯, 찾은 것 없음, 파일 창
+  {
+    id: '내 파일',
+    slug: 'files',
+    scenario: (_env, now) => filesScenario(now),
+    drive: openFiles,
+    ready: (p) => p.getByRole('heading', { name: t('files.title'), level: 1 }),
+  },
+  {
+    id: '내 파일: 찾은 것 없음',
+    slug: 'files-none',
+    scenario: (_env, now) => filesScenario(now),
+    drive: async (app) => {
+      await openFiles(app);
+      await pick(app.page.getByRole('combobox', { name: t('common.kind') }), t('kind.clip'));
+      await app.page.getByRole('searchbox', { name: t('files.search') }).fill('없는 말');
+    },
+    ready: (p) => p.getByRole('heading', { name: t('files.empty.title') }),
+  },
+  {
+    id: '파일 창: 파일 없음',
+    slug: 'files-window',
+    scenario: (_env, now) => filesScenario(now),
+    drive: async (app) => {
+      await openFiles(app);
+      const lost = app.page.getByRole('button', { name: t('file.notFound') });
+      // 화면에 들어온 줄만 확인한다
+      await app.page.locator('[data-file="4"]').scrollIntoViewIfNeeded();
+      await lost.click();
+    },
+    ready: (p) => p.getByRole('dialog', { name: t('file.dialog.title') }),
+  },
 ];
+
+/** 안내의 닉네임 단계와 말풍선은 고를 채널이 더 있을 때만 나온다 */
+const OTHER_CHANNELS: ChannelRefDto[] = [{ channelId: DELEGATED_ID, channelName: '맡은 채널' }];
+/** 영상 넷과 클립 둘이 있는 본인 채널. 첫 영상은 주소로도 열린다(다운로드 창) */
+function channelScenario(over: ChannelScenario = {}, delegatedChannels: ChannelRefDto[] = []): Scenario {
+  const nos = [4, 3, 2, 1];
+  return {
+    auth: { ...SIGNED_IN, delegatedChannels },
+    channels: { [MY_CHANNEL_ID]: { videos: channelVideos(nos), clips: [{ clips: channelClips(['a', 'b']).clips }], ...over } },
+    resolve: Object.fromEntries(
+      nos.map((n) => {
+        const url = `https://chzzk.naver.com/video/${n}`;
+        return [url, resolved({ url, content: { kind: 'video', videoNo: n }, ownership: 'own' })];
+      }),
+    ),
+  };
+}
+const recordedLive = (id: number) =>
+  libraryRecord(id, {
+    title: `녹화한 방송 ${id}`,
+    content: { kind: 'live', channelId: MY_CHANNEL_ID },
+    channelId: MY_CHANNEL_ID,
+    origin: 'recorded',
+    playbackKind: 'live',
+    broadcastAt: `2025-12-${id} 20:00:00`,
+    live: { liveId: id, startedAt: null, end: { reason: 'ended', gaps: 0 } },
+  });
+/** 둘러보기를 시작해 [건너뛰기]로 마지막에 적은 단계까지 간다 */
+async function guideTo(app: App, steps: CopyKey[]): Promise<void> {
+  await open(app.page, t('guide.start')).click();
+  for (const [i, key] of steps.entries()) {
+    if (i > 0) await open(app.page, t('guide.skip')).click();
+    await expect(app.page.locator('.callout').getByRole('heading', { name: t(key), exact: true })).toBeVisible();
+  }
+}
+function filesScenario(now: number): Scenario {
+  const rec = (id: number, title: string, over: Partial<LibraryRecordDto> = {}) =>
+    libraryRecord(id, { title, channelName: '테스트 채널', channelId: MY_CHANNEL_ID, drive: 'E:', finishedAt: now + id, broadcastAt: '2025-12-20 20:00:00', ...over });
+  return {
+    auth: SIGNED_IN,
+    library: [
+      rec(5, WORST_TITLE, { range: { startMs: 60_000, endMs: 120_000 } }),
+      rec(4, '옮긴 파일'),
+      rec(3, '다른 영상으로 바뀐 파일'),
+      rec(2, '드라이브를 뺀 파일'),
+      rec(1, '녹화한 방송', { origin: 'recorded', playbackKind: 'live', content: { kind: 'live', channelId: MY_CHANNEL_ID } }),
+    ],
+    libraryFiles: { 4: 'missing', 3: 'different', 2: 'driveMissing' },
+  };
+}
+async function openFiles(app: App): Promise<void> {
+  await app.page.locator('[data-view-button="files"]').click();
+}
 
 
 export function scenarioFor(screen: Screen, env: Env, now = Math.floor(Date.now() / 1000)): Scenario {

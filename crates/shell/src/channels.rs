@@ -7,6 +7,8 @@
 //! - 응답마다 `channelId`를 담아 화면이 채널을 바꾼 뒤 늦게 온 응답을 버리게 한다. 같은 채널의 늦은 응답은 새 목록을
 //!   덮어쓰지 않는다.
 
+mod link;
+
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -134,6 +136,8 @@ struct Inner {
     clips: Mutex<HashMap<String, ClipRun>>,
     /// 목록마다 마지막으로 저장한 차례
     saved: Mutex<HashMap<(String, ListKind), u64>>,
+    /// 잇기에서 물어본 것([`link`])
+    lookups: tokio::sync::Mutex<link::Lookups>,
 }
 
 /// 채널 목록 서비스. 복제하면 같은 것을 가리킨다.
@@ -169,6 +173,7 @@ impl ChannelService {
                 turn: AtomicU64::new(0),
                 clips: Mutex::default(),
                 saved: Mutex::default(),
+                lookups: tokio::sync::Mutex::default(),
             }),
         }
     }

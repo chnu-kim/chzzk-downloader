@@ -45,10 +45,6 @@ pub const MIN_RATE_LIMIT_BPS: u64 = 1_000_000;
 /// 설계 와이어프레임(chat.md §5.4)이 고른 값인 영상 플레이어용 `.ass`를 쓴다. 바꿀 때는 이 상수 하나만 고친다.
 pub const DEFAULT_CHAT_SUBTITLE: SubtitleFormat = SubtitleFormat::Ass;
 
-/// 최근 VOD 제목 길이 상한(문자 수). 넘으면 47자 + `...`.
-const RECENT_TITLE_MAX_CHARS: usize = 50;
-const RECENT_TITLE_KEEP_CHARS: usize = 47;
-
 /// 사용자 설정.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -135,6 +131,25 @@ pub struct UserSettings {
     /// 자동 꺼짐 취급이다
     #[serde(deserialize_with = "lenient_or_default")]
     pub crash_report_consent_rev: u32,
+    /// 처음 안내 카드의 상태. 키가 없으면 `None`이고 셸이 설정을 열 때 첫 값을 정한다. 모르는 값은 `Done`으로 읽는다
+    /// (안내를 다시 띄우지 않는 쪽).
+    #[serde(deserialize_with = "guide_or_done")]
+    pub guide: Option<Guide>,
+    /// 본인 메뉴를 짚는 말풍선을 봤는가(기본 거짓). 불리언이 아닌 값은 거짓으로 읽는다.
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub guide_tip_seen: bool,
+}
+
+/// 처음 안내 카드의 상태.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Guide {
+    /// 새로 설치했고 아직 답하지 않았다
+    Installed,
+    /// 안내가 없던 버전에서 올라왔고 아직 답하지 않았다
+    Updated,
+    /// 답했거나 띄우지 않는다
+    Done,
 }
 
 /// 크래시 보고 동의 고지 판(기능 f2 DC-F2.5). 보내는 항목·목적·보유 기간이 바뀌면 올린다: 저장된 판이 이보다 작으면
@@ -279,6 +294,8 @@ impl Default for UserSettings {
             rate_window: RateWindow::default(),
             crash_report_auto: false,
             crash_report_consent_rev: 0,
+            guide: None,
+            guide_tip_seen: false,
         }
     }
 }
@@ -312,6 +329,15 @@ where
     let v = Option::<serde_json::Value>::deserialize(d)?;
     Ok(v.and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default())
+}
+
+/// 안내 상태를 읽되 모르는 값은 `Done`, `null`은 `None`.
+fn guide_or_done<'de, D>(d: D) -> Result<Option<Guide>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.map(|v| serde_json::from_value(v).unwrap_or(Guide::Done)))
 }
 
 /// 자막 형식을 읽되 모르는 값·`null`은 `DEFAULT_CHAT_SUBTITLE`(코어 `SubtitleFormat::default()`는 `None`이라 쓰지 않는다).
@@ -483,45 +509,6 @@ where
         Option::<serde_json::Value>::deserialize(d)?,
         DEFAULT_RATE_WINDOW_END,
     ))
-}
-
-/// 최근 VOD에 넣는다. 같은 URL은 지우고 맨 앞에 넣은 뒤 5개로 자른다. `last_url`도 바꾼다.
-///
-/// 제목이 50자(char)를 넘으면 47자 + `...`(spec §7.2, 바이트로 잘라 한글이 깨지던 버그 수정).
-pub fn add_recent_vod(s: &mut UserSettings, url: &str, title: &str) {
-    add_recent_vod_with(s, url, title, None, None);
-}
-
-/// `add_recent_vod`에 종류·날짜를 함께 적는다(최근 영상 둘째 줄 "{kind} · {date}").
-pub fn add_recent_vod_with(
-    s: &mut UserSettings,
-    url: &str,
-    title: &str,
-    kind: Option<RecentKind>,
-    date: Option<&str>,
-) {
-    let title = if title.chars().count() > RECENT_TITLE_MAX_CHARS {
-        let mut t: String = title.chars().take(RECENT_TITLE_KEEP_CHARS).collect();
-        t.push_str("...");
-        t
-    } else {
-        title.to_string()
-    };
-    s.recent_vods.retain(|v| v.url != url);
-    s.recent_vods.insert(
-        0,
-        RecentVod {
-            url: url.to_string(),
-            title,
-            kind,
-            date: date
-                .map(str::trim)
-                .filter(|d| !d.is_empty())
-                .map(str::to_string),
-        },
-    );
-    s.recent_vods.truncate(MAX_RECENT_VODS);
-    s.last_url = Some(url.to_string());
 }
 
 /// 설정 저장소. 앱에 하나만 두고 모든 읽기·쓰기를 이것으로 한다.
@@ -784,16 +771,21 @@ mod tests {
 
     #[test]
     fn camel_case_keys_round_trip() {
-        let mut s = UserSettings {
+        let s = UserSettings {
             download_folder: Some("/tmp/x".into()),
             use_naver_cookies: true,
             last_quality_label: Some("720p".into()),
             segment_concurrency: 6,
             max_parallel_downloads: 3,
             auto_resume_interrupted: true,
+            last_url: Some("https://chzzk.naver.com/video/1".into()),
+            recent_vods: vec![RecentVod {
+                url: "https://chzzk.naver.com/video/1".into(),
+                title: "제목".into(),
+                ..RecentVod::default()
+            }],
             ..Default::default()
         };
-        add_recent_vod(&mut s, "https://chzzk.naver.com/video/1", "제목");
         let v: serde_json::Value = serde_json::to_value(&s).unwrap();
         for k in [
             "schemaVersion",
@@ -1367,6 +1359,39 @@ mod tests {
     }
 
     /// 크래시 보고 동의 키(f2 DC-F2.5, AC-F2-15): 옛 파일 → 꺼짐·판 0, 손으로 고친 값은 너그럽게, 판 비교로 유효 여부
+    #[test]
+    fn guide_keys_default_and_lenient() {
+        let read = |json: &str| {
+            let s = parse(json.as_bytes()).unwrap();
+            (s.guide, s.guide_tip_seen, s.segment_concurrency)
+        };
+        assert_eq!(read(r#"{"segmentConcurrency":6}"#), (None, false, 6));
+        assert_eq!(read(r#"{"guide":null}"#).0, None);
+        for (text, want) in [
+            ("\"installed\"", Guide::Installed),
+            ("\"updated\"", Guide::Updated),
+            ("\"done\"", Guide::Done),
+            ("\"later\"", Guide::Done),
+            ("7", Guide::Done),
+            ("{}", Guide::Done),
+        ] {
+            // 모르는 값 하나가 다른 설정을 밀어내지 않는다
+            let json = format!(r#"{{"guide":{text},"guideTipSeen":"x","segmentConcurrency":6}}"#);
+            assert_eq!(read(&json), (Some(want), false, 6), "{text}");
+        }
+        let s = UserSettings {
+            guide: Some(Guide::Updated),
+            guide_tip_seen: true,
+            ..UserSettings::default()
+        };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            (&v["guide"], &v["guideTipSeen"]),
+            (&"updated".into(), &true.into())
+        );
+        assert_eq!(parse(&serde_json::to_vec(&s).unwrap()).unwrap(), s);
+    }
+
     #[test]
     fn crash_report_consent_keys() {
         // 옛 settings.json(두 키 없음)·Go 형식

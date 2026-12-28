@@ -4,7 +4,7 @@
 import { formatClock, parseClock } from './format/duration';
 
 export type Handle = 'start' | 'end';
-/** 구간 편집 화면의 초안 칸(`receive.ts`의 `Draft`와 같은 모양). 초안은 늘 "열려" 있다(접힘 되돌림은 없다, range-editor.md §3.1) */
+/** 다운로드 창 [구간]의 초안 칸(`receive.ts`의 `Draft`와 같은 모양). 초안은 늘 "열려" 있다(접힘 되돌림은 없다, range-editor.md §3.1) */
 export interface Fields {
   start: string;
   end: string;

@@ -7,7 +7,7 @@ import { TOAST_MS } from '../../timing';
 import { toasts } from '../../stores/toast.svelte';
 import Toaster from '../app/Toaster.svelte';
 import ConfirmDialog from './ConfirmDialog.svelte';
-import { dialogFront } from './Dialog.svelte';
+import { dialogFront } from './dialogQueue.svelte';
 import { leaveMotion } from './focus';
 import DialogHarness from './test/DialogHarness.svelte';
 import NoticeHarness from './test/NoticeHarness.svelte';
@@ -342,7 +342,7 @@ describe('Dialog', () => {
         if (sec && /tone: 'danger'/.test(sec[1])) danger.push(/label: t\('([^']+)'/.exec(sec[1])?.[1] ?? '?');
       }
     }
-    expect(danger.sort()).toEqual(['delegated.leave', 'dialog.cancel.confirm', 'dialog.overwrite.confirm', 'rangeEditor.discard.confirm'].sort());
+    expect(danger.sort()).toEqual(['delegated.leave', 'dialog.cancel.confirm', 'dialog.overwrite.confirm'].sort());
     const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
     for (const rel of ['lib/components/app/CloseGuard.svelte', 'lib/components/app/LogoutDialog.svelte', 'lib/components/app/UpdateDialog.svelte']) {
       expect(read(rel)).not.toMatch(/tone: 'danger'/);
@@ -465,10 +465,10 @@ describe('Notice', () => {
     expect(icons[0].innerHTML).toBe(ref.container.querySelector('svg')?.innerHTML);
   });
 
-  it('클립보드 제안 예외(glyph)만 info 톤에서 다른 아이콘을 쓴다', () => {
-    const { container } = render(NoticeHarness, { glyph: 'clipboard-paste' });
+  it('폴더에서 찾기 제안의 예외(glyph)만 info 톤에서 다른 아이콘을 쓴다', () => {
+    const { container } = render(NoticeHarness, { glyph: 'folder' });
     expect(container.querySelector('.notice')).toHaveClass('tone-info');
-    const ref = render(Icon, { name: 'clipboard-paste' });
+    const ref = render(Icon, { name: 'folder' });
     expect(container.querySelector('.notice > svg')?.innerHTML).toBe(ref.container.querySelector('svg')?.innerHTML);
   });
 
@@ -767,6 +767,32 @@ describe('Toaster', () => {
     toasts.push('저장했어요', 'info');
     await waitFor(() => expect(container.querySelectorAll('.toast-card:not([data-leaving]) .notice-toast')).toHaveLength(1));
     expect(container.querySelector('.toast-card:not([data-leaving]) .notice-toast')).toHaveTextContent('저장했어요');
+  });
+
+  it('아래 막대(.main 밖)가 있으면 그 높이만큼 올라가고, 스크롤 영역 끝에 비울 몫에는 넣지 않는다. 막대가 사라지면 내려온다', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const app = document.body.appendChild(document.createElement('div'));
+    app.innerHTML = '<main class="main"></main><section class="download-bar"></section>';
+    const bar = app.querySelector<HTMLElement>('.download-bar')!;
+    bar.getBoundingClientRect = () => ({ top: 704, bottom: 768, left: 0, right: 0, width: 0, height: 64, x: 0, y: 0 }) as DOMRect;
+    try {
+      const { container } = render(Toaster);
+      const toaster = container.querySelector<HTMLElement>('.toaster')!;
+      await waitFor(() => expect(toaster.style.getPropertyValue('--p')).toBe('64px'));
+      expect(toasts.lift).toBe(0);
+      bar.remove();
+      await waitFor(() => expect(toaster.style.getPropertyValue('--p')).toBe(''));
+    } finally {
+      app.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('넘친 묶음 안에 포커스 요소가 없을 때만 스크롤 영역이 tabindex 0·이름을 갖는다(DC-60 ⑭, T60.19)', () => {

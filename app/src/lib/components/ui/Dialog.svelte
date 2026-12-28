@@ -36,46 +36,13 @@
     describe?: 1 | 2;
     children?: Snippet;
   }
-
-  // 모달 둘 겹침 금지(components.md §2.10, DC-73): 한 번에 하나. 뒤에 온 대화상자는 먼저 것이 닫힐 때까지 기다린다(FIFO)
-  interface Slot {
-    kind: string | null;
-    grant: () => void;
-  }
-  let holder: Slot | null = null;
-  const pending: Slot[] = [];
-
-  /**
-   * 지금 보이는(대기열 맨 앞, `[aria-modal=true]`가 이것 하나) 대화상자의 종류 이름. 없거나 이름 없는 대화상자면 null.
-   * D9(f6 카운트다운)의 실행 요청은 이 값이 D9인 누적 시간이 30초가 될 때만 나간다(DC-73, F6-M2가 센다)
-   */
-  export const dialogFront: { kind: string | null } = $state({ kind: null });
-
-  function acquire(slot: Slot) {
-    if (holder) pending.push(slot);
-    else {
-      holder = slot;
-      dialogFront.kind = slot.kind;
-      slot.grant();
-    }
-  }
-
-  function release(slot: Slot) {
-    if (holder === slot) {
-      holder = pending.shift() ?? null;
-      dialogFront.kind = holder?.kind ?? null;
-      holder?.grant();
-    } else {
-      const i = pending.indexOf(slot);
-      if (i >= 0) pending.splice(i, 1);
-    }
-  }
 </script>
 
 <script lang="ts">
   import { untrack } from 'svelte';
   import Button from './Button.svelte';
   import { enterMotion, isImeKey, leaveMotion, trapTab } from './focus';
+  import { acquire, release, type DialogSlot } from './dialogQueue.svelte';
   import { modalLayer } from './modalLayer';
 
   let { open, title, primary, secondary, onclose, returnFocus, onclosed, opener = 'user', kind, describe = 1, children }: DialogProps =
@@ -122,7 +89,7 @@
   let cancelLeave: (() => void) | null = null;
   let leaving = false;
 
-  const slot: Slot = {
+  const slot: DialogSlot = {
     // svelte-ignore state_referenced_locally
     kind: kind ?? null,
     grant: () => {

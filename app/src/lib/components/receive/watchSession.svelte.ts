@@ -1,4 +1,4 @@
-// 미리보기 세션 수명(preview.md PV14, range-editor.md RE-2). WatchPanel에서 떼어 낸 것이고 동작은 그대로다.
+// 미리보기 세션 수명(preview.md PV14, range-editor.md RE-2).
 // 단계는 closed·idle·opening·ready·failed 다섯. `watch_open`/`watch_close`와 hls.js 붙이기·떼기, 늦게 온 결과 버리기(`#attempt`),
 // 포커스 판단을 부르는 쪽에 돌려주는 콜백이 전부다. 세션 ID와 hls 인스턴스는 밖으로 내지 않는다(서명 주소는 프런트에 오지 않는다,
 // 밖에 보이는 값은 Rust가 만든 `watch:` 주소 `src`와 단계뿐).
@@ -94,6 +94,13 @@ export class WatchSession {
     });
   }
 
+  #scrubbing = false;
+  /** 손잡이를 끄는 동안(`true`)은 가장 낮은 화질로 읽어 장면이 바로 뜬다. 놓으면 스스로 고르게 돌려준다. hls.js가 아니면 할 일이 없다 */
+  scrub(on: boolean) {
+    this.#scrubbing = on;
+    if (this.#hls) this.#hls.currentLevel = on ? 0 : -1;
+  }
+
   async start() {
     const mine = ++this.#attempt;
     this.#close();
@@ -181,6 +188,8 @@ export class WatchSession {
     // 워커 없음(CSP worker-src를 더하지 않는다), 저지연 끔, 자격 증명 없음(PV9)
     const player = new Ctor({ enableWorker: false, lowLatencyMode: false });
     this.#hls = player;
+    // 끌면서 연 것이면 처음부터 낮은 화질이다
+    if (this.#scrubbing) player.currentLevel = 0;
     this.controllable = true;
     // 오류는 fatal만 본다: 오류 객체의 url 필드에는 전체 세션 ID가 든 주소가 있어 화면·로그·IPC 어디에도 쓰지 않는다
     player.on(Ctor.Events.ERROR, (_event, data) => {

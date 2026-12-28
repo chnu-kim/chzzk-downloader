@@ -787,6 +787,68 @@ mod tests {
         assert!(parse_live_status(&fixture("testdata/live/live_detail.json"), B2).is_err());
     }
 
+    /// 그림 주소의 쿼리는 서명일 수 있다. 로그에 찍혀도 쿼리와 제목이 나오지 않는다.
+    #[test]
+    fn debug_hides_signatures_and_titles() {
+        let signed = Some(Url::parse("https://img.example.invalid/a.jpg?token=SIGNED").unwrap());
+        let mut v = video(1, None);
+        v.title = "비밀 제목".into();
+        v.thumbnail_url = signed.clone();
+        let clip = ChannelClip {
+            clip_id: "Ab1".into(),
+            title: v.title.clone(),
+            created_date: None,
+            duration_secs: None,
+            adult: false,
+            thumbnail_url: signed.clone(),
+        };
+        let live = LiveNow {
+            live_id: 7,
+            title: v.title.clone(),
+            open_date: None,
+            adult: false,
+            image_url: signed,
+        };
+        let thumb = Thumbnail {
+            data: b"SIGNED".to_vec(),
+            mime: "image/png",
+        };
+        let raw = format!("{:?}", thumb.data);
+        for s in [
+            format!("{v:?}"),
+            format!("{clip:?}"),
+            format!("{live:?}"),
+            format!("{thumb:?}"),
+        ] {
+            for secret in ["SIGNED", "비밀 제목", &raw] {
+                assert!(!s.contains(secret), "{s}");
+            }
+        }
+        assert!(format!("{clip:?}").contains("img.example.invalid"));
+    }
+
+    /// 응답의 모양이 바뀌면 빈 목록이나 '방송 안 함'으로 보이지 않고 오류다.
+    #[test]
+    fn a_changed_shape_is_an_error_not_an_empty_list() {
+        let body = |content: &str| format!(r#"{{"code":200,"content":{content}}}"#).into_bytes();
+        let odd = body(r#"{"data":"x"}"#);
+        assert!(matches!(
+            parse_video_page(&odd, B2),
+            Err(Error::Parse { .. })
+        ));
+        assert!(matches!(
+            parse_clip_page(&odd, C3),
+            Err(Error::Parse { .. })
+        ));
+        for odd in [
+            r#"{"status":1}"#.to_string(),
+            format!(r#"{{"status":"OPEN","channel":{{"channelId":"{E5}"}}}}"#),
+        ] {
+            let got = parse_live_status(&body(&odd), E5);
+            assert!(matches!(got, Err(Error::Parse { .. })), "{odd}");
+        }
+    }
+
     #[test]
     fn thumbnail_hosts() {
         let ok = |s: &str, loopback| thumbnail_url_allowed(&Url::parse(s).unwrap(), loopback);

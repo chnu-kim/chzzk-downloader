@@ -1,7 +1,7 @@
 <script lang="ts">
   // Phase 3b A5: 셸이 own·notOwn·unknown을 채운다(system/patterns.md §6.5). 본인 영상이 아님·확인하지 못함 둘 다
   // [받기]를 막는 이유라 warning이다(DC-16 톤 표 "막힘 = warning", 리뷰 M3 D6). 둘 다 [받기]를 막는다(`unchecked`·`own`은 그리지 않는다).
-  // 본문 id는 막힌 카드 입력 묶음(.fields)의 aria-describedby다(DC-39). 관리자의 `adminOverride`는 info 안내만 그리고 막지 않는다(worker.md 102).
+  // 제목 id는 막힌 [다운로드]의 aria-describedby다. 관리자의 `adminOverride`는 info 안내만 그리고 막지 않는다(worker.md 102).
   import type { Ownership } from '../../bindings';
   import { t } from '../../copy/ko';
   import { actionLabel, errorCopy, recheckStatus } from '../../copy/errors';
@@ -9,7 +9,7 @@
   import { BLOCK_REASON_ID } from '../../receive';
   import { auth } from '../../stores/auth.svelte';
   import { clock } from '../../stores/clock.svelte';
-  import { resolver } from '../../stores/resolve.svelte';
+  import { resolver, type ResolveStore } from '../../stores/resolve.svelte';
   import { whenText } from '../../when';
   import Notice from '../ui/Notice.svelte';
 
@@ -26,9 +26,11 @@
     title?: string | null;
     /** [다시 불러오기](recheck)의 판정이 불러올 때와 같다(`same`): 카드는 그대로다. 미리보기 거부로 막힌 카드가 막힘을 푼다(M7 리뷰 D5) */
     onsame?: () => void;
+    /** 다시 불러올 곳. 다운로드 창은 자기 것을 준다 */
+    store?: ResolveStore;
   }
 
-  let { ownership, channelName, channelId = null, live = false, channelKnown = true, title = $bindable(null), onsame }: Props = $props();
+  let { ownership, channelName, channelId = null, live = false, channelKnown = true, title = $bindable(null), onsame, store = resolver }: Props = $props();
 
   const delegatedCount = $derived(auth.status?.delegatedChannels.length ?? 0);
   // 맡은 채널의 생방송(L-D1): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다
@@ -64,8 +66,8 @@
       .filter((a) => a !== 'close')
       .map((a) =>
         a === 'recheck'
-          ? { id: a, label: actionLabel(a), loading: resolver.rechecking, status: recheckStatus(resolver.recheckFailure), onclick: () => void resolver.recheck().then((r) => r === 'same' && onsame?.()) }
-          : { id: a, label: actionLabel(a), onclick: () => void resolver.reload() },
+          ? { id: a, label: actionLabel(a), loading: store.rechecking, status: recheckStatus(store.recheckFailure), onclick: () => void store.recheck().then((r) => r === 'same' && onsame?.()) }
+          : { id: a, label: actionLabel(a), onclick: () => void store.reload() },
       ),
   );
 </script>
@@ -76,9 +78,8 @@
     {t(channelKnown ? 'receive.admin.otherChannel.body' : 'receive.admin.unknown.body')}
   </Notice>
 {:else if copy}
-  <Notice variant="inline" tone="warning" title={copy.title} {actions} help={noticeHelp(copy.helpId)}>
-    <!-- 막힌 카드 입력 묶음(.fields)의 aria-describedby 대상 = 본문(DC-39). [받기]는 바닥 줄 이유(DC-34)를 가리킨다 -->
-    <p id={BLOCK_REASON_ID.ownership} class="line">{copy.body}</p>
+  <Notice variant="inline" tone="warning" title={copy.title} titleId={BLOCK_REASON_ID.ownership} {actions} help={noticeHelp(copy.helpId)}>
+    <p class="line">{copy.body}</p>
     {#each copy.rows as row (row)}<p class="line">{row}</p>{/each}
     {#if ownership === 'notOwn' && !delegatedLive && checkedAt != null}
       <p class="line muted">{t('account.lastSeen', { time: whenText(checkedAt, clock.now) })}</p>

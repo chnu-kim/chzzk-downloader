@@ -1,13 +1,13 @@
-// 고정 줄 예산(DC-34, system/patterns.md §14.1). 스크롤 영역 `.main` 안의 위 주소 줄(.urlbar)과 아래 카드 바닥 줄(.card-footer)은
-// 보통 높이에서 고정(sticky)이다. 머리(툴바) + 주소 줄 + 바닥 줄 합이 창 높이 × STICKY_RELEASE를 넘으면 둘 다 고정을 풀고,
+// 고정 줄 예산(DC-34, system/patterns.md §14.1). 스크롤 영역 `.main` 안의 탭 줄(.home-ctl)과 아래 카드 바닥 줄(.card-footer)은
+// 보통 높이에서 고정(sticky)이다. 머리(툴바) + 탭 줄 + 바닥 줄 합이 창 높이 × STICKY_RELEASE를 넘으면 둘 다 고정을 풀고,
 // × STICKY_RESTORE 이하로 돌아와야 다시 고정한다(이력: 경계에서 창 높이를 1px씩 바꿔도 깜박이지 않게).
 // 합은 늘 "고정 상태라면의 높이"다(위치만 바뀌고 높이는 같으므로 지금 재면 된다). 좁은 레이아웃(폭 600 미만·아주 크게)은
 // 재지 않고 CSS(layout.css)가 늘 푼다(Y4). 판정은 뿌리의 data-sticky="off"로 CSS(ui.css)에 건넨다.
 // 같은 측정으로 카드가 열린 `.main`의 scroll-padding-bottom에 고정 상태 바닥 줄 실제 높이(풀리면 0)를 더한다: CSS가 정한 값(토스트 자리,
 // App.svelte .has-toast)을 읽어 그 위에 더하므로 둘이 함께여도 덮어쓰지 않는다. 잰 값은 토큰이 아니라 CSS 변수로 두지 않는다(DT2).
-// 위쪽도 같은 실측값이다(DC-34 개정 11 ①): `.main`의 scroll-padding-top = `.main` 안에 고정된 머리 + 주소 줄 실제 높이, 풀리면 0.
-// 포커스·scrollIntoView로 옮겨진 대상(카드 머리 ✕, 이름 칸)이 주소 줄 밑에 걸치지 않게 한다. 툴바는 `.main` 밖이라(App.svelte) 지금은 0이다.
-// 주소 줄 아래 경계선(data-under)은 주소 줄이 붙어 있고 그 밑으로 내용이 들어갔을 때만이다.
+// 위쪽도 같은 실측값이다(DC-34 개정 11 ①): `.main`의 scroll-padding-top = `.main` 안에 고정된 머리 + 탭 줄 실제 높이, 풀리면 0.
+// 포커스·scrollIntoView로 옮겨진 대상(카드 머리 ✕, 이름 칸)이 탭 줄 밑에 걸치지 않게 한다. 툴바는 `.main` 밖이라(App.svelte) 지금은 0이다.
+// 탭 줄 아래 경계선(data-under)은 탭 줄이 붙어 있고 그 밑으로 내용이 들어갔을 때만이다.
 
 import { isImeKey } from './components/ui/focus';
 import { keepRing, onUserScroll, settleFocusLines } from './reveal';
@@ -23,6 +23,11 @@ export function nextSticky(sticky: boolean, sum: number, height: number): boolea
   return sticky ? sum <= height * STICKY_RELEASE : sum <= height * STICKY_RESTORE;
 }
 
+/** 위에 붙는 줄: 홈의 탭과 거르기(.home-ctl) */
+function topBar(main: HTMLElement): HTMLElement | null {
+  return main.querySelector<HTMLElement>('.home-ctl');
+}
+
 /** 요소의 테두리 상자 높이(없으면 0) */
 function h(el: Element | null): number {
   return el ? el.getBoundingClientRect().height : 0;
@@ -34,7 +39,7 @@ function stuck(el: Element | null): boolean {
 }
 
 /**
- * `.main` 위쪽 scroll-padding(DC-34 개정 11 ①): `.main` 안에 고정된 머리 + 고정 상태 주소 줄의 실제 높이(올림). 주소 줄이 풀렸거나 없으면 0
+ * `.main` 위쪽 scroll-padding(DC-34 개정 11 ①): `.main` 안에 고정된 머리 + 고정 상태 탭 줄의 실제 높이(올림). 탭 줄이 풀렸거나 없으면 0
  */
 export function topPadding(main: HTMLElement, head: Element | null, bar: Element | null): number {
   if (!stuck(bar)) return 0;
@@ -75,7 +80,7 @@ export function cutShift(edge: number, items: readonly Span[], keep: Span | null
 export const ALIGN_PASSES = 4;
 
 /**
- * 쉼 자리 맞추기 고리(UI 개편 MG1). step이 이번 이동량(0이면 끝: 걸침 없음·옮길 수 없음·주소 줄이 붙지 않음)을 내고, 0이 아니면 apply로 옮긴 뒤 다시 잰다.
+ * 쉼 자리 맞추기 고리(UI 개편 MG1). step이 이번 이동량(0이면 끝: 걸침 없음·옮길 수 없음·탭 줄이 붙지 않음)을 내고, 0이 아니면 apply로 옮긴 뒤 다시 잰다.
  * ALIGN_PASSES번까지. 실제로 옮긴 횟수를 낸다
  */
 export function alignLoop(step: () => number, apply: (d: number) => void): number {
@@ -92,7 +97,7 @@ export function alignLoop(step: () => number, apply: (d: number) => void): numbe
 /**
  * 포커스가 간 요소가 쉼 자리 맞추기 대상인가(UI 개편 MG1 리뷰 결함 1·2). 대상 밖: 포인터를 누르는 동안 생긴 포커스(pressed. 누른 칸이
  * 포인터 밑에서 움직이면 이어 끌어 고르기가 어긋난다. 텍스트 칸은 마우스로 눌러도 `:focus-visible`이라 그것만으로는 가려지지 않는다),
- * `:focus-visible`이 아님, 지금 포커스가 아님, `.main` 밖, 주소 줄·바닥 줄 안, 메뉴·대화상자·popover 안, 주소 줄이 고정이 아님(풀렸다)
+ * `:focus-visible`이 아님, 지금 포커스가 아님, `.main` 밖, 탭 줄·바닥 줄 안, 메뉴·대화상자·popover 안, 탭 줄이 고정이 아님(풀렸다)
  */
 export function alignTarget(main: HTMLElement, bar: HTMLElement | null, footer: HTMLElement | null, target: HTMLElement, pressed: boolean): boolean {
   if (pressed || !bar) return false;
@@ -131,11 +136,11 @@ export function pointerPress(doc: Document = document) {
   };
 }
 
-// tabindex="-1"(코드가 포커스만 보내는 카드 제목 등)은 누를 자리가 아니라 조작으로 세지 않는다. 세면 붙은 주소 줄이 라벨만큼 높아진 뒤(MV1)
+// tabindex="-1"(코드가 포커스만 보내는 카드 제목 등)은 누를 자리가 아니라 조작으로 세지 않는다. 세면 붙은 탭 줄이 라벨만큼 높아진 뒤(MV1)
 // `.main` 위끝에 걸친 카드 제목을 다 숨기는 이동과 [구간 편집…]을 다 보이는 이동이 서로 되돌려 쉼 자리가 걸친 채 끝났다(MG2·MV1 합친 뒤)
 const CONTROLS = 'button, a[href], input, select, textarea, [role="radio"], [tabindex]:not([tabindex="-1"])';
 
-/** 붙은 주소 줄 아랫변(edge)을 가로지르는 `.main` 안 글자 줄·조작 요소(주소 줄·바닥 줄 안은 뺀다) */
+/** 붙은 탭 줄 아랫변(edge)을 가로지르는 `.main` 안 글자 줄·조작 요소(탭 줄·바닥 줄 안은 뺀다) */
 function cutItems(main: HTMLElement, edge: number, bar: Element, footer: Element | null, top = main.getBoundingClientRect().top): Span[] {
   const out: Span[] = [];
   const crosses = (r: DOMRect) => r.width > 1 && r.height > 1 && r.top < edge && r.bottom > edge;
@@ -148,9 +153,9 @@ function cutItems(main: HTMLElement, edge: number, bar: Element, footer: Element
     rg.selectNodeContents(n);
     for (const r of rg.getClientRects()) if (crosses(r)) out.push({ top: r.top, bottom: r.bottom });
   }
-  // 붙은 주소 줄 위로 `.main` 위끝(top)에 걸친 조작 요소(UI 개편 MG2): 위끝 밖은 잘리고 나머지는 주소 줄 밑이라 사람 눈에는 다 숨었지만
+  // 붙은 탭 줄 위로 `.main` 위끝(top)에 걸친 조작 요소(UI 개편 MG2): 위끝 밖은 잘리고 나머지는 탭 줄 밑이라 사람 눈에는 다 숨었지만
   // 누를 자리 판정(axe target-size)은 잘림을 모르고 일부 가려진 대상으로 본다(크게 1366 묻기 재검사 실패 뒤 카드 머리 ✕ 32×10).
-  // 주소 줄 높이만큼 내려 아랫변(edge) 걸침으로 바꿔 넣는다: 다 숨기는 이동(down) = 위끝 밖으로 다 올림, 보이는 이동(up) = 주소 줄 밑으로 다 내림
+  // 탭 줄 높이만큼 내려 아랫변(edge) 걸침으로 바꿔 넣는다: 다 숨기는 이동(down) = 위끝 밖으로 다 올림, 보이는 이동(up) = 탭 줄 밑으로 다 내림
   const lift = edge - top;
   const crossesTop = (r: DOMRect) => r.width > 1 && r.height > 1 && r.top < top - 0.5 && r.bottom > top + 0.5;
   for (const el of main.querySelectorAll(CONTROLS)) {
@@ -163,13 +168,13 @@ function cutItems(main: HTMLElement, edge: number, bar: Element, footer: Element
 }
 
 /**
- * 쉼 자리 맞추기(UI 개편 MG1): 주소 줄이 붙어 있으면 그 아랫변이 가로지르는 줄을 다 보이거나 다 숨기는 쪽으로 `.main`을 조금 옮긴다(cutShift·alignLoop).
- * `keep`은 옮긴 뒤에도 띠(주소 줄 아랫변 ~ 붙은 바닥 줄 윗변) 안에 다 남아야 하는 요소다. 키보드 포커스 스크롤 뒤(stickyBars의 focusin, 대상 판단은
- * alignTarget)와, 포커스가 바닥 줄에 있어 그 판단 밖인 채 코드가 안내를 화면에 맞춘 스크롤 뒤(카드 묻기 멈춤, ResolveCard `focusDownload`)가 부른다.
+ * 쉼 자리 맞추기(UI 개편 MG1): 탭 줄이 붙어 있으면 그 아랫변이 가로지르는 줄을 다 보이거나 다 숨기는 쪽으로 `.main`을 조금 옮긴다(cutShift·alignLoop).
+ * `keep`은 옮긴 뒤에도 띠(탭 줄 아랫변 ~ 붙은 바닥 줄 윗변) 안에 다 남아야 하는 요소다. 키보드 포커스 스크롤 뒤(stickyBars의 focusin, 대상 판단은
+ * alignTarget)와, 포커스가 바닥 줄에 있어 그 판단 밖인 채 코드가 안내를 화면에 맞춘 스크롤 뒤에 부른다.
  * 실제로 옮긴 횟수를 낸다
  */
 export function settleCut(main: HTMLElement, keep: HTMLElement | null): number {
-  const bar = main.querySelector<HTMLElement>('.urlbar');
+  const bar = topBar(main);
   if (!bar || !stuck(bar)) return 0;
   const footer = main.querySelector<HTMLElement>('.card-footer');
   return alignLoop(
@@ -197,7 +202,7 @@ export function settleCut(main: HTMLElement, keep: HTMLElement | null): number {
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
 
 /**
- * `.main`에 거는 동작. 머리·주소 줄·바닥 줄의 크기와 창 크기가 바뀔 때마다 다시 재고, 스크롤 때 경계선만 고친다.
+ * `.main`에 거는 동작. 머리·탭 줄·바닥 줄의 크기와 창 크기가 바뀔 때마다 다시 재고, 스크롤 때 경계선만 고친다.
  * 카드가 열리고 닫히면(자식이 바뀌면) 지켜볼 요소를 다시 찾는다
  */
 export function stickyBars(main: HTMLElement) {
@@ -211,7 +216,7 @@ export function stickyBars(main: HTMLElement) {
   function parts() {
     return {
       head: document.querySelector('.toolbar'),
-      bar: main.querySelector<HTMLElement>('.urlbar'),
+      bar: topBar(main),
       footer: main.querySelector<HTMLElement>('.card-footer'),
     };
   }
@@ -227,7 +232,7 @@ export function stickyBars(main: HTMLElement) {
   }
 
   function under() {
-    const bar = main.querySelector<HTMLElement>('.urlbar');
+    const bar = topBar(main);
     if (!bar) return;
     const stuck =
       getComputedStyle(bar).position === 'sticky' &&
@@ -260,14 +265,14 @@ export function stickyBars(main: HTMLElement) {
     under();
   }
 
-  // 키보드 포커스가 옮긴 스크롤의 쉼 자리에서 붙은 주소 줄 아랫변이 줄을 반쯤 가리지 않게(DF-31, UI 개편 MG1).
+  // 키보드 포커스가 옮긴 스크롤의 쉼 자리에서 붙은 탭 줄 아랫변이 줄을 반쯤 가리지 않게(DF-31, UI 개편 MG1).
   // 브라우저 포커스 스크롤(scroll-padding을 지킨 최소 이동)은 포커스 요소만 보고 위쪽 줄은 아무 데서나 자른다. 문서 끝에서
   // 스크롤이 멈추는 짧은 목록(720×520 카드)에서 그 자리가 화질 줄·구간 줄 가운데였다. 포커스 스크롤 뒤 프레임에서 걸친 줄을
-  // 다 보이거나 다 숨기는 쪽으로 조금 옮긴다(cutShift). 포인터를 누르는 동안 생긴 포커스·주소 줄·바닥 줄·메뉴·대화상자 안은 대상 밖(alignTarget)
+  // 다 보이거나 다 숨기는 쪽으로 조금 옮긴다(cutShift). 포인터를 누르는 동안 생긴 포커스·탭 줄·바닥 줄·메뉴·대화상자 안은 대상 밖(alignTarget)
   let alignFrame = 0;
 
   function alignCut(target: HTMLElement, pressed: boolean) {
-    const bar = main.querySelector<HTMLElement>('.urlbar');
+    const bar = topBar(main);
     const footer = main.querySelector<HTMLElement>('.card-footer');
     if (!bar || !alignTarget(main, bar, footer, target, pressed)) return;
     settleCut(main, target);

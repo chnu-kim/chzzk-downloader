@@ -33,8 +33,6 @@ pub const WINDOWS_PATH_MAX_UTF16: usize = 259;
 pub const COMPLETED_FOLD_AT: usize = 11;
 /// 멈춘 지 이 일수가 지나면 오래된 작업으로 본다
 pub const STALE_DAYS: u64 = 30;
-/// 최근 영상 개수
-pub const RECENT_MAX: usize = 5;
 /// 서비스 공지 수명(시간)
 pub const NOTICE_TTL_H: u64 = 72;
 /// 서비스 공지 캐시(시간)

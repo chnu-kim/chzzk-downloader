@@ -142,7 +142,7 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | DL4 | `z-index` 값은 `var(--z-*)`만 | — | foundations §7.2 |
 | DL5 | `font-size`·`font-weight`·`line-height`·`border-radius`·`letter-spacing`·`font-family` 값은 `var(--…)`만. `letter-spacing`·`-webkit-font-smoothing` 선언 자체 금지. `line-height: normal` 금지(네이티브 `<select>`도 `var(--leading-body)`) | `font-family`는 `var(--font-sans)`·`var(--font-mono)`, `html { font-size: 16px }`(`app.css`·`site.css`, DT4) | foundations §3.4·§3.5(`E-KO-B7`, `E-DESK-E33`) |
 | DL6 | `--ref-*` 직접 사용 금지(컴포넌트는 sys만) | 생성물 | foundations §1 규칙 3 |
-| DL7 | 컴포넌트 안 `--` 선언 금지 | `--p` 하나(components.md §2.20·§2.30) | foundations 머리(comp 층 비움) |
+| DL7 | 컴포넌트 안 `--` 선언 금지 | `--p` 하나(components.md §2.20·§2.49) | foundations 머리(comp 층 비움) |
 | DL8 | `!important`, `transition: all`, `outline: none`·`outline: 0`(예외 `[data-focus-container]:focus-visible` 한 규칙), `forced-color-adjust`(예외 `design/ui.css` forced 블록 안 `.btn-label { forced-color-adjust: none }` 하나, ADR-0055), `backdrop-filter`, `text-wrap`, `break-word`, `text-align: justify`, `cursor: pointer`(앱 소스만. Worker `site.css`는 허용) | — | foundations §11 표, D25, components §0.3 |
 | DL9 | `:focus-visible`·`:focus` 규칙 안의 `box-shadow` 금지, `box-shadow` 값은 `var(--shadow-*)` 또는 `inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)`(라디오 고리)만 | — | foundations §6.2·§6.4, D20 |
 | DL10 | 하한 밖 기능: `light-dark(`, `linear(`, `@starting-style`, `view-transition`, `scrollbar-gutter`, `scrollbar-width`, `accent-color`, `field-sizing`, `popover`(속성), `from ` 상대 색 문법, `@scope`, `anchor-name`, `interpolate-size`, `corner-shape`, `::-webkit-scrollbar`, `AccentColor` 키워드 | — | foundations §11, D1·D8 |
@@ -158,7 +158,7 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | # | 규칙 | 허용 | 근거 |
 |---|---|---|---|
 | DS1 | 원시 요소 금지: `app/src/lib/components/ui/` 밖에서 `<button`·`<input`·`<select`·`<textarea`·`<dialog`·`<progress`·`role="dialog"`·`role="switch"`·`role="menu"`·`role="alert"`. Spinner에 `role`·`aria-label` 금지 | `ui/` 안, 허용 목록(이유 필수) | gov §8.5, README §4.1, components §2.12·§2.21 |
-| DS2 | 인라인 `style=` 속성 금지(`.svelte`·Worker HTML 템플릿 둘 다). 진행 막대는 Svelte `style:--p={…}` **디렉티브**만 허용(속성 문자열 `style="--p: …"`는 앱 CSP `style-src 'self'`에 막힌다) | `style:--p` 디렉티브 하나(components.md §2.20·§2.30) | Worker CSP(brief §2.2), `J-F-A3`·`J-F-C4` |
+| DS2 | 인라인 `style=` 속성 금지(`.svelte`·Worker HTML 템플릿 둘 다). 진행 막대는 Svelte `style:--p={…}` **디렉티브**만 허용(속성 문자열 `style="--p: …"`는 앱 CSP `style-src 'self'`에 막힌다) | `style:--p` 디렉티브 하나(components.md §2.20·§2.49) | Worker CSP(brief §2.2), `J-F-A3`·`J-F-C4` |
 | DS3 | `:global(` 금지 | `app/src/app.css`(전역 리셋 한 파일) | 컴포넌트 스타일이 밖으로 새지 않게(gov §8.5의 "컴포넌트 우회"). `app.css`만 전역이다 |
 | DS4 | `{@html` 금지 | — | foundations §3.5(`G-UGT-R7`) |
 | DS5 | `<svg` 직접 사용 금지(아이콘은 `<Icon name>`) | `ui/Icon.svelte` | foundations §9, `design-icons`와 짝 |
@@ -222,7 +222,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DI1 | `icons.ts`의 모든 항목에 `{ set: 'lucide', name, version }` 메타가 있고 `set`은 `lucide` 하나, `version`은 모든 항목이 같다. Worker `icons.generated.ts`는 같은 원천에서 생성되어 path가 같다(`--check`) | D31, foundations §9 |
 | DI2 | 고지 파일(`licenses/lucide.txt`·Worker `/licenses` 페이지 소스)의 세트 이름·버전이 DI1의 값과 같고 ISC 본문과 Feather MIT 단락이 있다 | D31(고지는 "즉시"), `G-ICON-1` |
 | DI3 | path에 `fill="`·`stroke-width="`가 없고 색 지정이 없다(`currentColor`·굵기는 CSS `.icon path { stroke-width: var(--icon-stroke) }`가 넣는다). 모든 path에 `vector-effect="non-scaling-stroke"`가 있다(화면 px 고정, `size/24` 비례 금지). 앱 `Icon.svelte`와 Worker `icon.ts` 둘 다 | D32, foundations §9, 검토 P1-9 |
-| DI4 | 은유 유일성: `app/src/**/*.svelte`·Worker 템플릿에서 `<Icon name="x">`·`icon="x"`·`icon('x')`가 쓰인 **동작**(가장 가까운 Button의 copy 키 또는 `aria-label` 키)을 모아, 같은 아이콘이 서로 다른 동작 둘 이상에 쓰이면 실패. 예외는 `copy`(주소 복사·정보 복사) 하나. 거부 상태는 앱·웹 모두 `circle-x` | foundations §9.1 |
+| DI4 | 은유 유일성: `app/src/**/*.svelte`·Worker 템플릿에서 `<Icon name="x">`·`icon="x"`·`icon('x')`가 쓰인 **동작**(가장 가까운 Button의 copy 키 또는 `aria-label` 키)을 모아, 같은 아이콘이 서로 다른 동작 둘 이상에 쓰이면 실패. 예외는 `copy`(주소 복사·정보 복사) 하나. 접근 이름의 틀(`a11y.*` 값에 `{action}`이 있는 것)은 동작 이름이 아니라 세지 않고, 누르지 않는 상태 배지(`{ tone, icon, label }`)도 세지 않는다. 거부 상태는 앱·웹 모두 `circle-x` | foundations §9.1 |
 | DI5 | 크기 prop 값은 `sm`·`md` 둘(16·20). `lg`·숫자 금지 | D32 |
 | DI6 | `SF Symbols`·`MDL2`·`Segoe Fluent`·`Material Icons` 문자열이 소스에 없다 | foundations §9(brief §2.7: 글꼴 아이콘 사용 불가) |
 | DI7 | `IconButton icon=` 허용 목록(`ICON_BUTTON_ICONS` 10개, foundations §9 표. DP5와 같은 검사, 여기서도 센다) | foundations §9 |

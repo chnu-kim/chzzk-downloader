@@ -4,20 +4,16 @@
 import type { Page } from '@playwright/test';
 import { resolved } from '../src/test/fixtures';
 import { t } from './copy';
-import { expect, test } from './fixtures';
+import { expect, openDownload, test, type App } from './fixtures';
+import { expectReady, folderOf, goOf, windowOf } from './window';
 
 const r = resolved();
 const DEFAULT = '/e2e/videos';
 const ASK = '/e2e/외장 디스크/다른 폴더';
 
-const card = (p: Page) => p.getByRole('region', { name: r.meta.title });
-const downloadBtn = (p: Page) => card(p).getByRole('button', { name: t('card.download'), exact: true });
-
-async function loadCard(p: Page) {
-  await p.getByLabel(t('url.label')).fill(r.url);
-  await p.getByRole('button', { name: t('common.load') }).click();
-  await expect(card(p)).toBeVisible();
-  await expect(downloadBtn(p)).not.toHaveAttribute('aria-disabled', 'true');
+async function openWindow(app: App) {
+  await openDownload(app, r.url);
+  await expectReady(app.page);
 }
 
 async function openSettings(p: Page) {
@@ -28,9 +24,9 @@ async function openSettings(p: Page) {
 test('꺼짐(기본): [받기]는 폴더를 묻지 않고 기본 저장 폴더로 등록한다', async ({ app }) => {
   const { page } = app;
   await app.open({ resolve: { [r.url]: r }, pickFolder: ASK });
-  await loadCard(page);
-  await downloadBtn(page).click();
-  await expect(card(page)).toBeHidden();
+  await openWindow(app);
+  await goOf(page).click();
+  await expect(windowOf(page)).toHaveCount(0);
   expect(await app.args('pick_folder')).toEqual([]);
   expect(await app.args('enqueue')).toMatchObject([{ req: { folder: null } }]);
 });
@@ -48,9 +44,9 @@ test('켜짐: 설정에서 켜고 → 다른 폴더를 고르면 그 폴더로 �
   await app.axe('설정 묻기 켬');
   await page.getByRole('button', { name: t('header.back') }).click();
 
-  await loadCard(page);
-  await downloadBtn(page).click();
-  await expect(card(page)).toBeHidden();
+  await openWindow(app);
+  await goOf(page).click();
+  await expect(windowOf(page)).toHaveCount(0);
   // 창은 한 번, 시작 폴더는 기본 저장 폴더((다)), 제목은 묻기 제목
   expect(await app.args('pick_folder')).toEqual([{ initial: DEFAULT, title: t('pickFolder.askTitle') }]);
   expect(await app.args('enqueue')).toMatchObject([{ req: { folder: ASK, fileName: r.suggestedFileName } }]);
@@ -66,15 +62,17 @@ test('켜짐: 설정에서 켜고 → 다른 폴더를 고르면 그 폴더로 �
   await page.reload();
   await page.waitForFunction(() => window.__e2e?.subscribed() === true);
   await app.ctl((c) => c.setPickFolder(null), null);
-  await loadCard(page);
-  await downloadBtn(page).click();
+  await openWindow(app);
+  await goOf(page).click();
   expect(await app.args('pick_folder')).toEqual([{ initial: ASK, title: t('pickFolder.askTitle') }]);
-  // 취소: 등록 0, 카드는 그대로, 포커스는 [받기]
-  await expect(downloadBtn(page)).toBeFocused();
+  // 취소: 등록 0, 창은 그대로, 포커스는 [다운로드]
+  await expect(goOf(page)).toBeFocused();
+  await expect(windowOf(page)).toBeVisible();
+  await expect(folderOf(page)).toHaveAccessibleName(t('download.folder.a11y', { path: DEFAULT }));
   expect(await app.args('enqueue')).toEqual([]);
 });
 
-test('켜짐: 고른 폴더에 같은 이름 파일이 있으면 등록하지 않고 카드에 멈춰 안내와 "이번 한 건만" caption을 보인다', async ({ app }) => {
+test('켜짐: 고른 폴더에 같은 이름 파일이 있으면 등록하지 않고 창에 멈춰 안내와 "이번 한 건만" caption을 보인다', async ({ app }) => {
   const { page } = app;
   await app.open({
     resolve: { [r.url]: r },
@@ -82,20 +80,20 @@ test('켜짐: 고른 폴더에 같은 이름 파일이 있으면 등록하지 �
     pickFolder: ASK,
     outputs: { [`${ASK}/${r.suggestedFileName}`]: { exists: true, freeFileName: `${r.suggestedFileName} (1)` } },
   });
-  await loadCard(page);
-  await downloadBtn(page).press('Enter');
-  await expect(card(page).getByText(t('card.askFolder.once'), { exact: true })).toBeVisible();
-  await expect(card(page).getByText(ASK, { exact: true })).toBeVisible();
-  await expect(card(page).getByText(t('conflict.exists'))).toBeVisible();
+  await openWindow(app);
+  await goOf(page).press('Enter');
+  await expect(windowOf(page).getByText(t('card.askFolder.once'), { exact: true })).toBeVisible();
+  await expect(folderOf(page)).toHaveAccessibleName(t('download.folder.a11y', { path: ASK }));
+  await expect(windowOf(page).getByText(t('conflict.exists'))).toBeVisible();
   // 선택은 기본값(아무것도 지우지 않는 쪽)
-  await expect(card(page).getByRole('radio', { name: t('conflict.number') })).toBeChecked();
-  await expect(downloadBtn(page)).toBeFocused();
+  await expect(windowOf(page).getByRole('radio', { name: t('conflict.number') })).toBeChecked();
+  await expect(goOf(page)).toBeFocused();
   expect(await app.args('enqueue')).toEqual([]);
-  await app.axe('묻기 뒤 멈춘 카드');
+  await app.axe('묻기 뒤 멈춘 창');
 
   // 다시 [받기] → 다시 묻는다(시작 폴더 = 방금 고른 폴더). 같은 폴더를 고르면 지금처럼 이어 가 번호 이름으로 등록한다
-  await downloadBtn(page).click();
-  await expect(card(page)).toBeHidden();
+  await goOf(page).click();
+  await expect(windowOf(page)).toHaveCount(0);
   expect(((await app.args('pick_folder')) as { initial: string }[]).map((a) => a.initial)).toEqual([DEFAULT, ASK]);
   expect(await app.args('enqueue')).toMatchObject([{ req: { folder: ASK, fileName: `${r.suggestedFileName} (1)` } }]);
 });

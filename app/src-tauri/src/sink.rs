@@ -214,7 +214,7 @@ impl Notifier {
 }
 
 /// 상태가 완료·실패로 바뀐 `Status` 이벤트면 알릴 일. 건너뜀·완료 항목 정리·`Added`(복원된 항목)는 알리지 않는다.
-/// 매니저는 전이할 때만 `Status`를 보내므로 같은 작업을 두 번 알리지 않는다. 생방송(`PlaybackKind::Live`)은 녹화 갈래다.
+/// 매니저는 전이할 때만 `EventSink::send`로 `Status`를 보내므로 같은 작업을 두 번 알리지 않는다. 생방송(`PlaybackKind::Live`)은 녹화 갈래다.
 pub fn notice_of(e: &JobEvent) -> Option<Notice> {
     let JobEvent::Status { job } = e else {
         return None;
@@ -258,6 +258,11 @@ impl EventSink for ChannelSink {
         if let Some(n) = notice_of(&e) {
             self.notifier.push(n);
         }
+        self.refresh(e)
+    }
+
+    /// 상태가 그대로인 갱신은 알리지 않는다: 이미 끝난 작업의 파일을 확인한 것이 완료 알림이 되면 안 된다.
+    fn refresh(&self, e: JobEvent) -> bool {
         self.channel.send(e).is_ok()
     }
 }
@@ -399,6 +404,11 @@ mod tests {
 
     fn job(status: JobStatus) -> JobDto {
         JobDto {
+            content: chzzk_core::ContentRef::Video { video_no: 1 },
+            live_id: None,
+            thumb: None,
+            broadcast_at: None,
+            recording_started_at: None,
             scheduled_at: None,
             id: JobId(1),
             url: "https://chzzk.naver.com/video/1".into(),

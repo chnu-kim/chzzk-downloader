@@ -24,6 +24,22 @@ export const MENU_TRIGGER = ['icon', 'text'] as const;
 /** 대화상자를 연 쪽(Dialog prop opener, DC-09 09.4): 사람의 동작(user) 또는 앱 스스로(app: 창 닫기 요청·시작 때 찾은 것 등) */
 export const DIALOG_OPENER = ['user', 'app'] as const;
 
+/** 고르는 칸 모양: field = 테두리 있는 칸(기본), row = 줄 전체가 단추(다운로드 창의 설정 줄) */
+export const SELECT_VARIANT = ['field', 'row'] as const;
+
+// ---- 채널 홈 부품(ADR-0805·0806). 이름이 `<컴포넌트>_<PROP>`이면 그 컴포넌트의 그 prop은 이 배열만 받는다(design-lint DP1)
+/** 썸네일 위 상태 배지: done(다운로드함)만 파랑이고 나머지는 검정 바탕이다. 뜻은 늘 글자가 전한다 */
+export const STATUS_BADGE_TONE = ['done', 'part', 'active', 'problem'] as const;
+/** 그림이 없을 때의 아이콘 = 종류. video는 녹화 */
+export const THUMB_KIND = ['image', 'video'] as const;
+/** 카드 아래 줄의 톤 */
+export const CARD_NOTE_TONE = ['plain', 'neutral', 'warning'] as const;
+export const CALLOUT_PLACEMENT = ['below', 'above', 'side'] as const;
+/** 말풍선이 나타날 때: focus = 초점을 옮긴다, announce = 초점은 그대로 두고 한 번 읽는다 */
+export const CALLOUT_ENTRY = ['focus', 'announce'] as const;
+/** 창 폭: card 440(처음 안내), normal 560(내 파일의 파일 창), wide 920(다운로드 창) */
+export const MODAL_WINDOW_SIZE = ['card', 'normal', 'wide'] as const;
+
 // ---- 의미·크기·종류·진행 상태
 /** Notice 톤(DC-16, ADR-0056): Windows InfoBar 심각도 넷이고 톤마다 아이콘이 하나로 정해져 있다. Button·Menu·Dialog 단추의 tone은 따로 'neutral'·'danger'다 */
 export const TONE = ['info', 'success', 'warning', 'danger'] as const;
@@ -37,10 +53,10 @@ export const BANNER_SHAPE = ['danger-2-close', 'danger-1-close', 'warning-1-clos
 export type BannerShape = (typeof BANNER_SHAPE)[number];
 
 /** ui/ 컴포넌트가 가질 수 있는 불리언 prop 전부(DP2). HTML·ARIA 상태와 같은 뜻만 */
-export const BOOLEAN_PROPS = ['disabled', 'open', 'loading', 'required', 'readonly', 'invalid'] as const;
+export const BOOLEAN_PROPS = ['disabled', 'open', 'loading', 'required', 'readonly', 'invalid', 'highlighted', 'checked'] as const;
 
 /** 글자 없는 아이콘 버튼에 쓸 수 있는 모양(foundations §9 표가 원천, DX23·DI7·DP5) */
-export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up', 'chevron-left', 'chevron-right', 'eye', 'eye-off', 'arrow-left', 'settings', 'scan', 'skip-back', 'skip-forward', 'rewind', 'fast-forward', 'play', 'pause', 'volume-2', 'volume-x'] as const;
+export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up', 'chevron-left', 'chevron-right', 'eye', 'eye-off', 'arrow-left', 'settings', 'scan', 'skip-back', 'skip-forward', 'rewind', 'fast-forward', 'play', 'pause', 'volume-2', 'volume-x', 'folder', 'download', 'rotate-cw', 'zoom-in', 'zoom-out', 'repeat'] as const;
 
 export type ButtonVariant = (typeof BUTTON_VARIANT)[number];
 export type LinkVariant = (typeof LINK_VARIANT)[number];
@@ -58,6 +74,13 @@ export type Tone = (typeof TONE)[number];
 export type Size = (typeof SIZE)[number];
 export type Kind = (typeof KIND)[number];
 export type ProgressState = (typeof PROGRESS_STATE)[number];
+export type SelectVariant = (typeof SELECT_VARIANT)[number];
+export type StatusBadgeTone = (typeof STATUS_BADGE_TONE)[number];
+export type ThumbKind = (typeof THUMB_KIND)[number];
+export type CardNoteTone = (typeof CARD_NOTE_TONE)[number];
+export type CalloutPlacement = (typeof CALLOUT_PLACEMENT)[number];
+export type CalloutEntry = (typeof CALLOUT_ENTRY)[number];
+export type ModalWindowSize = (typeof MODAL_WINDOW_SIZE)[number];
 export type IconButtonIcon = (typeof ICON_BUTTON_ICONS)[number];
 
 // IconButton 허용 모양이 실제 아이콘인지 타입으로 확인한다

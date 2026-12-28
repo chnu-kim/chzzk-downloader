@@ -21,7 +21,7 @@ describe('ErrorDetails', () => {
     const base = resolve(__dirname, '..');
     const files = [
       'receive/ResolveError.svelte',
-      'receive/ResolveCard.svelte',
+      'download/DownloadForm.svelte',
       'jobs/JobItem.svelte',
       'settings/CookieSection.svelte',
       'settings/LegacySection.svelte',

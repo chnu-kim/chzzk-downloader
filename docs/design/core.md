@@ -980,3 +980,9 @@ tokio    = { version = "1.53.2", features = ["net", "test-util"] }
     5. **`.part`와 이어받기.** `.part`는 `[새 머리][원본 바이트]`이고 sidecar(v2)에 `pd_range`(고른 구간, 원본 크기, 색인 길이·crc, 원본 바이트 범위, 머리 길이·crc)를 둔다. 진행률의 전체는 결과 파일 크기다. 이어받을 때 색인을 다시 읽어 원본 크기·색인 지문이 다르면 `SourceChanged`, 머리가 다르거나 덜 쓰였으면 처음부터, 다 받았으면 요청 없이 마무리한다. 구간이 다른 요청·전체 받기·빠른 다시보기 구간과는 `same_job`이 갈린다.
     6. **함께 쓰는 규칙.** 재시도·403 재조회·짧은 응답·416·디스크 부족은 전체 받기와 같은 코드(`progressive.rs` `Conn`·`pull`)를 지난다. 재조회로 주소가 바뀌면 원본 크기만 다시 견주고 색인은 다시 읽지 않는다(전체 받기와 같은 정도의 확인). 영상 정보 넣기는 파일이 완성된 뒤 지금 순서대로 돈다. 미디어 서버에 쿠키를 보내지 않는다.
     7. **시험.** 독립된 해석기(`tests/support/mp4.rs` `assert_cut`)가 원본 샘플 표와 결과를 바이트·시각·키프레임으로 대조한다. 합성 원본 둘(`testdata/vod/pd_range.mp4`·`pd_range_v1.mp4`), 통합 시험 `tests/progressive_range.rs`.
+92. **(파일에서 읽기·영상 정보만 읽기·안내 설정, `feat`, 2026-12-28, 브랜치 `feat/channel-home`, app.md 구현 중 변경 987)**
+    - **`read_tags(path)`**: 우리가 넣은 태그(원본 주소·제목·날짜·채널)와 길이를 mp4·m4a에서 읽는다. 상자 머리만 걸어 `mdat`은 읽지 않고, 상한은 `moov` 전체가 아니라 읽는 상자(`udta` 4 MiB)에만 둔다. 앞에서 `moov`를 찾지 못하면 파일 끝 64 MiB에서 거꾸로 찾는다(조각이 많이 남은 긴 파일).
+    - **`read_duration(path)`**: `mvhd`의 길이만 읽는다. `read_tags`는 `udta`가 없으면 `None`이라 정보 넣기를 끈 녹화의 길이를 알 수 없다.
+    - **`naming::parse_range_suffix`·`split_range_suffix`**: 이름의 구간 꼬리를 도로 읽는다. `range_suffix`와 왕복하는 것을 시험으로 고정한다.
+    - **`Chzzk::video_meta(video_no)`**: 재생 정보를 보지 않고 영상 정보만 준다. `resolve`는 재생 정보가 없으면(성인·권한) 실패하기 때문이다. 요청은 하나이고 쿠키는 `resolve`와 같이 설정대로다.
+    - **`UserSettings.guide`(`Option<Guide>`)·`guide_tip_seen`**: 키가 없으면 `None`이고 첫 값은 셸이 정한다. 모르는 값은 `Done`으로 읽는다. `recent_vods`·`last_url`은 읽기와 칸만 남는다(낮은 버전으로 되돌려도 파일이 깨지지 않게). 새로 쓰던 `add_recent_vod`·`add_recent_vod_in`은 부르는 곳이 없어 지웠다.

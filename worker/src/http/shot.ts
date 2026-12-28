@@ -15,22 +15,24 @@ export type { FigureShotName, ShotName };
 
 /** 휴대폰 판을 고르는 조건. site.css의 분기 599와 같다 */
 const PHONE = "(max-width: 599px)";
-const NARROW: ReadonlySet<string> = new Set<NarrowName>(["shot-login", "shot-mark", "shot-editors"]);
+const NARROW: ReadonlySet<string> = new Set<NarrowName>(["shot-login", "shot-quality", "shot-range-card", "shot-editors"]);
 const hasNarrow = (n: FigureShotName): n is NarrowName => NARROW.has(n);
 
 /** 그림 이름 → CSS 크기(scripts/design/worker-gen.mjs SHOTS와 같은 표, assets.test가 맞춘다) */
 export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly h: number }>> = {
-  "shot-jobs": { w: 704, h: 730 },
-  "shot-range": { w: 704, h: 668 },
-  "shot-settings": { w: 704, h: 888 },
-  "shot-login": { w: 704, h: 412 },
-  "shot-account": { w: 704, h: 148 },
-  "shot-range-card": { w: 680, h: 208 },
-  "shot-jobs-active": { w: 680, h: 268 },
+  "shot-home": { w: 704, h: 520 },
+  "shot-quality": { w: 704, h: 584 },
+  "shot-range": { w: 704, h: 584 },
+  "shot-jobs": { w: 704, h: 482 },
+  "shot-settings": { w: 704, h: 900 },
+  "shot-login": { w: 704, h: 424 },
+  "shot-account": { w: 704, h: 204 },
+  "shot-range-card": { w: 412, h: 258 },
+  "shot-jobs-active": { w: 680, h: 258 },
   "shot-editors": { w: 680, h: 158 },
-  "shot-mark": { w: 704, h: 288 },
-  "shot-login-narrow": { w: 316, h: 494 },
-  "shot-mark-narrow": { w: 316, h: 306 },
+  "shot-login-narrow": { w: 316, h: 504 },
+  "shot-quality-narrow": { w: 316, h: 600 },
+  "shot-range-card-narrow": { w: 300, h: 190 },
   "shot-editors-narrow": { w: 300, h: 190 },
 };
 
@@ -83,6 +85,8 @@ export type ShotFrame = "stage" | "soft";
 
 /** 본문이 누르라는 단추가 오른쪽에 있는 문서 그림(계정 메뉴, [초대 주소 만들기]). 좁은 화면에서 오른쪽부터 보인다 */
 const END_FIRST: ReadonlySet<FigureShotName> = new Set(["shot-account", "shot-editors"]);
+/** 폭 412 그림. 휴대폰 판보다 넓은 화면(600 이상)의 본문 열에는 늘 통째로 들어가 ‘옆으로 밀면’ 안내가 필요 없다(site.css .shot-small) */
+const SMALL: ReadonlySet<FigureShotName> = new Set(["shot-range-card"]);
 
 export function shotFigure(name: FigureShotName, o: { readonly alt: string; readonly caption: SafeHtml | string; readonly frame?: ShotFrame }): SafeHtml {
   const stage = o.frame === "stage";
@@ -92,7 +96,7 @@ export function shotFigure(name: FigureShotName, o: { readonly alt: string; read
   const scroll = html`<div class="shot-scroll" tabindex="0" role="region" aria-labelledby="${id}">${pic}</div>`;
   const clip = html`<div class="shot-clip">${pic}</div>`;
   const body = o.frame === undefined ? scroll : stage ? html`<div class="stage"><div class="win">${clip}</div></div>` : clip;
-  const fit = o.frame === undefined && hasNarrow(name) ? " shot-phone" : "";
+  const fit = o.frame === undefined ? `${SMALL.has(name) ? " shot-small" : ""}${hasNarrow(name) ? " shot-phone" : ""}` : "";
   const hint = o.frame === undefined ? html`<span class="shot-hint">${COPY.shotHint}</span>` : "";
   return html`<figure class="shot${o.frame === undefined ? `${END_FIRST.has(name) ? " shot-end" : ""}${fit}` : ` shot-${o.frame}`}">${body}<figcaption id="${id}">${o.caption}${hint}</figcaption></figure>`;
 }

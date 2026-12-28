@@ -168,6 +168,7 @@ fn request(no: u64, name: &str, folder: &Path) -> EnqueueRequest {
         content_date: None,
         range: None,
         save_chat: false,
+        live_id: None,
     }
 }
 

@@ -52,9 +52,7 @@ const WORKER_ONLY = new Set([
   '--docs-nav-w',
   '--docs-toc-w',
   '--feature-min',
-  '--card-min',
   '--control-h-xl',
-  '--site-header-h',
   '--frame-edge',
 ]);
 
@@ -436,8 +434,8 @@ export function dt6(ctx) {
 
 // ───────────────────────── DT7 이름 ─────────────────────────
 
-const COLOR_PROPS = ['bg', 'surface', 'raised', 'track', 'fg', 'separator', 'border', 'accent', 'danger', 'warning', 'on', 'focus', 'scrim', 'range', 'ref', 'frame'];
-const DIMENSION_PROPS = ['text', 'leading', 'space', 'edge', 'gap', 'radius', 'control', 'row', 'toolbar', 'hit', 'icon', 'switch', 'radio', 'progress', 'badge', 'content', 'reading', 'dialog', 'label', 'pct', 'watch', 'timeline', 'section', 'wide', 'doc', 'docs', 'feature', 'card', 'site'];
+const COLOR_PROPS = ['bg', 'surface', 'raised', 'track', 'fg', 'separator', 'border', 'accent', 'danger', 'warning', 'on', 'focus', 'scrim', 'range', 'ref', 'frame', 'stage'];
+const DIMENSION_PROPS = ['text', 'leading', 'space', 'edge', 'gap', 'radius', 'control', 'row', 'toolbar', 'hit', 'icon', 'switch', 'radio', 'progress', 'badge', 'content', 'reading', 'dialog', 'label', 'pct', 'watch', 'timeline', 'section', 'wide', 'doc', 'docs', 'feature', 'card', 'site', 'download', 'time'];
 export const PROP_TYPE = Object.fromEntries([
   ...COLOR_PROPS.map((p) => [p, 'color']),
   ...DIMENSION_PROPS.map((p) => [p, 'dimension']),

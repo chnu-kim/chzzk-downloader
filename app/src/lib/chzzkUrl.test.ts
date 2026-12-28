@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isChzzkContentUrl, pickChzzkLink, textFromDrop } from './chzzkUrl';
+import { contentUrl, isChzzkContentUrl, pickChzzkLink, textFromDrop } from './chzzkUrl';
 
 // crates/core/src/url.rs 테스트와 같은 사례(판정은 Rust가 다시 하지만 드롭에서 주소를 고를 때 어긋나지 않게)
 describe('isChzzkContentUrl', () => {
@@ -70,5 +70,14 @@ describe('pickChzzkLink·textFromDrop', () => {
       'https://chzzk.naver.com/live/x',
     );
     expect(textFromDrop(data({}))).toBeNull();
+  });
+});
+
+describe('contentUrl', () => {
+  it('세 종류의 주소를 만들고, 만든 주소는 다시 치지직 주소로 읽힌다', () => {
+    const channelId = '0'.repeat(30) + 'e5';
+    const urls = [contentUrl({ kind: 'video', videoNo: 1234567 }), contentUrl({ kind: 'clip', clipId: 'aB_-9' }), contentUrl({ kind: 'live', channelId })];
+    expect(urls).toEqual(['https://chzzk.naver.com/video/1234567', 'https://chzzk.naver.com/clips/aB_-9', `https://chzzk.naver.com/live/${channelId}`]);
+    expect(urls.every(isChzzkContentUrl)).toBe(true);
   });
 });

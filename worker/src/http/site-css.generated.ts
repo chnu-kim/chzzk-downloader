@@ -39,10 +39,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --ref-black-a10: rgba(0, 0, 0, 0.10);
   --ref-black-a30: rgba(0, 0, 0, 0.30);
   --ref-black-a50: rgba(0, 0, 0, 0.50);
-  --ref-black-a45: rgba(0, 0, 0, 0.45);
   --ref-white-a8: rgba(255, 255, 255, 0.08);
   --ref-white-a10: rgba(255, 255, 255, 0.10);
-  --ref-white-a60: rgba(255, 255, 255, 0.60);
   --bg: var(--ref-gray-965);
   --surface: var(--ref-white);
   --surface-2: var(--ref-gray-930);
@@ -67,11 +65,14 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --warning-soft: var(--ref-amber-96);
   --focus: var(--accent-ink);
   --scrim: var(--ref-black-a30);
-  --range-dim: var(--ref-white-a60);
+  --stage: #000000;
+  --on-stage: #FFFFFF;
+  --stage-chip: rgba(0, 0, 0, 0.75);
   --shadow-card: 0 0 0 1px var(--ref-black-a8), 0 1px 3px rgba(0, 0, 0, 0.08);
   --shadow-menu: 0 0 0 1px var(--ref-black-a8), 0 4px 12px rgba(0, 0, 0, 0.14);
   --shadow-toast: 0 0 0 1px var(--ref-black-a8), 0 6px 20px rgba(0, 0, 0, 0.16);
   --shadow-dialog: 0 0 0 1px var(--ref-black-a10), 0 16px 40px rgba(0, 0, 0, 0.22);
+  --shadow-spotlight: 0 0 0 9999px var(--scrim);
   --font-sans: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Cascadia Mono', 'D2Coding', monospace;
   --text-caption: 12px;
@@ -137,9 +138,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --badge-h: 18px;
   --label-w: 80px;
   --pct-w: 40px;
-  --watch-max-h: 216px;
-  --timeline-label-w: 64px;
-  --timeline-lane-h: 48px;
   --timeline-lane-sm-h: 32px;
   --timeline-handle-w: 12px;
   --timeline-band-w: 2px;
@@ -151,6 +149,10 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --feature-min: 400px;
   --card-min: 240px;
   --dialog-w: 440px;
+  --download-h: 480px;
+  --download-side-w: 320px;
+  --download-side-sm-w: 288px;
+  --time-field-w: 86px;
   --motion-fast: 100ms;
   --motion-base: 200ms;
   --motion-slow: 300ms;
@@ -190,11 +192,14 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
     --warning-ink: var(--ref-amber-78);
     --warning-soft: var(--ref-amber-33);
     --scrim: var(--ref-black-a50);
-    --range-dim: var(--ref-black-a45);
+    --stage: #000000;
+    --on-stage: #FFFFFF;
+    --stage-chip: rgba(0, 0, 0, 0.75);
     --shadow-card: inset 0 0 0 1px var(--ref-white-a8), 0 1px 3px rgba(0, 0, 0, 0.40);
     --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
     --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
     --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
+    --shadow-spotlight: 0 0 0 9999px var(--scrim);
   }
 }
 
@@ -222,11 +227,14 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --warning-ink: var(--ref-amber-78);
   --warning-soft: var(--ref-amber-33);
   --scrim: var(--ref-black-a50);
-  --range-dim: var(--ref-black-a45);
+  --stage: #000000;
+  --on-stage: #FFFFFF;
+  --stage-chip: rgba(0, 0, 0, 0.75);
   --shadow-card: inset 0 0 0 1px var(--ref-white-a8), 0 1px 3px rgba(0, 0, 0, 0.40);
   --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
   --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-spotlight: 0 0 0 9999px var(--scrim);
 }
 
 /* [theme-scheme] 고른 테마의 color-scheme */
@@ -547,6 +555,16 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   text-overflow: ellipsis;
 }
 
+.layer-sticky {
+  z-index: var(--z-sticky);
+}
+.layer-drop {
+  z-index: var(--z-drop);
+}
+.layer-menu {
+  z-index: var(--z-menu);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -718,38 +736,9 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   padding-bottom: 0;
 }
 .urlbar {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-sticky);
   display: flex;
   flex-wrap: wrap;
-  column-gap: var(--gap-sibling);
-  row-gap: var(--gap-label);
-  margin-top: calc(-1 * var(--space-16));
-  padding-top: var(--space-8);
-  padding-bottom: calc(var(--space-8) - 1px);
-  border-bottom: 1px solid transparent;
-}
-.banner-slot + .home .urlbar {
-  margin-top: calc(-1 * var(--space-8));
-}
-.urlbar[data-under] {
-  border-bottom-color: var(--separator);
-  background: var(--bg);
-}
-:root[data-sticky="off"] .urlbar,
-:root[data-sticky="off"] .card-footer {
-  position: static;
-}
-.urlbar-field {
-  flex: 1;
-  min-width: 0;
-}
-.urlbar-label {
-  flex-basis: 100%;
-  font-size: var(--text-caption);
-  line-height: var(--text-caption);
-  color: var(--fg-muted);
+  gap: var(--gap-sibling);
 }
 
 .row {
@@ -819,33 +808,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   font-weight: var(--weight-regular);
 }
 
-.editor-mark-start {
-  margin-inline-end: var(--space-8);
-}
-.editor-mark-end {
-  margin-inline-start: var(--space-8);
-}
-.editor-now,
-.editor-total-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: var(--text-caption);
-  line-height: var(--leading-caption);
-  font-variant-numeric: tabular-nums;
-}
-.editor-total-text {
-  color: var(--fg-muted);
-  text-align: end;
-}
-
 @media (forced-colors: active) {
-  .urlbar {
-    border-bottom-color: Canvas;
-  }
-  .urlbar[data-under] {
-    border-bottom-color: CanvasText;
-  }
   .btn,
   .btn.btn-ghost,
   .icon-btn,
@@ -1618,8 +1581,7 @@ td .cell-who {
 .shot-stage > .stage {
   display: flex;
   justify-content: safe center;
-  height: calc(var(--space-96) * 5 + var(--space-24));
-  padding-block-start: var(--space-64);
+  padding-block: var(--space-64);
   overflow: hidden;
   background: var(--accent-soft);
   border-radius: var(--radius-panel);
@@ -1760,6 +1722,9 @@ td .cell-who {
     display: block;
     margin-top: var(--space-4);
   }
+}
+.shot-small .shot-hint {
+  display: none;
 }
 @media (max-width: 599px) {
   .shot-phone .shot-hint {
@@ -2703,8 +2668,7 @@ ol.hangul {
     margin-top: var(--space-40);
   }
   .shot-stage > .stage {
-    height: calc(var(--space-96) * 4 - var(--space-24));
-    padding-block-start: var(--space-24);
+    padding-block: var(--space-24);
     padding-inline-start: var(--space-24);
   }
   .home-features {
@@ -2903,4 +2867,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "d932a76f6960d4e1";
+export const SITE_CSS_HASH = "7565c3116e9f933d";

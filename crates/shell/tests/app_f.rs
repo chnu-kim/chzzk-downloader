@@ -168,6 +168,7 @@ fn reconcile_sets_stopped_at_only_when_missing() {
             record(5, JobStatus::Paused, Some(7)),
             record(6, JobStatus::Completed, None),
         ],
+        ..JobsFile::default()
     };
     reconcile(&mut f);
     let by = |id: u64| f.jobs.iter().find(|j| j.id == JobId(id)).unwrap();
@@ -189,6 +190,7 @@ fn old_records_without_stopped_at_load() {
         v: 1,
         next_id: 3,
         jobs: vec![record(1, JobStatus::Failed, Some(9))],
+        ..JobsFile::default()
     };
     let mut v = serde_json::to_value(&f).unwrap();
     v["jobs"][0].as_object_mut().unwrap().remove("stoppedAt");

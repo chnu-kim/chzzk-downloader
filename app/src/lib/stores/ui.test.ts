@@ -116,3 +116,37 @@ describe('플랫폼 store를 따르는 Mod 표기', () => {
   });
 });
 
+describe('UiStore 뷰 셋(app.md 구현 중 변경 988)', () => {
+  it('설정에서 나가면 들어온 화면으로 간다', () => {
+    const ui = new UiStore();
+    ui.goFiles();
+    ui.goSettings();
+    // 설정 안에서 다시 부른 것은 들어온 곳을 바꾸지 않는다
+    ui.goSettings({ about: true });
+    ui.leaveSettings();
+    expect([ui.view, ui.settingsTarget, ui.focusAbout]).toEqual(['files', null, false]);
+    ui.goHome();
+    ui.goSettings();
+    ui.leaveSettings();
+    expect(ui.view).toBe('home');
+  });
+
+  it('Esc는 설정 → 들어온 화면 → 홈 차례로 물러난다', () => {
+    const ui = new UiStore();
+    ui.goFiles();
+    ui.goSettings();
+    expect([ui.escape(), ui.view]).toEqual([true, 'files']);
+    expect([ui.escape(), ui.view]).toEqual([true, 'home']);
+    expect(ui.escape()).toBe(false);
+  });
+
+  it('이미 내 파일이면 찾기 칸으로 초점만 옮긴다', () => {
+    const ui = new UiStore();
+    const focus = vi.fn();
+    ui.searchTarget = { focus };
+    ui.goFiles();
+    expect(focus).not.toHaveBeenCalled();
+    ui.goFiles();
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+});

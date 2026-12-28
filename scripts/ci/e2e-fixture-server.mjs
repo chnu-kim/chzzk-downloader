@@ -3,6 +3,7 @@
 // 빠른 다시보기(HLS) 영상 하나(`testdata/hls/`)의 info → master → media(앞 두 조각 + ENDLIST) → init·조각 둘.
 // 같은 info에서 영상 번호·채널만 바꾼 "남의 영상" 하나(OTHER_URL, 본인 영상 검사 A5)와 "맡은 채널 영상" 하나(DELEGATED_URL,
 // 편집자 위임 ①: Worker 스텁의 delegatedChannels에 그 채널을 넣으면 받을 수 있다)도 준다.
+// 채널 홈이 부르는 목록도 준다: 본인·맡은 채널의 영상 하나씩, 클립 없음, 방송 중 아님.
 // `--features e2e` 앱이 `CHZZK_E2E_API_BASE`로 이 서버를 API·vodplay 기본 주소로 쓴다. 네트워크는 루프백뿐이다.
 //
 // 같은 모듈의 `startWorker()`는 로그인 Worker 스텁이다(별도 리스너, `CHZZK_E2E_WORKER_BASE`). worker/src 계약과 같은 모양의
@@ -92,6 +93,13 @@ export const otherVideoInfo = (text) =>
 export const delegatedVideoInfo = (text) =>
   variantVideoInfo(text, { videoNo: DELEGATED_VIDEO_NO, channelId: DELEGATED_CHANNEL_ID, channelName: DELEGATED_CHANNEL_NAME });
 
+// 채널 영상 목록 한 쪽: 그 채널의 영상 info 하나를 목록 항목으로 쓴다(제목·날짜·그림이 info와 같다)
+export function channelVideosPage(infoText) {
+  const { videoNo, videoId, videoTitle, videoType, publishDate, publishDateAt, thumbnailImageUrl, duration, adult, channel } = JSON.parse(infoText).content;
+  const data = [{ videoNo, videoId, videoTitle, videoType, publishDate, publishDateAt, thumbnailImageUrl, duration, adult, channel }];
+  return JSON.stringify({ code: 200, message: null, content: { page: 0, size: 50, totalCount: 1, totalPages: 1, data } });
+}
+
 const outputOf = (root, rel) => {
   const bytes = fixture(root, rel);
   return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -119,6 +127,13 @@ export function route(root, path, origin) {
   if (path === `/service/v2/videos/${DELEGATED_VIDEO_NO}`) {
     const info = rewriteHosts(fixture(root, 'hls/video_info.json').toString('utf8'), origin);
     return ['application/json', Buffer.from(delegatedVideoInfo(info))];
+  }
+  const list = /^\/service\/v\d\/channels\/([0-9a-f]{32})\/(videos|clips|live-detail)$/.exec(path);
+  if (list && [OWN_CHANNEL_ID, DELEGATED_CHANNEL_ID].includes(list[1])) {
+    if (list[2] === 'clips') return ['application/json', fixture(root, 'channel/clips_empty.json')];
+    if (list[2] === 'live-detail') return ['application/json', fixture(root, 'live/live_detail_closed.json')];
+    const info = rewriteHosts(fixture(root, 'hls/video_info.json').toString('utf8'), origin);
+    return ['application/json', Buffer.from(channelVideosPage(list[1] === OWN_CHANNEL_ID ? info : delegatedVideoInfo(info)))];
   }
   if (path.endsWith('/vod_playlist.m3u8')) return ['application/vnd.apple.mpegurl', fixture(root, 'hls/master.m3u8')];
   if (path.endsWith('/vod_chunklist.m3u8')) {

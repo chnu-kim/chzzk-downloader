@@ -2,6 +2,7 @@
 import type { AppError } from "./AppError";
 import type { ChatStateDto } from "./ChatStateDto";
 import type { ContentKind } from "./ContentKind";
+import type { ContentRef } from "./ContentRef";
 import type { JobId } from "./JobId";
 import type { JobStatus } from "./JobStatus";
 import type { LiveEndDto } from "./LiveEndDto";
@@ -71,4 +72,24 @@ chat: ChatStateDto | null,
  * 예약 받기의 시작 시각(UTC unix 초, f7 DC-F7.5). `queued`면 예약 대기, `paused`면 놓친 예약("예약 시각 지남").
  * 예약이 없으면 null. 표시만 현지 시각으로 바꾼다(D49)
  */
-scheduledAt: number | null, };
+scheduledAt: number | null, 
+/**
+ * 카드와 작업을 잇는 열쇠. `url` 글자를 견주지 않는다
+ */
+content: ContentRef, 
+/**
+ * 녹화한 방송의 번호. 모르거나 녹화가 아니면 null
+ */
+liveId: number | null, 
+/**
+ * `<img>`가 읽을 앱 전용 주소. 그림이 없으면 null
+ */
+thumb: string | null, 
+/**
+ * 방송 시작 시각(치지직이 준 문자열 그대로, KST). 모르면 null
+ */
+broadcastAt: string | null, 
+/**
+ * 녹화의 첫 조각을 받은 시각(unix 초). 녹화가 아니거나 아직이면 null
+ */
+recordingStartedAt: number | null, };

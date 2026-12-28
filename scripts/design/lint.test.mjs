@@ -428,6 +428,15 @@ test('DP1: 사용처의 variant·tone·size·kind·state 글자 값은 어휘 �
   assert.deepEqual(got(COMP, svelte('<input size="20" />')).filter((s) => s.startsWith('DP1')), [], '네이티브 요소는 보지 않는다');
 });
 
+test('DP1: tone·size·kind도 그 컴포넌트의 배열이 있으면 그 배열만 받는다', () => {
+  const v = { TONE: ['info'], SIZE: ['sm'], KIND: ['vod'], STATUS_BADGE_TONE: ['done'], MODAL_WINDOW_SIZE: ['wide'], THUMB_KIND: ['image'] };
+  const src = '<StatusBadge tone="done" /><ModalWindow size="wide" /><Thumb kind="image" />';
+  assert.deepEqual(got(COMP, svelte(src), { vocab: v }).filter((s) => s.startsWith('DP1')), []);
+  // 음성: 다른 컴포넌트의 값·공용 값은 받지 않는다
+  assert.deepEqual(got(COMP, svelte('<StatusBadge tone="info" />'), { vocab: v }), ['DP1 tone="info"']);
+  assert.deepEqual(got(COMP, svelte('<Notice tone="done" />'), { vocab: v }), ['DP1 tone="done"']);
+});
+
 test('DP1: variant는 그 컴포넌트의 *_VARIANT, 없으면 *_VARIANT 전부의 합집합', () => {
   const v = parseVocab(`
 export const BUTTON_VARIANT = ['primary', 'secondary', 'ghost'] as const;
@@ -517,10 +526,10 @@ test('DX3: <img·<a 에는 draggable="false"', () => {
 });
 
 test('DX4: wheel·gesture·contextmenu 리스너는 guards.ts와 EditorTimeline.svelte(passive:false 확대·이동)에만', () => {
-  // 구간 편집 타임라인은 { passive: false }로 휠을 직접 단다(range-editor.md RE11). 다른 컴포넌트는 안 된다
-  assert.deepEqual(got('app/src/lib/components/receive/EditorTimeline.svelte', svelte("<script>node.addEventListener('wheel', f, { passive: false });</script>")), []);
-  assert.deepEqual(got('app/src/lib/components/receive/EditorTimeline.svelte', svelte("<script>node.addEventListener('contextmenu', f);</script>")), []);
-  assert.deepEqual(got('app/src/lib/components/receive/RangeEditor.svelte', svelte("<script>node.addEventListener('wheel', f);</script>")), ['DX4 wheel']);
+  // 다운로드 창의 타임라인은 { passive: false }로 휠을 직접 단다(range-editor.md RE11). 다른 컴포넌트는 안 된다
+  assert.deepEqual(got('app/src/lib/components/download/EditorTimeline.svelte', svelte("<script>node.addEventListener('wheel', f, { passive: false });</script>")), []);
+  assert.deepEqual(got('app/src/lib/components/download/EditorTimeline.svelte', svelte("<script>node.addEventListener('contextmenu', f);</script>")), []);
+  assert.deepEqual(got('app/src/lib/components/download/RangePanel.svelte', svelte("<script>node.addEventListener('wheel', f);</script>")), ['DX4 wheel']);
   assert.deepEqual(got('app/src/lib/x.ts', "window.addEventListener('wheel', f);"), ['DX4 wheel']);
   assert.deepEqual(got('app/src/lib/x.ts', 'document.addEventListener("contextmenu", f);'), ['DX4 contextmenu']);
   assert.deepEqual(got(COMP, svelte('<div onwheel={f}></div>')), ['DX4 wheel']);
@@ -747,12 +756,12 @@ test('저장소: forced 오류 칸 보정(DL11) 허용 항목은 저장소의 �
   const { loadAllow, ROOT: ALLOW_ROOT } = await import('./allow.mjs');
   // 항목 하나가 같은 글자의 여러 줄을 덮는 것은 gate 설계다(allow.test.mjs). 이 세 항목은 이유가 "그 한 자리"라
   // 같은 1px 보정이 다른 규칙에 생기면 항목이 조용히 덮지 않고 이 시험이 실패한다
-  const entries = loadAllow(ALLOW_ROOT).filter((e) => e.rule === 'DL11' && e.file === 'design/ui.css');
+  const entries = loadAllow(ALLOW_ROOT).filter((e) => e.rule === 'DL11');
   assert.equal(entries.length, 3);
-  const vs = check(ALLOW_ROOT).filter((v) => v.rule === 'DL11' && v.file === 'design/ui.css');
+  const vs = check(ALLOW_ROOT).filter((v) => v.rule === 'DL11');
   for (const e of entries) {
     const re = new RegExp(e.pattern, 'u');
-    const hits = vs.filter((v) => re.test(v.text ?? ''));
+    const hits = vs.filter((v) => v.file === e.file && re.test(v.text ?? ''));
     assert.equal(hits.length, 1, `${e.pattern}: ${hits.map((v) => v.line).join(',')}`);
   }
 });

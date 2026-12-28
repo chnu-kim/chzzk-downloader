@@ -17,6 +17,7 @@ use chzzk_core::download::part::{PartOwner, Sidecar, part_path, sidecar_path};
 use chzzk_core::download::{MAX_CONCURRENCY, accepts_range};
 use chzzk_core::fsutil::{atomic_write, map_io_error, rename_with_retry};
 use chzzk_core::mpd::AUDIO_QUALITY_ID;
+use chzzk_core::url::public_page_url;
 use chzzk_core::{ContentRef, DownloadRequest, Error, PlaybackKind, Resolved, Source, TimeRange};
 use serde::{Deserialize, Serialize};
 
@@ -74,7 +75,7 @@ impl From<&Resolved> for ContentFacts {
 #[serde(rename_all = "camelCase")]
 pub struct JobRecord {
     pub id: JobId,
-    /// 정규화된 입력 주소(최근 VOD·"다시 불러오기"용)
+    /// 공개 페이지 주소
     pub url: String,
     pub content: ContentRef,
     pub title: String,
@@ -251,6 +252,11 @@ impl JobRecord {
             live_end: self.live_end,
             chat: self.chat.as_ref().map(ChatState::to_dto),
             scheduled_at: self.scheduled_at,
+            content: self.content.clone(),
+            live_id: self.facts.live_id,
+            thumb: None,
+            broadcast_at: self.facts.live_open_date.clone(),
+            recording_started_at: self.recording_started_at,
         }
     }
 
@@ -284,6 +290,10 @@ pub struct JobsFile {
     /// 다음에 줄 id. 지운 작업의 id를 다시 쓰지 않는다
     pub next_id: u64,
     pub jobs: Vec<JobRecord>,
+    /// 목록에서는 빠졌지만 받은 기록(`library.json`)에 저장하지 못한 완료 작업. 화면에는 보이지 않고, 다음 시작의
+    /// `Library::fill`이 기록으로 옮긴다. 보통은 비었다
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unrecorded: Vec<JobRecord>,
 }
 
 impl Default for JobsFile {
@@ -292,6 +302,7 @@ impl Default for JobsFile {
             v: JOBS_VERSION,
             next_id: 1,
             jobs: Vec::new(),
+            unrecorded: Vec::new(),
         }
     }
 }
@@ -308,6 +319,13 @@ impl JobsFile {
     fn repair_next_id(&mut self) {
         let max = self.jobs.iter().map(|j| j.id.0).max().unwrap_or(0);
         self.next_id = self.next_id.max(max + 1).max(1);
+    }
+
+    /// 0.24.0까지는 붙여 넣은 주소를 그대로 저장해 쿼리에 인증 값이 섞였을 수 있다. 공개 페이지 주소로 바꾼다.
+    fn clean_urls(&mut self) {
+        for j in self.jobs.iter_mut().chain(&mut self.unrecorded) {
+            j.url = public_page_url(&j.content);
+        }
     }
 }
 
@@ -373,6 +391,7 @@ impl JobStore {
         match parse(&bytes) {
             Ok(mut file) => {
                 file.repair_next_id();
+                file.clean_urls();
                 Ok(Loaded { file, backup: None })
             }
             Err(reason) => {
@@ -392,14 +411,14 @@ impl JobStore {
         self.write_bytes(&Self::encode(file)?)
     }
 
-    /// 저장할 바이트. 매니저는 상태 잠금 안에서 이것만 하고 쓰기는 잠금 밖의 쓰기 스레드에 넘긴다.
+    /// 저장할 바이트.
     pub fn encode(file: &JobsFile) -> Result<Vec<u8>, Error> {
         serde_json::to_vec_pretty(file)
             .map_err(|e| Error::Settings(format!("작업 목록 직렬화 실패: {e}")))
     }
 
     /// `encode`한 바이트를 원자적으로 쓴다. 폴더가 없으면 만든다.
-    pub fn write_bytes(&self, bytes: &[u8]) -> Result<(), Error> {
+    fn write_bytes(&self, bytes: &[u8]) -> Result<(), Error> {
         if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| map_io_error("create dir", dir, e))?;
         }
@@ -431,7 +450,7 @@ fn parse(bytes: &[u8]) -> Result<JobsFile, String> {
 /// | `paused`·`interrupted`·`failed`·`skipped` | `.part`·sidecar가 있고 같은 작업 | `partial_bytes = committed_len` |
 /// | 〃 | `.part`가 있고 sidecar를 읽지 못함(없음·깨짐이 아닌 오류) | `partial_bytes = .part 길이`(모른다, `partial_bytes`) |
 /// | 〃 | 그 밖 | `partial_bytes = None` |
-/// | `completed` | 최종 파일 없음 | `missing = true` |
+/// | `completed` | 보지 않음 | `missing = false`. 멈춘 드라이브가 앱을 뜨지 못하게 하지 않도록 연 뒤에 확인한다(`library_files`) |
 ///
 /// 목록에 없는 고아 `.part`는 찾지 않는다.
 ///
@@ -479,7 +498,6 @@ pub fn reconcile_at(file: &mut JobsFile, now: u64) {
             JobStatus::Paused | JobStatus::Interrupted | JobStatus::Failed | JobStatus::Skipped => {
                 j.refresh_partial();
             }
-            JobStatus::Completed => j.missing = !j.output.exists(),
             _ => {}
         }
         reconcile_chat(j);

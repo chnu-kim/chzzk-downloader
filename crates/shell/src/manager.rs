@@ -2759,8 +2759,17 @@ fn stage_of(last: Option<&ProgressDto>) -> Stage {
 
 /// 마친 녹화 파일의 길이(초). 생방송은 조회로 길이를 알 수 없어 만든 파일에서 읽는다. 읽지 못하면 `None`이고 녹화는
 /// 그대로 완료다.
+///
+/// 멈춘 드라이브에서 돌아오지 않는 읽기가 런타임의 스레드를 차지하지 않게 따로 띄운다.
 async fn recorded_length(path: PathBuf) -> Option<f64> {
-    let read = tokio::task::spawn_blocking(move || chzzk_core::read_duration(&path));
+    let (tx, read) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("recorded-length".into())
+        .spawn(move || {
+            let _ = tx.send(chzzk_core::read_duration(&path));
+        })
+        .map_err(|e| tracing::warn!(error = %e, "녹화한 파일의 길이를 읽을 스레드를 띄우지 못했다"))
+        .ok()?;
     match tokio::time::timeout(LENGTH_TIMEOUT, read).await {
         Ok(Ok(Ok(secs))) => secs,
         Ok(Ok(Err(e))) => {

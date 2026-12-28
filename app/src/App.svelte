@@ -375,13 +375,14 @@
     /* 위쪽 scroll-padding은 stickyBars.ts가 고정 상태 주소 줄의 실제 높이로 인라인으로 단다(풀리면 0, DC-34 개정 11 ①) */
   }
   /* 토스트가 떠 있는 동안 마지막 행의 버튼이 가려지지 않게 바닥 여백(시각·포커스 모두).
-     시각 여백은 .toast-room(실제 토스트 높이) + 토스트 아래·위 가장자리 둘이다. 포커스 여백(Tab으로 옮길 때 남기는 자리)은
+     시각 여백은 .toast-room의 높이(실제 토스트 높이)와 바깥 여백(토스트 아래·위 가장자리 둘)이다. .main의 안여백으로 두지 않는다: 낮은 창에서 목록을 펼치면
+     .main이 0까지 줄어야 하는데 안여백은 줄지 않아 아래 막대를 창 밖으로 밀어냈다. 포커스 여백(Tab으로 옮길 때 남기는 자리)은
      잰 토스트 높이(--p, 재기 전·jsdom은 0이라 한 줄 토스트 --row-h가 바닥)와 가장자리 둘(2.4.11, 여러 줄 토스트가 포커스를 통째로 덮었다) */
   .main.has-toast {
-    padding-bottom: calc(2 * var(--edge));
     scroll-padding-bottom: calc(max(var(--row-h), var(--p)) + 2 * var(--edge));
   }
   .toast-room {
     height: var(--p);
+    margin-bottom: calc(2 * var(--edge));
   }
 </style>

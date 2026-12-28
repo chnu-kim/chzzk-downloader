@@ -593,29 +593,45 @@
     margin-inline-start: calc(0px - 2 * var(--hit-min));
   }
 
-  /* 트랙과 시각 사이의 틈에 겹친다: 나타나도 아래가 밀리지 않는다 */
+  /* 트랙과 시각 사이의 틈에 겹친다: 나타나도 아래가 밀리지 않는다. 보이는 막대는 틈 안에 있고 누름 자리는 시각 이름 줄까지 24다 */
   .bar {
     position: absolute;
     inset-inline: 0;
     top: 100%;
+    height: var(--space-24);
+  }
+  /* 링은 보이는 막대를 두른다 */
+  .bar::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
     height: var(--space-8);
     border-radius: var(--radius-pill);
+    pointer-events: none;
+  }
+  .bar:focus-visible {
+    outline-color: transparent;
+  }
+  .bar:focus-visible::after {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .thumb {
     position: absolute;
-    inset-block: var(--space-2);
+    top: var(--space-2);
+    height: var(--space-4);
     border-radius: var(--radius-pill);
     background: var(--border-strong);
   }
   .thumb::before {
     content: '';
     position: absolute;
-    inset-block: calc(0px - var(--space-2));
+    inset-block: calc(0px - var(--space-2)) calc(var(--space-6) - var(--space-24));
     inset-inline: 0;
   }
   .edge {
     position: absolute;
-    inset-block: calc(0px - var(--space-2));
+    inset-block: calc(0px - var(--space-2)) calc(var(--space-6) - var(--space-24));
     width: var(--space-8);
   }
   .edge[data-edge='start'] {

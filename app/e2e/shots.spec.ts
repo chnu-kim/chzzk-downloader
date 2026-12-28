@@ -154,8 +154,7 @@ for (const theme of THEMES) {
         await page.clock.runFor(500);
         await raf2();
         await page.evaluate(() => {
-          const main = document.querySelector('.main');
-          if (main) main.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+          for (const el of document.querySelectorAll('.main, #download-panel')) el.scrollTo({ top: 0, left: 0, behavior: 'instant' });
         });
         await raf2();
       }

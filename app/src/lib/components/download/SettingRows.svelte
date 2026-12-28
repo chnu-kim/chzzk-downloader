@@ -141,6 +141,9 @@
   }
   .clock {
     display: flex;
+    /* 큰 글자에서 두 칸이 한 줄에 못 서면 접는다 */
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: var(--space-6);
     /* 상자가 있는 칸이라 줄 끝의 아이콘보다 조금 나온다. 720 폭에서도 라벨과 한 줄에 선다 */
     margin-inline-end: calc(-1 * var(--space-6));

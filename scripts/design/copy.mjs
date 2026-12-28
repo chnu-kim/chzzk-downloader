@@ -40,19 +40,19 @@ const HELP_RULES = new Set(['DC1', 'DC2', 'DC5']);
 /** deck 종류 → 문체(ADR-0034). 앱은 해요체, 웹은 합쇼체 */
 export const REGISTER = { ko: 'app', errors: 'app', worker: 'web', help: 'web', site: 'web' };
 /** 웹 고지 상수가 앱 값과 함께 담아야 하는 사실 낱말(DC6, ADR-0034). 앱 값에 있으면 웹 값에도 있어야 한다 */
-export const FACT_WORDS = ['VOD 클립 다운로더', '네이버', '치지직', 'NAVER Corp.', '비공식'];
+export const FACT_WORDS = ['VOD 클립 다운로더', '네이버', '치지직', '비공식'];
 /**
  * 웹 비공식 고지(긴 판)가 앱 값과 상관없이 담아야 하는 사실 낱말(ADR-0034 덧붙임, 사이트 개편 5회차).
- * 앱 값은 아직 ‘관련 없는’·‘상표일 수 있어요’라 FACT_WORDS처럼 두 deck 비교로는 넣을 수 없다(앱 코드는 이번 범위 밖, 다음 앱 릴리스 copy 목록).
- * 그동안 웹 값이 이 사실에서 물러나지 않게 웹 쪽만 단언한다. 앱 값이 같아지면 FACT_WORDS로 옮긴다
+ * 앱 값은 아직 ‘관련 없는’이라 FACT_WORDS처럼 두 deck 비교로는 넣을 수 없다(앱 코드는 이번 범위 밖, 다음 앱 릴리스 copy 목록).
+ * 그동안 웹 값이 이 사실에서 물러나지 않게 웹 쪽만 단언한다. 상표 문장은 웹에서 이용약관 제14조에만 둔다(ADR-0901). 앱 값이 같아지면 FACT_WORDS로 옮긴다
  */
-export const WEB_FACT_WORDS = ['보증', '상표입니다'];
+export const WEB_FACT_WORDS = ['보증'];
 /** 키 접미로 쓰지 않는 말(content.md §2 키 이름, §15.1 `lead` 없음) */
 const BANNED_SUFFIXES = ['tip', 'why', 'danger', 'word', 'NoBytes', 'lead'];
 /** 앱과 Worker의 값이 바이트까지 같아야 하는 상수(governance DC6, content.md §2 두 deck 공통 상수) */
 const SHARED_CONSTANTS = [['skipLink'], ['copyright'], ['app.title', 'siteName']];
 /** 같은 키가 두 deck에 있고 사실 낱말(FACT_WORDS)이 같아야 하는 고지 상수(문체는 deck마다 다르다, ADR-0034) */
-// notice.short는 앱에만 있다: 웹은 모든 화면의 바닥글에 notice.unofficial 전문이 있다(ADR-0801)
+// notice.short는 앱에만 있다: 웹은 모든 화면의 바닥글에 notice.unofficial이 있다(ADR-0801)
 const FACT_CONSTANTS = [
   ['NOTICE_UNOFFICIAL', 'notice.unofficial'],
 ];

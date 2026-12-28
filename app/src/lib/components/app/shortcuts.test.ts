@@ -109,6 +109,58 @@ describe('GlobalShortcuts', () => {
     }
   });
 
+  it('모달이 떠 있으면 Mod+L·Mod+F·Mod+,와 붙여넣기를 모두 거른다', async () => {
+    render(GlobalShortcuts);
+    platform.set('windows');
+    const focus = vi.fn();
+    const find = vi.fn();
+    const paste = vi.fn();
+    ui.urlTarget = { focus, paste };
+    ui.searchTarget = { focus: find };
+    const box = document.body.appendChild(document.createElement('div'));
+    const layer = modalLayer(box);
+    try {
+      for (const key of ['l', 'f', ',']) expect(await fireEvent.keyDown(window, { key, ctrlKey: true })).toBe(true);
+      await fireEvent.paste(document.body, { clipboardData: { getData: () => 'https://chzzk.naver.com/video/1' } });
+      expect(ui.view).toBe('home');
+      for (const f of [focus, find, paste]) expect(f).not.toHaveBeenCalled();
+    } finally {
+      layer();
+      box.remove();
+      ui.urlTarget = ui.searchTarget = null;
+    }
+  });
+
+  it('Mod+F는 지금 화면의 찾기 칸으로 간다. 칸이 없으면 기본 동작을 막지 않는다', async () => {
+    render(GlobalShortcuts);
+    platform.set('windows');
+    const find = vi.fn();
+    expect(await fireEvent.keyDown(window, { key: 'f', ctrlKey: true })).toBe(true);
+    ui.searchTarget = { focus: find };
+    try {
+      expect(await fireEvent.keyDown(window, { key: 'f', ctrlKey: true })).toBe(false);
+      expect(find).toHaveBeenCalledTimes(1);
+      ui.downloadOpen = true;
+      expect(await fireEvent.keyDown(window, { key: 'f', ctrlKey: true })).toBe(true);
+      expect(find).toHaveBeenCalledTimes(1);
+    } finally {
+      ui.downloadOpen = false;
+      ui.searchTarget = null;
+    }
+  });
+
+  it('내 파일의 Mod+L은 홈으로 간 뒤 주소 칸으로 간다', async () => {
+    render(GlobalShortcuts);
+    platform.set('windows');
+    const focus = vi.fn();
+    ui.urlTarget = { focus, paste: vi.fn() };
+    ui.goFiles();
+    await fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
+    await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+    expect(ui.view).toBe('home');
+    ui.urlTarget = null;
+  });
+
   it('Esc는 ui.escape로, Mod+,는 설정으로', async () => {
     render(GlobalShortcuts);
     platform.set('macos');

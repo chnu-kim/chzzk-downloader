@@ -117,7 +117,8 @@
       onclose();
       return true;
     });
-    titleEl?.focus({ preventScroll: true });
+    // 창은 그려진 뒤 body로 옮겨지면서 초점을 잃는다. 그다음에 제목으로 간다
+    queueMicrotask(() => titleEl?.focus({ preventScroll: true }));
     return () => {
       off();
       ui.downloadOpen = false;

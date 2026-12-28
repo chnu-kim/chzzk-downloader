@@ -2,13 +2,12 @@
 // 못 읽었으면 `records`가 빈 목록이 아니라 null이다: 빈 목록은 "받은 것이 없다"는 말이 된다.
 import * as api from '../api';
 import type { AppError, ContentRef, LibraryFileState, LibraryRecordDto } from '../bindings';
-import { errorCopy } from '../copy/errors';
 import { t } from '../copy/ko';
 import { clipGraphemes } from '../format/display';
 import { isRecording } from '../library/status';
 import { LIBRARY_RELOAD_MS, NOTIFY_TITLE_MAX_GRAPHEMES } from '../timing';
+import { fileErrorCopy } from './files.svelte';
 import { removedManyText } from './jobs.svelte';
-import { settings } from './settings.svelte';
 import { toasts } from './toast.svelte';
 
 /** 셸 `check_library_files`가 한 번에 받는 수 */
@@ -202,8 +201,7 @@ export class LibraryStore {
       await api.removeLibraryRecord(id, stage);
       if (stage === 'undo') await this.reload();
     } catch (e) {
-      const c = errorCopy(e as AppError, { place: 'other', cookiesEnabled: settings.cookiesEnabled, naverCookiesSaved: settings.naverCookiesSaved });
-      toasts.push(c.title, 'danger');
+      toasts.push(fileErrorCopy(e).title, 'danger');
       await this.reload();
     }
   }

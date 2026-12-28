@@ -253,6 +253,8 @@ describe('기록 지우기', () => {
     toasts.dismiss(toasts.current!.id);
     await flush();
     expect(toasts.current?.kind).toBe('danger');
+    // 쓰지 못한 것은 설정이 아니라 받은 기록이다
+    expect(toasts.current?.message).toBe(t('files.saveFailed'));
     expect(s.records?.map((r) => r.id)).toEqual([1]);
   });
 });

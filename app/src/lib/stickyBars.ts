@@ -1,4 +1,4 @@
-// 고정 줄 예산(DC-34, system/patterns.md §14.1). 스크롤 영역 `.main` 안의 위 주소 줄(.urlbar)과 아래 카드 바닥 줄(.card-footer)은
+// 고정 줄 예산(DC-34, system/patterns.md §14.1). 스크롤 영역 `.main` 안의 위 고정 줄(.home-ctl, 옛 홈은 주소 줄 .urlbar. 아래에서는 둘 다 주소 줄이라 부른다)과 아래 카드 바닥 줄(.card-footer)은
 // 보통 높이에서 고정(sticky)이다. 머리(툴바) + 주소 줄 + 바닥 줄 합이 창 높이 × STICKY_RELEASE를 넘으면 둘 다 고정을 풀고,
 // × STICKY_RESTORE 이하로 돌아와야 다시 고정한다(이력: 경계에서 창 높이를 1px씩 바꿔도 깜박이지 않게).
 // 합은 늘 "고정 상태라면의 높이"다(위치만 바뀌고 높이는 같으므로 지금 재면 된다). 좁은 레이아웃(폭 600 미만·아주 크게)은
@@ -21,6 +21,11 @@ export const STICKY_RESTORE = 0.45;
 export function nextSticky(sticky: boolean, sum: number, height: number): boolean {
   if (height <= 0) return sticky;
   return sticky ? sum <= height * STICKY_RELEASE : sum <= height * STICKY_RESTORE;
+}
+
+/** 위에 붙는 줄: 홈의 탭과 거르기(.home-ctl). 옛 홈의 주소 줄(.urlbar)도 정리할 때까지 함께 받는다 */
+function topBar(main: HTMLElement): HTMLElement | null {
+  return main.querySelector<HTMLElement>('.home-ctl, .urlbar');
 }
 
 /** 요소의 테두리 상자 높이(없으면 0) */
@@ -169,7 +174,7 @@ function cutItems(main: HTMLElement, edge: number, bar: Element, footer: Element
  * 실제로 옮긴 횟수를 낸다
  */
 export function settleCut(main: HTMLElement, keep: HTMLElement | null): number {
-  const bar = main.querySelector<HTMLElement>('.urlbar');
+  const bar = topBar(main);
   if (!bar || !stuck(bar)) return 0;
   const footer = main.querySelector<HTMLElement>('.card-footer');
   return alignLoop(
@@ -211,7 +216,7 @@ export function stickyBars(main: HTMLElement) {
   function parts() {
     return {
       head: document.querySelector('.toolbar'),
-      bar: main.querySelector<HTMLElement>('.urlbar'),
+      bar: topBar(main),
       footer: main.querySelector<HTMLElement>('.card-footer'),
     };
   }
@@ -227,7 +232,7 @@ export function stickyBars(main: HTMLElement) {
   }
 
   function under() {
-    const bar = main.querySelector<HTMLElement>('.urlbar');
+    const bar = topBar(main);
     if (!bar) return;
     const stuck =
       getComputedStyle(bar).position === 'sticky' &&
@@ -267,7 +272,7 @@ export function stickyBars(main: HTMLElement) {
   let alignFrame = 0;
 
   function alignCut(target: HTMLElement, pressed: boolean) {
-    const bar = main.querySelector<HTMLElement>('.urlbar');
+    const bar = topBar(main);
     const footer = main.querySelector<HTMLElement>('.card-footer');
     if (!bar || !alignTarget(main, bar, footer, target, pressed)) return;
     settleCut(main, target);

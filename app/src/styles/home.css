@@ -22,7 +22,7 @@
   position: sticky;
   top: 0;
 }
-.main[data-sticky="off"] .home-ctl {
+:root[data-sticky="off"] .home-ctl {
   position: static;
 }
 /* 카드 격자: 영상·클립·녹화가 함께 쓴다 */

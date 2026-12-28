@@ -407,10 +407,10 @@ describe('쉼 자리 맞추기(settleCut): `.main` 위끝에 걸친 조작 요�
     return { top, bottom: top + h, left: 0, right: 600, width: 600, height: h, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
   }
   /** scrollTop에 따라 움직이는 가짜 배치: 주소 줄은 붙어(44~88) 있고, ✕는 문서 자리 137(scrollTop 103이면 34~66) */
-  function setup(xDocTop: number, keepDocTop: number) {
+  function setup(xDocTop: number, keepDocTop: number, barClass = 'urlbar') {
     const main = document.createElement('main');
     const bar = document.createElement('div');
-    bar.className = 'urlbar';
+    bar.className = barClass;
     bar.style.position = 'sticky';
     const x = document.createElement('button');
     x.setAttribute('aria-label', '닫기');
@@ -429,6 +429,11 @@ describe('쉼 자리 맞추기(settleCut): `.main` 위끝에 걸친 조작 요�
     return { main, keep, x, scrollTop: () => st };
   }
   afterEach(() => document.body.replaceChildren());
+
+  it('채널 홈의 탭 줄(.home-ctl)도 같은 고정 줄로 본다(app.md 구현 중 변경 988)', () => {
+    const { main, keep } = setup(137, 200, 'home-ctl');
+    expect(settleCut(main, keep)).toBeGreaterThan(0);
+  });
 
   it('✕가 위끝(44)에 걸쳐 있으면(34~66) 다 숨도록 위끝 밖으로 올린다(아래 안내는 띠 안에 남음)', () => {
     const { main, keep, x, scrollTop } = setup(137, 702);

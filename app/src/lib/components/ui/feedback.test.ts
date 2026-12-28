@@ -769,6 +769,32 @@ describe('Toaster', () => {
     expect(container.querySelector('.toast-card:not([data-leaving]) .notice-toast')).toHaveTextContent('저장했어요');
   });
 
+  it('아래 막대(.main 밖)가 있으면 그 높이만큼 올라가고, 스크롤 영역 끝에 비울 몫에는 넣지 않는다. 막대가 사라지면 내려온다', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const app = document.body.appendChild(document.createElement('div'));
+    app.innerHTML = '<main class="main"></main><section class="download-bar"></section>';
+    const bar = app.querySelector<HTMLElement>('.download-bar')!;
+    bar.getBoundingClientRect = () => ({ top: 704, bottom: 768, left: 0, right: 0, width: 0, height: 64, x: 0, y: 0 }) as DOMRect;
+    try {
+      const { container } = render(Toaster);
+      const toaster = container.querySelector<HTMLElement>('.toaster')!;
+      await waitFor(() => expect(toaster.style.getPropertyValue('--p')).toBe('64px'));
+      expect(toasts.lift).toBe(0);
+      bar.remove();
+      await waitFor(() => expect(toaster.style.getPropertyValue('--p')).toBe(''));
+    } finally {
+      app.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('넘친 묶음 안에 포커스 요소가 없을 때만 스크롤 영역이 tabindex 0·이름을 갖는다(DC-60 ⑭, T60.19)', () => {
     const src = readFileSync(join(SRC, 'lib', 'components', 'app', 'Toaster.svelte'), 'utf8');
     // jsdom은 레이아웃이 없어 넘침을 만들 수 없다: 갈래를 소스로 고정하고 실제 넘침은 하네스 axe scrollable-region-focusable이 본다

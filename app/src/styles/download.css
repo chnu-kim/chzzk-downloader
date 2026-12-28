@@ -1,16 +1,18 @@
-/* 다운로드 창(app.md 구현 중 변경 988).
+/* 다운로드 창(app.md 구현 중 변경 988·989).
    layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
    그 밖의 치수는 각 .svelte의 <style>에 둔다. */
 
 .download {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--download-side-w);
+  grid-template-rows: minmax(0, 1fr) auto;
   /* 창(ModalWindow)의 세로 흐름 안에서 이 높이까지 크고, 창이 낮으면 줄어든다 */
   flex: 0 1 auto;
   height: var(--download-h);
   min-height: 0;
 }
 .download-stage {
+  grid-row: 1 / span 2;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -20,6 +22,7 @@
   position: relative;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
   background: var(--stage);
   color: var(--on-stage);
 }
@@ -27,7 +30,9 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  padding: var(--space-20);
+  /* 10 */
+  gap: calc(var(--space-8) + var(--space-2));
+  padding: var(--space-20) var(--space-20) var(--space-8);
   overflow-y: auto;
 }
 /* 시작 | 길이 | 끝 */
@@ -40,14 +45,119 @@
 .download-time {
   width: var(--time-field-w);
 }
+/* 테두리 없는 칸: 틀렸을 때와 고대비에서만 선이 보인다 */
+.field.download-time {
+  min-height: calc(var(--control-h) + var(--space-2));
+  border-color: transparent;
+  background: var(--bg);
+  font-size: var(--text-title);
+  font-weight: var(--weight-strong);
+}
+.field.download-time:hover {
+  background: var(--surface-2);
+}
+.field.download-time[aria-invalid="true"] {
+  border-color: var(--danger-ink);
+}
+[data-end] .field.download-time {
+  text-align: end;
+}
+.btn.download-mark {
+  min-height: calc(var(--control-h) + var(--space-2));
+  padding-inline: var(--space-8);
+}
+
+/* 회색 면 한 장짜리 안내 */
+.download-plain {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-group);
+  background: var(--bg);
+}
+.download-plain[data-tone="warning"] {
+  background: var(--warning-soft);
+}
+.download-plain > .icon {
+  margin-block-start: calc(var(--space-2) / 2);
+  color: var(--warning-ink);
+}
+
+/* 바닥: 설정이 길어 스크롤되어도 두 단추는 늘 보인다. 한 열이면 창 전체가 스크롤되고 바닥에 붙는다 */
+.download-foot {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap-sibling);
+  padding: 0 var(--space-20) var(--space-20);
+  background: var(--raised);
+}
+.download-foot > .btn {
+  width: 100%;
+}
+.download-foot > .download-alone,
+.download-status {
+  grid-column: 1 / -1;
+}
+.download-status {
+  min-height: var(--leading-caption);
+  margin: 0;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-caption);
+  color: var(--fg-muted);
+}
+
 /* 영상 위 글자 조각(시각·조작 줄) */
 .download-chip {
   border-radius: var(--radius-badge);
   background: var(--stage-chip);
   color: var(--on-stage);
 }
+.download-chip .icon-btn {
+  color: inherit;
+}
+/* 시안의 작은 도구 단추: 28 안에 16 */
+.icon-btn.download-tool > .icon,
+.download-chip .icon-btn > .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+/* 폭이 모자라면 앞뒤 5초부터 줄어 사라진다(키로 된다) */
+.icon-btn.download-step {
+  flex: 0 1 var(--control-h);
+  min-width: 0;
+  overflow: hidden;
+}
+.icon-btn.download-play {
+  width: var(--control-h-xl);
+  height: var(--control-h-xl);
+  border-radius: var(--radius-pill);
+  background: var(--stage-chip);
+  color: var(--on-stage);
+}
+.icon-btn.download-play:not([aria-disabled="true"]):hover {
+  background: var(--stage);
+}
+.icon-btn.download-play[data-loading] > .icon {
+  visibility: hidden;
+}
 @media (forced-colors: active) {
-  .download-chip {
+  .download-chip,
+  /* 시안의 작은 도구 단추: 28 안에 16 */
+.icon-btn.download-tool > .icon,
+.download-chip .icon-btn > .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.icon-btn.download-play {
     border: 1px solid CanvasText;
+  }
+  .field.download-time {
+    border-color: CanvasText;
   }
 }

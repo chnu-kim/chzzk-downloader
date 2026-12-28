@@ -6,7 +6,7 @@ import { audioQuality, liveResolved, libraryRecord, quality, resolved, vodResolv
 import { job } from '../../test/jobFixtures';
 import type { LibraryFileState, ResolvedDto } from '../bindings';
 import { t } from '../copy/ko';
-import { contentKey, footerText, hatches, initialMode, qualityGone, rangeCapable, sameFormat, splitTail } from './rules';
+import { contentKey, dotted, footerText, hatches, initialMode, qualityGone, qualityName, rangeCapable, sameFormat, splitTail } from './rules';
 
 const clip = (): ResolvedDto => {
   const base = resolved();
@@ -149,5 +149,35 @@ describe('hatches', () => {
   it('길이를 넘는 끝은 자르고, 길이 밖이거나 같은 구간은 한 번만', () => {
     const recs = [libraryRecord(1, { range: r(60_000, 2_000_000) }), libraryRecord(2, { range: r(60_000, 2_000_000) }), libraryRecord(3, { range: r(950_000, 960_000) })];
     expect(hatches(recs, [], content, 900)).toEqual([{ start: 60, end: 900 }]);
+  });
+});
+
+describe('download.nameTail', () => {
+  it('꼬리는 늘 4나 a로 끝나 조사 "가"가 맞다', () => {
+    for (const ext of ['.mp4', '.m4a']) {
+      const { tail } = splitTail(`방송 (0.10.00~) (2)${ext}`, { range: true, numbered: true, ext });
+      expect(tail).toMatch(/[4a]$/);
+      expect(t('download.nameTail', { tail })).toContain(`${tail}가`);
+    }
+  });
+});
+
+describe('qualityName', () => {
+  it('30을 넘는 장면 수만 높이 뒤에 붙인다', () => {
+    expect(qualityName(quality({ label: '1080p', frameRate: '60' }))).toBe('1080p60');
+    expect(qualityName(quality({ label: '1080p', frameRate: '59.94' }))).toBe('1080p60');
+    expect(qualityName(quality({ label: '720p', frameRate: '30' }))).toBe('720p');
+    expect(qualityName(quality({ label: '720p', frameRate: null }))).toBe('720p');
+  });
+  it('높이로 끝나지 않는 이름과 오디오만에는 붙이지 않는다', () => {
+    expect(qualityName(quality({ label: '원본', frameRate: '60' }))).toBe('원본');
+    expect(qualityName(audioQuality({ frameRate: '60' }))).toBe(t('quality.audioOnly'));
+  });
+});
+
+describe('dotted', () => {
+  it('없는 것은 가운뎃점째 뺀다', () => {
+    expect(dotted(['다시보기', null, '', undefined, false, '1:00:00'])).toBe('다시보기 · 1:00:00');
+    expect(dotted([null])).toBe('');
   });
 });

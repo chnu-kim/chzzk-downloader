@@ -73,6 +73,9 @@ export class DownloadStore {
   /** 닫힌 창이 초점을 돌려줄 곳. null이면 옮기지 않는다 */
   #return: { opener: HTMLElement | null; job?: number } | null = null;
 
+  /** 사람이 쪽을 골랐거나 무엇을 넣었다: 이제 스스로 바꾸지 않는다 */
+  #chose = false;
+
   /** 지금 영상의 초안 */
   get draft(): DownloadDraft | null {
     return (this.target && this.#drafts.get(this.target.key)) ?? null;
@@ -102,12 +105,19 @@ export class DownloadStore {
 
   setMode(mode: DownloadMode) {
     if (!this.view || (mode === 'range' && !rangeCapable(this.view))) return;
+    this.#chose = true;
     this.mode = mode;
+  }
+
+  /** 받은 파일이 있는지 늦게 알았을 때 처음 고른 쪽을 다시 정한다. 사람이 고른 뒤에는 바꾸지 않는다 */
+  reguess() {
+    if (!this.#chose) this.#start();
   }
 
   /** 목록에 넣었다. 구간은 이어서 더 넣을 수 있게 창을 남긴다 */
   added(mode: DownloadMode) {
     this.enqueuedCount += 1;
+    this.#chose = true;
     if (mode === 'range' || !this.target) return;
     this.#drafts.delete(this.target.key);
     this.#close('enqueue', {});
@@ -139,6 +149,7 @@ export class DownloadStore {
     this.target = { key: contentKey(ref), ref, opener };
     this.preview = lookUp(ref);
     this.mode = 'whole';
+    this.#chose = false;
     this.selection = null;
     this.enqueuedCount = 0;
     this.lastClose = null;

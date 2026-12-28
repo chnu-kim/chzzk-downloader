@@ -667,6 +667,8 @@ const base = {
   // 채널 홈·내 파일·다운로드 창이 함께 쓰는 말
   'file.drive': '{drive} 드라이브가 연결되지 않았어요',
   'file.notFound': '파일을 찾을 수 없어요',
+  'kind.replay': '지난 방송',
+  'kind.upload': '업로드한 영상',
 } as const;
 
 export const ko = { ...base, ...downloadCopy, ...filesCopy, ...homeCopy, ...liveCopy, ...guideCopy } as const;

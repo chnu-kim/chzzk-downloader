@@ -127,6 +127,21 @@ describe('고른 쪽', () => {
     store.setMode('range');
     expect(store.mode).toBe('whole');
   });
+
+  it('받은 파일이 없다는 것을 늦게 알면 전체로 다시 고르고, 사람이 고른 뒤에는 그대로 둔다', async () => {
+    library.records = [libraryRecord(1)];
+    const state = vi.spyOn(library, 'fileState').mockReturnValue(null);
+    store.openCard(video(1), button());
+    await settled();
+    expect(store.mode).toBe('range');
+    state.mockReturnValue('missing');
+    store.reguess();
+    expect(store.mode).toBe('whole');
+
+    store.setMode('range');
+    store.reguess();
+    expect(store.mode).toBe('range');
+  });
 });
 
 describe('주소로 열기', () => {

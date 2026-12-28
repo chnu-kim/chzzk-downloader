@@ -1,8 +1,8 @@
 // 다운로드 창의 판단을 순수 함수로 둔다(channel-library.md §4, ADR-0807). 컴포넌트는 표시와 입력만 한다.
-import type { ContentRef, JobDto, LibraryFileState, LibraryRecordDto, ResolvedDto } from '../bindings';
+import type { ContentRef, JobDto, LibraryFileState, LibraryRecordDto, QualityDto, ResolvedDto } from '../bindings';
 import { t } from '../copy/ko';
 import { videoStatus } from '../library/status';
-import { bestQualityIndex, kindTone } from '../receive';
+import { bestQualityIndex, kindTone, qualityRowLabel } from '../receive';
 
 export type DownloadMode = 'whole' | 'range';
 
@@ -18,10 +18,21 @@ export function contentKey(ref: ContentRef): string {
   return ref.kind === 'clip' ? `clip:${ref.clipId}` : `live:${ref.channelId}`;
 }
 
+/** 화질 줄의 이름: `1080p60`. 30 이하의 장면 수는 적지 않는다 */
+export function qualityName(q: Pick<QualityDto, 'audioOnly' | 'label' | 'frameRate'>): string {
+  const fps = Math.round(Number.parseFloat(q.frameRate ?? ''));
+  return qualityRowLabel(q) + (!q.audioOnly && fps > 30 && /\dp$/.test(q.label) ? fps : '');
+}
+
 /** 구간을 고를 수 있는 영상인가: 빠른 다시보기와 일반 VOD */
 export function rangeCapable(view: Pick<ResolvedDto, 'meta' | 'playbackKind'>): boolean {
   const tone = kindTone(view.meta.kind, view.playbackKind);
   return tone === 'rewind' || tone === 'vod';
+}
+
+/** 한 줄에 이어 쓰는 짧은 정보. 없는 것은 뺀다 */
+export function dotted(parts: readonly (string | null | undefined | false)[]): string {
+  return parts.filter(Boolean).join(' · ');
 }
 
 export function hasTimes(times: Times | null): boolean {

@@ -255,6 +255,28 @@ describe('파일 이름', () => {
     await user.click(nameRow());
     expect(nameArea()).toHaveValue(NAME);
   });
+
+  it('바뀐 이름의 줄을 다시 열면 줄에 보이던 이름이 있고, 고치지 않고 닫으면 처음 적은 것이 남는다', async () => {
+    d.on('check_output', (a) => {
+      const name = a.fileName as string;
+      const fileName = name.replace(/[:?*]/g, '_');
+      return check({ fileName, nameChanges: fileName === name ? [] : ['cleaned'] });
+    });
+    const { user } = await d.openDialog();
+    await d.ready();
+    await edit(user, 'a:b?c*.mp4{Enter}');
+    await d.ready();
+    expect(nameRow()).toHaveAccessibleName(t('download.name.a11y', { name: 'a_b_c_.mp4' }));
+    await user.click(nameRow());
+    expect(nameArea()).toHaveValue('a_b_c_');
+    await user.keyboard('{Enter}');
+    await d.ready();
+    expect(screen.getByText(t('filename.reason.cleaned'))).toBeInTheDocument();
+    await user.click(nameRow());
+    await user.type(nameArea(), 'd{Enter}');
+    await d.ready();
+    expect(nameRow()).toHaveAccessibleName(t('download.name.a11y', { name: 'a_b_c_d.mp4' }));
+  });
 });
 
 describe('같은 이름과 받다 만 파일', () => {

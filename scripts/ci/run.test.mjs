@@ -260,7 +260,7 @@ test('gate 표: 검사를 켜는 플래그', () => {
   assert.deepEqual(cmds('design-icons'), ['node scripts/design/icons.mjs', 'node scripts/design/worker-gen.mjs --check icons assets licenses', 'node scripts/design/third-party.mjs --check']);
   // 로컬과 CI가 같은 표를 쓰므로 CI 전용은 --all-history를 도는 둘뿐이다(로컬 클론에는 비공개 ref가 있어 늘 걸린다)
   assert.deepEqual(cmds('private-scan'), ['node scripts/ci/private-scan.mjs']);
-  assert.deepEqual(Object.keys(GATES).filter((g) => GATES[g].ciOnly), ['scan-history', 'private-scan']);
+  assert.deepEqual(Object.keys(GATES).filter((g) => GATES[g].ciOnly), ['scan-history', 'rerun-unassigned', 'private-scan']);
 });
 
 test('훅 표: 끌 수 없는 gate와 조건부 gate', () => {

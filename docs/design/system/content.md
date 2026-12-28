@@ -838,6 +838,12 @@
 
 | 새 키·문구 |
 |---|
+| `live.part` **같은 방송 {i}/{n}** |
+| `live.late` **방송 시작 약 {span} 뒤부터 녹화** |
+| `live.gap` **중간에 일부 빠짐** |
+| `live.ended` **직접 녹화를 마쳤어요** |
+| `live.cut` **끊긴 곳까지 저장됨** |
+| `live.yesterday` **어제 {time}** |
 
 ### 15.10 `guide.ts`(처음 안내)
 

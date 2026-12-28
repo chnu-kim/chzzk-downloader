@@ -776,10 +776,10 @@ impl App {
 
 /// 받은 기록들을 지운다(파일은 그대로 둔다). 없는 번호는 건너뛴다.
 ///
-/// 이 파일을 만든 완료 작업도 목록에서 뺀다. 남겨 두면 다음 시작이 목록에서 빠진 기록을 채우며 되살린다.
-/// 목록이 먼저 디스크에 닿은 뒤 기록을 지운다(그 사이 꺼지면 기록이 남을 뿐 되살아나지는 않는다).
-/// 기록을 고칠 수 없으면 작업 목록을 건드리기 전에 `settings` 오류다. 목록이나 기록을 저장하지 못했으면 오류를 돌려주고,
-/// 지울 것으로 표시했던 기록은 다시 보인다.
+/// 받은 기록이 저장된 때 지운 것이다(`Library::remove`). 저장하지 못했거나 고칠 수 없는 파일이면 아무것도 지우지 않고 오류를
+/// 돌려주며, 지울 것으로 표시했던 기록은 다시 보인다.
+/// 이 파일을 만든 완료 작업은 그다음에 목록에서 뺀다. 받다 만 채팅이 있는 작업은 남아 이어받을 수 있고, 목록에 남거나 목록을
+/// 저장하지 못해도 지운 기록은 되살아나지 않는다.
 async fn remove_records(
     manager: &DownloadManager<Chzzk>,
     thumbs: &ThumbService,
@@ -788,39 +788,25 @@ async fn remove_records(
     let Some(library) = manager.library() else {
         return Ok(());
     };
-    let done = remove_saved(manager, library, thumbs, ids).await;
-    if done.is_err() {
-        ids.iter().for_each(|id| library.undo(*id));
-    }
-    done
-}
-
-async fn remove_saved(
-    manager: &DownloadManager<Chzzk>,
-    library: &Library,
-    thumbs: &ThumbService,
-    ids: &[u64],
-) -> Result<(), AppError> {
-    library.require_writable()?;
     let records: Vec<_> = library
         .records()
         .into_iter()
         .filter(|r| ids.contains(&r.id))
         .collect();
-    for job in records.iter().flat_map(|r| manager.completed_of(r)) {
-        match manager.remove(job).await {
-            // 그 사이 사용자가 목록에서 지웠다
-            Err(e) if e.code == ErrorCode::JobNotFound => {}
-            r => r?,
-        }
+    let jobs: Vec<JobId> = records
+        .iter()
+        .flat_map(|r| manager.completed_of(r))
+        .collect();
+    let (l, gone) = (library.clone(), ids.to_vec());
+    let done = tokio::task::spawn_blocking(move || l.remove(&gone))
+        .await
+        .map_err(|_| AppError::internal("받은 기록 저장을 기다리지 못했습니다"))
+        .flatten();
+    if done.is_err() {
+        ids.iter().for_each(|id| library.undo(*id));
+        return done;
     }
-    let (m, l, gone) = (manager.clone(), library.clone(), ids.to_vec());
-    tokio::task::spawn_blocking(move || {
-        m.save_checked()?;
-        l.remove(&gone)
-    })
-    .await
-    .map_err(|_| AppError::internal("받은 기록 저장을 기다리지 못했습니다"))??;
+    manager.drop_completed(&jobs);
     for r in &records {
         thumbs.on_record_removed(r).await;
     }

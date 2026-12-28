@@ -715,6 +715,54 @@ async fn open_and_reveal_refuse_another_video() {
     assert_eq!(lab.files.open_target(1).unwrap(), at("바뀜.mp4"));
 }
 
+/// 같은 영상의 다른 구간으로 바뀐 파일도 다른 파일이다. 읽을 수 없거나 모르는 것은 다르다고 하지 않는다.
+#[tokio::test(start_paused = true)]
+async fn open_and_check_refuse_another_part_of_the_same_video() {
+    use LibraryFileState::{Different, Present};
+    let t = TempDir::new().unwrap();
+    let cut = "제목 (0.00.05~0.01.05)";
+    let other = "제목 (0.00.06~0.01.05)";
+    let part = |r: LibraryRecord| LibraryRecord {
+        range: range(5, Some(65)),
+        ..r
+    };
+    let unknown = |r: LibraryRecord| LibraryRecord {
+        range_unknown: true,
+        ..r
+    };
+    let same = |r: LibraryRecord| r;
+    type Row<'a> = (
+        &'a dyn Fn(LibraryRecord) -> LibraryRecord,
+        &'a str,
+        LibraryFileState,
+    );
+    let rows: [Row; 7] = [
+        (&part, cut, Present),
+        (&part, other, Different),
+        (&part, "제목", Different),
+        (&part, "제목 (0.99.00~)", Present),
+        (&same, "제목", Present),
+        (&same, cut, Different),
+        (&unknown, cut, Present),
+    ];
+    let at = |i: usize| t.path().join(format!("{i}.mp4"));
+    let records = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| r.0(record(1, at(i), 1)));
+    let lab = Lab::with(LIMITS, records);
+    for (i, (_, title, want)) in rows.iter().enumerate() {
+        put(&at(i), &video(1, title, 0));
+        let id = i as u64 + 1;
+        assert_eq!(lab.state(id), *want, "{i}");
+        let opened = lab.files.open_target(id).map_err(|e| e.code);
+        match want {
+            Different => assert_eq!(opened, Err(ErrorCode::FileMissing), "{i}"),
+            _ => assert_eq!(opened, Ok(at(i)), "{i}"),
+        }
+    }
+}
+
 // ----- 다시 잇기 -----
 
 /// 옮긴 파일을 이으면 자리와 크기만 바뀐다. 이 파일을 만든 완료 작업도 함께 옮긴다.
@@ -875,6 +923,56 @@ async fn an_older_completion_left_behind_does_not_become_a_record() {
         let want = (vec![moved.clone()], vec![out.clone(), moved]);
         assert_eq!(lab.after_crash(), want);
     }
+}
+
+/// 받다 만 채팅 때문에 완료 작업이 옛 자리에 남은 기록을, 옮긴 자리에 같은 영상을 다시 받아 새 기록이 대신했다. 옛 자리의
+/// 완료가 다시 켤 때 기록이 되지 않는다.
+#[tokio::test(start_paused = true)]
+async fn a_new_download_over_a_moved_file_keeps_its_earlier_places() {
+    let lab = Lab::new(LIMITS);
+    let out = lab.h.output("a");
+    let part = ChatScript::new().part(3).wait_cancel();
+    lab.h.fake.chat_for(out.clone(), part);
+    let mut req = request("a");
+    req.save_chat = true;
+    let first = lab.download(req, &video(1, "제목", 0)).await;
+    let phase = || lab.h.job(first).chat.map(|c| c.phase);
+    until("채팅 받는 중", || phase() == Some(ChatPhase::Running)).await;
+    lab.h.mgr.pause_chat(first).unwrap();
+    until("채팅 멈춤", || phase() == Some(ChatPhase::Paused)).await;
+    let moved = lab.h.output("b");
+    put(&moved, &video(1, "제목", 0));
+    let id = lab.records()[0].id;
+    assert_eq!(lab.files.relink(id, &moved).unwrap(), linked(0));
+    lab.download(request("b"), &video(1, "제목", 0)).await;
+    assert_eq!(lab.records().len(), 1);
+    assert_ne!(lab.records()[0].id, id);
+    lab.h.mgr.flush();
+    assert_eq!(lab.after_crash(), (vec![moved.clone()], vec![out, moved]));
+}
+
+/// 폴더 찾기가 기록을 이은 뒤 완료 작업을 옮기기 전에 사용자가 다른 파일을 직접 골랐다. 완료 작업도 직접 고른 것을 가리킨다.
+#[tokio::test(start_paused = true)]
+async fn a_job_follows_the_file_picked_last() {
+    let lab = Lab::new(LIMITS);
+    let job = lab.download(request("a"), &video(1, "제목", 0)).await;
+    std::fs::remove_file(lab.h.output("a")).unwrap();
+    let id = lab.records()[0].id;
+    let found = lab.dir().join("찾은 곳/a.mp4");
+    let picked = lab.dir().join("고른 곳/c.mp4");
+    put(&found, &video(1, "제목", 0));
+    put(&picked, &video(1, "제목", 0));
+    // 기록이 저장된 뒤, 작업을 옮기기 전에 불린다
+    let once = AtomicBool::new(false);
+    let (files, to) = (lab.files.clone(), picked.clone());
+    lab.h.mgr.library().unwrap().set_observer(Arc::new(move || {
+        if !once.swap(true, Ordering::SeqCst) {
+            assert_eq!(files.relink(id, &to).unwrap(), linked(0));
+        }
+    }));
+    lab.scan(found.parent().unwrap());
+    assert_eq!(lab.records()[0].output, picked);
+    assert_eq!(lab.h.job(job).output, picked.to_string_lossy());
 }
 
 /// 이름에 유니코드로 적을 수 없는 글자가 든 파일은 `library.json`에 적지 못한다. 하나라도 들면 그 뒤로 아무 기록도 저장되지

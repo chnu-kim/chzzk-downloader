@@ -14,7 +14,14 @@ fn var(name: &str) -> String {
 }
 
 async fn update_status(base: &WorkerBase, version: &str, bearer: &str) -> (u16, String) {
-    let url = update_endpoint(base).replace("{{current_version}}", version);
+    // 플러그인이 채우는 자리표시 둘(맥의 {{target}}은 darwin이다)
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    };
+    let url = update_endpoint(base)
+        .replace("{{current_version}}", version)
+        .replace("{{target}}", os);
     let r = reqwest::Client::new()
         .get(url)
         .header("Authorization", bearer)

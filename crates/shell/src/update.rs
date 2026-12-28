@@ -21,9 +21,13 @@ pub const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
 /// 크기를 모를 때 진행 이벤트 간격(바이트)
 pub const PROGRESS_STEP_UNKNOWN: u64 = 1024 * 1024;
 
-/// `{base}/update/{{current_version}}`(자리표시는 플러그인이 채운다. 리터럴 중괄호 둘)
+/// `{base}/update/{{current_version}}?os={{target}}`(자리표시는 플러그인이 채운다. 리터럴 중괄호 둘).
+/// `{{target}}`은 darwin·windows·linux다. 맥은 배포 줄이 따로라 Worker가 이 값으로 줄을 고른다(worker.md 구현 중 변경 137)
 pub fn update_endpoint(base: &WorkerBase) -> String {
-    format!("{}/update/{{{{current_version}}}}", base.origin())
+    format!(
+        "{}/update/{{{{current_version}}}}?os={{{{target}}}}",
+        base.origin()
+    )
 }
 
 /// `Authorization` 값("Bearer cda_…"). 비밀이다

@@ -1,7 +1,7 @@
 // GET·HEAD /releases/**(docs/design/worker.md §9.1·§9.2, 구현 중 변경 30·31·113): 보이는 키 표, 헤더, Range, 조건부, HEAD, 자격, 즉시성.
 // Authorization이 없으면(쿠키가 있어도) anonymous다: 사용자에게 보이는 키는 받고, 안 보이는 키는 401 invalid_token(구현 중 변경 113).
 // 이 파일의 부서진 fixture 버전: 0.3.0(SHA256SUMS 해석 실패), 0.4.0(목록에만 있고 객체는 없음).
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUMS_CACHE } from "../../src/http/releases";
 import { sha256Hex } from "../../src/core/token";
 import { createFakeChzzk } from "../fake-chzzk.mjs";
@@ -9,7 +9,7 @@ import { installFakeChzzk, type FakeNet } from "../network";
 import { A1, ADMINS, C3 } from "../store/helpers";
 import { allowedLogin } from "../store/helpers";
 import { ORIGIN, store, useClock, viaEnv, viaExports } from "./harness";
-import { APPIMAGE, CI, countingDist, type Cred, type Creds, credHeaders, DEB, DMG, file, makeCreds, seedDist, seedInvalidSums, seedListedMissing, V2 } from "./release-fixture";
+import { APPIMAGE, CI, countingDist, type Cred, type Creds, credHeaders, DEB, DMG, file, makeCreds, seedDist, clearMac, seedInvalidSums, seedListedMissing, seedMac, V1, V2 } from "./release-fixture";
 
 let seed: Map<string, Uint8Array>;
 let creds: Creds;
@@ -106,6 +106,69 @@ describe("문법 400(자격 없이도)", () => {
       const res = await get(path, cred);
       expect([cred, res.status]).toEqual([cred, 400]);
       expect(await res.json()).toEqual({ code: "bad_key" });
+    }
+  });
+});
+
+describe("맥 줄 /releases-mac/**(구현 중 변경 137): /releases/**와 같은 규칙", () => {
+  const M = (name: string, v = V2) => `/releases-mac/${v}/${name}`;
+  let mac: Map<string, Uint8Array>;
+  beforeAll(async () => {
+    mac = await seedMac([V1, V2]);
+  });
+  afterAll(clearMac);
+
+  it.each([
+    ["none", M(DMG), 200],
+    ["app", M(DMG), 200],
+    ["ci", M(DMG), 200],
+    ["none", M("SHA256SUMS"), 200],
+    ["none", M("manifest.json"), 200],
+    ["none", M("previous"), 401, "invalid_token"],
+    ["app", M("previous"), 403, "forbidden"],
+    ["ci", M("previous"), 200],
+    ["none", "/releases-mac/latest.json", 401, "invalid_token"],
+    ["app", "/releases-mac/latest.json", 403, "forbidden"],
+    ["ci", "/releases-mac/latest.json", 200],
+    ["garbage", M(DMG), 401, "invalid_token"],
+    ["none", M(DMG, "0.9.9"), 401, "invalid_token"],
+    ["ci", M(DMG, "0.9.9"), 404, "not_found"],
+    ["none", "/releases-mac/0.2.0/a%2Fb", 400, "bad_key"],
+    ["none", "/releases-mac/x", 400, "bad_key"],
+  ] as [Cred, string, number, string?][])("%s %s → %d %s", async (cred, path, status, code) => {
+    const res = await get(path, cred);
+    expect(res.status).toBe(status);
+    const body = await bytes(res);
+    if (code !== undefined) expect(JSON.parse(new TextDecoder().decode(body))).toEqual({ code });
+    else expect(body).toEqual(mac.get(path.slice(1)));
+  });
+
+  it("범위·조건부·HEAD·머리말이 기본 줄과 같다", async () => {
+    const full = await get(M(DMG), "none");
+    await full.arrayBuffer();
+    const main = await get(R(DMG), "none");
+    await main.arrayBuffer();
+    for (const h of ["Content-Type", "Content-Disposition", "Accept-Ranges", "Cache-Control", "Content-Length"]) expect([h, full.headers.get(h)]).toEqual([h, main.headers.get(h)]);
+    const part = await get(M(DMG), "none", { Range: "bytes=0-9" });
+    expect([part.status, part.headers.get("Content-Range"), (await bytes(part)).byteLength]).toEqual([206, "bytes 0-9/1024", 10]);
+    const cond = await get(M(DMG), "none", { "If-None-Match": full.headers.get("ETag") ?? "" });
+    expect(cond.status).toBe(304);
+    const head = await call("HEAD", M(DMG), "none");
+    expect([head.status, head.headers.get("Content-Length"), (await bytes(head)).byteLength]).toEqual([200, "1024", 0]);
+    expect((await get("/releases-mac", "none")).status).toBe(404);
+  });
+
+  it("같은 버전이어도 두 줄의 SHA256SUMS 캐시가 섞이지 않는다(어느 쪽을 먼저 읽어도)", async () => {
+    for (const order of [[R(DEB), M(DEB)], [M(DEB), R(DEB)]]) {
+      SUMS_CACHE.clear();
+      const got: Record<string, number> = {};
+      for (const p of order) {
+        const res = await get(p, "none");
+        await res.arrayBuffer();
+        got[p] = res.status;
+      }
+      // 맥 줄의 SHA256SUMS에는 deb가 없다
+      expect(got).toEqual({ [R(DEB)]: 200, [M(DEB)]: 401 });
     }
   });
 });

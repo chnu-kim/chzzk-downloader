@@ -237,11 +237,11 @@ fn acc1() -> String {
 fn endpoint_keeps_the_placeholder() {
     assert_eq!(
         update_endpoint(&WorkerBase::parse("https://w.example.invalid").unwrap()),
-        "https://w.example.invalid/update/{{current_version}}"
+        "https://w.example.invalid/update/{{current_version}}?os={{target}}"
     );
     assert_eq!(
         update_endpoint(&WorkerBase::parse("http://127.0.0.1:8787").unwrap()),
-        "http://127.0.0.1:8787/update/{{current_version}}"
+        "http://127.0.0.1:8787/update/{{current_version}}?os={{target}}"
     );
 }
 
@@ -258,6 +258,7 @@ fn same_origin_table() {
     let b = WorkerBase::parse("https://w.example.invalid").unwrap();
     for same in [
         "https://w.example.invalid/releases/1/app.bin",
+        "https://w.example.invalid/releases-mac/1/app.bin",
         "https://w.example.invalid",
         "https://w.example.invalid:443/x",
         "https://W.EXAMPLE.INVALID/x?y=1",
@@ -426,7 +427,7 @@ async fn check_sends_bearer_and_endpoint() {
     assert_eq!(
         e.src.seen(),
         [(
-            format!("{ORIGIN}/update/{{{{current_version}}}}"),
+            format!("{ORIGIN}/update/{{{{current_version}}}}?os={{{{target}}}}"),
             format!("Bearer {}", acc1())
         )]
     );

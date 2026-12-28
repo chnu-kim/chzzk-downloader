@@ -50,7 +50,7 @@ describe("sitemap.xml·robots.txt", () => {
     const t = await (await get("/robots.txt")).text();
     const dis = ROBOTS_DISALLOW.map((p) => `Disallow: ${p}\n`).join("");
     expect(t).toBe(`User-agent: *\n${dis}Allow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
-    expect([...ROBOTS_DISALLOW]).toEqual(["/releases/", "/auth/", "/api/", "/update/"]);
+    expect([...ROBOTS_DISALLOW]).toEqual(["/releases/", "/releases-mac/", "/auth/", "/api/", "/update/"]);
     // 색인 페이지는 막는 경로 아래에 없다
     for (const p of indexedPaths()) expect([p, ROBOTS_DISALLOW.some((d) => p.startsWith(d))]).toEqual([p, false]);
   });

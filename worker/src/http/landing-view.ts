@@ -7,6 +7,7 @@
 // 스크립트·인라인 스타일 0개(CSP). 이 모듈은 라우터·저장소·핸들러 파일을 값으로 가져오지 않는다(`landing.ts`는 타입으로만, 계약 §2.1).
 import type { Config } from "../config";
 import type { EntryContext } from "../core/entry";
+import { LINE_DIR, type ReleaseLine } from "../core/keys";
 import { html, type SafeHtml } from "../core/html";
 import { artifactFile, detectedOs, LANDING_FILES, type LandingFile, type LandingId, MIN_OS, OS_NAME, PRIMARY_ARTIFACT } from "../core/landing";
 import type { Notice } from "../core/notice";
@@ -58,7 +59,20 @@ function dateOf(iso: string | null): string | null {
   return formatDate({ y: Number(m[1]), mo: Number(m[2]), d: Number(m[3]), h: 0, mi: 0 });
 }
 
-const releaseHref = (version: string, file: string): string => `/releases/${version}/${file}`;
+const releaseHref = (line: ReleaseLine, version: string, file: string): string => `/${LINE_DIR[line]}/${version}/${file}`;
+
+/** 그 운영체제의 파일이 온 줄과 버전·날짜(구현 중 변경 137). 맥 줄이 없으면 맥도 기본 줄이고, 맥 줄을 읽지 못했으면 맥은 null이다 */
+interface Shown {
+  readonly line: ReleaseLine;
+  readonly version: string;
+  readonly pubDate: string | null;
+}
+function shownFor(d: Ok, os: Os | null): Shown | null {
+  if (os !== "macos" || d.mac === undefined) return { line: "main", version: d.version, pubDate: d.pubDate };
+  return d.mac.kind === "ok" ? { line: "mac", version: d.mac.version, pubDate: d.mac.pubDate } : null;
+}
+
+const latestOf = (s: Shown): SafeHtml => html`<p class="meta num">${COPY.latestLine(s.version, dateOf(s.pubDate))}</p>`;
 
 /** 파일 이름의 끊는 자리: ‘_’·‘-’·‘.’ 뒤에만 줄을 바꿀 수 있다(글자 중간에서 끊겨 확장자가 갈라지지 않게) */
 function fileName(name: string): SafeHtml {
@@ -133,7 +147,7 @@ function heroActions(r: Release, os: Os | null): SafeHtml {
     case "ok": {
       if (os === null) return html`<div class="hero-actions">${linkButton("/download", COPY.seeFiles, { lg: true })}</div>`;
       const need = needLine(os);
-      return html`<div class="hero-actions"><a class="btn btn-primary btn-xl" href="${releaseHref(r.version, primaryFile(r.version, os))}" rel="${RELEASE_REL}">${COPY.getFor(OS_NAME[os])}</a></div><p class="meta">${need} · ${COPY.landing.free} · <a href="/download">${COPY.landing.otherOs}</a></p>`;
+      return html`<div class="hero-actions"><a class="btn btn-primary btn-xl" href="${releaseHref(r.line ?? "main", r.version, primaryFile(r.version, os))}" rel="${RELEASE_REL}">${COPY.getFor(OS_NAME[os])}</a></div><p class="meta">${need} · ${COPY.landing.free} · <a href="/download">${COPY.landing.otherOs}</a></p>`;
     }
   }
 }
@@ -168,25 +182,50 @@ export function renderLanding(config: Config, m: LandingModel): Response {
 
 // ---- /download(S2): 이 컴퓨터용 버튼 하나 → 운영체제 카드 셋(모든 파일) → 접힌 SHA-256 ----
 
-/** 운영체제 카드: 이름 · 최소 버전 · 그 운영체제의 파일마다 받기 버튼 · 설치 방법. 주 파일이 앞이다 */
-function osCard(d: Ok, os: Os, current: boolean): SafeHtml {
+/**
+ * 운영체제 카드: 이름 · 최소 버전 · 그 운영체제의 파일마다 받기 버튼 · 설치 방법. 주 파일이 앞이다.
+ * 맥과 나머지의 버전이 다르면(137) 맨 위 줄(top)과 버전이 다른 카드에 그 카드의 최신 버전 줄을 더 보인다: 위 줄이 모든 카드의 버전으로 읽히지 않게.
+ * 맥 줄을 읽지 못했으면 버튼 자리에 경고다(맥으로 들어온 화면은 맨 위 경고가 대신한다)
+ */
+function osCard(d: Ok, os: Os, current: boolean, top: Shown | null): SafeHtml {
   const name = OS_NAME[os];
   const badge = current ? html` <span class="badge"><span class="sr-only">(</span>${COPY.thisComputer}<span class="sr-only">)</span></span>` : "";
   const need = needLine(os);
+  const s = shownFor(d, os);
+  const ver = s === null || s.version === top?.version ? "" : latestOf(s);
   const files = d.rows
     .filter((r) => osOfId(r.id) === os)
-    .map((r) => html`<a class="btn btn-lg" href="${releaseHref(d.version, r.file)}" rel="${RELEASE_REL}">${COPY.getFile(FILE_KIND[r.id])}</a>`);
-  return html`<li class="os-card"><h3 id="${os}">${name}${badge}</h3><p class="meta">${need}</p><div class="actions">${files}</div><p class="card-link"><a href="${osAnchor(os)}">${COPY.installHow(name)}</a></p></li>`;
+    .map((r) => html`<a class="btn btn-lg" href="${releaseHref(s?.line ?? "main", s?.version ?? d.version, r.file)}" rel="${RELEASE_REL}">${COPY.getFile(FILE_KIND[r.id])}</a>`);
+  const actions = s === null && !current ? notice({ tone: "warning", id: "mac-unavailable", body: COPY.releaseUnavailable }) : html`<div class="actions">${files}</div>`;
+  return html`<li class="os-card"><h3 id="${os}">${name}${badge}</h3><p class="meta">${need}</p>${ver}${actions}<p class="card-link"><a href="${osAnchor(os)}">${COPY.installHow(name)}</a></p></li>`;
 }
 
-/** 파일 확인(접힘): 값이 필요한 사람만 연다. SHA256SUMS를 읽지 못했으면 표 자리에 경고(받기 버튼은 위에 그대로) */
+/**
+ * 파일 확인(접힘): 값이 필요한 사람만 연다. SHA256SUMS를 읽지 못했으면 표 자리에 경고(받기 버튼은 위에 그대로).
+ * 표 이름에 버전이 있으므로 맥과 나머지의 버전이 다르면 표를 둘로 나눈다(137). 한쪽 해시만 읽지 못했을 때도 나눠 그쪽에만 경고한다
+ */
 function fileCheck(d: Ok, order: readonly Os[]): SafeHtml {
   const rank = (r: DownloadRow): number => order.indexOf(osOfId(r.id));
-  const known = [...d.rows].sort((a, b) => rank(a) - rank(b)).filter((r): r is DownloadRow & { readonly sha256: string } => r.sha256 !== null);
+  const sorted = [...d.rows].sort((a, b) => rank(a) - rank(b));
   const how = html`<p><a href="${INSTALL_DOC}#verify">${COPY.landing.verifyLink}</a></p>`;
-  const rows: TableRow[] = known.map((r) => ({ head: html`<code>${fileName(r.file)}</code>`, cells: [html`<code class="selectable sha">${r.sha256}</code>`] }));
-  const table = known.length === 0 ? notice({ tone: "warning", id: "sums-unavailable", body: COPY.sumsUnavailable }) : dataTable({ id: "sums-caption", caption: COPY.filesCaption(d.version), head: [COPY.colFile, "SHA-256"], rows });
-  return disclosure(COPY.landing.verifyTitle, html`${table}${how}`, { id: "checksums" });
+  const table = (rows: readonly DownloadRow[], version: string, suffix: string): SafeHtml => {
+    const known: TableRow[] = rows.flatMap((r) => (r.sha256 === null ? [] : [{ head: html`<code>${fileName(r.file)}</code>`, cells: [html`<code class="selectable sha">${r.sha256}</code>`] }]));
+    return known.length === 0 ? notice({ tone: "warning", id: `sums-unavailable${suffix}`, body: COPY.sumsUnavailable }) : dataTable({ id: `sums-caption${suffix}`, caption: COPY.filesCaption(version), head: [COPY.colFile, "SHA-256"], rows: known });
+  };
+  const isMac = (r: DownloadRow): boolean => osOfId(r.id) === "macos";
+  const mac = shownFor(d, "macos");
+  const lost = (rows: readonly DownloadRow[]): boolean => rows.some((r) => r.sha256 === null);
+  const macRows = sorted.filter(isMac);
+  const rest = sorted.filter((r) => !isMac(r));
+  let tables: SafeHtml = table(sorted, d.version, "");
+  // 둘 다 읽지 못했으면 같은 경고를 두 번 그리지 않는다
+  if (mac?.line === "mac" && macRows.length > 0 && (lost(macRows) !== lost(rest) || (mac.version !== d.version && !lost(rest)))) {
+    const ofMac = table(macRows, mac.version, "-mac");
+    const ofRest = table(rest, d.version, "");
+    // 맨 앞 운영체제의 표가 먼저다(카드와 같은 순서)
+    tables = order[0] === "macos" ? html`${ofMac}${ofRest}` : html`${ofRest}${ofMac}`;
+  }
+  return disclosure(COPY.landing.verifyTitle, html`${tables}${how}`, { id: "checksums" });
 }
 
 /** GET /download의 응답(ADR-0045). 늘 200, 색인·OG */
@@ -198,10 +237,11 @@ export function renderDownload(config: Config, m: DownloadModel): Response {
   let rest: SafeHtml | "" = "";
   if (d.kind === "ok") {
     const main = os === null ? undefined : d.rows.find((r) => r.id === PRIMARY_ARTIFACT[os]);
-    const button = os === null || main === undefined ? "" : html`<div class="hero-actions"><a class="btn btn-primary btn-xl" href="${releaseHref(d.version, main.file)}" rel="${RELEASE_REL}">${COPY.getFor(OS_NAME[os])}</a></div>`;
-    top = html`${phone}${button}<p class="meta num">${COPY.latestLine(d.version, dateOf(d.pubDate))}</p>`;
+    const shown = shownFor(d, os);
+    const button = os === null || main === undefined || shown === null ? "" : html`<div class="hero-actions"><a class="btn btn-primary btn-xl" href="${releaseHref(shown.line, shown.version, main.file)}" rel="${RELEASE_REL}">${COPY.getFor(OS_NAME[os])}</a></div>`;
+    top = html`${phone}${button}${shown === null ? notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable }) : latestOf(shown)}`;
     const order = cardOrder(os);
-    rest = html`<div class="home-features"><div class="frame"><h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="os-cards">${order.map((k) => osCard(d, k, os === k))}</ul><p class="meta cards-note">${COPY.warnPreview}</p>${fileCheck(d, order)}</div></div>`;
+    rest = html`<div class="home-features"><div class="frame"><h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="os-cards">${order.map((k) => osCard(d, k, os === k, shown))}</ul><p class="meta cards-note">${COPY.warnPreview}</p>${fileCheck(d, order)}</div></div>`;
   } else {
     const state =
       d.kind === "none"

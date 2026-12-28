@@ -1,6 +1,6 @@
 // 경로 표(데이터)와 진입 처리(docs/design/worker.md §4). 라우터 의존성 없이 표 + 정확한 경로 비교다.
 //
-// /health, 로그인 흐름(/auth/*, 앱은 루프백 수령 /auth/redeem, /auth/poll은 비석), 앱 세션(/auth/refresh·/auth/logout·/api/me), 릴리스 읽기(/update/:current·/releases/**),
+// /health, 로그인 흐름(/auth/*, 앱은 루프백 수령 /auth/redeem, /auth/poll은 비석), 앱 세션(/auth/refresh·/auth/logout·/api/me), 릴리스 읽기(/update/:current·/releases/**·/releases-mac/**),
 // 랜딩(/)·설치 파일(/download)·에셋(/assets/:file, /favicon.ico)·웹 로그아웃·내 기기(/me, /me/*)·관리(/admin*)·서비스 공지(/notice)·읽기 페이지(/help·/privacy·/privacy/:version·/terms·/licenses)·문서(/docs·/docs/:slug),
 // 초대(/invite/:token·start·accept)·편집자 완료·그만두기(/me/delegations/*)·앱 편집자 API(/api/editors/*·/api/delegations/leave). auth 값(자격 종류 §4)으로 자격 × 경로 행렬 테스트를 만든다(§4.5).
 // 처리 순서: 설정 검사(실패하면 모든 경로 500, /health는 503) → 요청 출처 = PUBLIC_ORIGIN → 경로 표 → 핸들러.
@@ -86,6 +86,9 @@ export const ROUTES: readonly Route[] = [
   { method: "GET", pattern: "/update/:current", auth: "update", handler: update },
   { method: "GET", pattern: "/releases/**", auth: "release", handler: releases },
   { method: "HEAD", pattern: "/releases/**", auth: "release", handler: releases },
+  // 맥 줄(구현 중 변경 137): 폴더만 다르고 같은 핸들러다
+  { method: "GET", pattern: "/releases-mac/**", auth: "release", handler: releases },
+  { method: "HEAD", pattern: "/releases-mac/**", auth: "release", handler: releases },
   // 공개 페이지는 쿠키를 읽지 않는다(ADR-0041): 랜딩·설치 파일·문서·정책. 내 기기만 웹 세션을 본다(ADR-0043)
   { method: "GET", pattern: "/", auth: "none", handler: landing },
   { method: "GET", pattern: "/download", auth: "none", handler: download },
@@ -169,7 +172,7 @@ export function matchPattern(pattern: string, pathname: string): Record<string, 
  * 표에 없는 GET이 JSON not_found로 남는 접두(앱·도구가 읽는 API·로그인 흐름·업데이트·설치 파일·에셋, 끝 '/'를 뗀 주소 자체도). 그 밖의 GET은 HTML 404다
  * (ADR-0044, Accept로 가르지 않는다). 사람만 여는 화면 접두(/me/·/admin/·/invite/)는 넣지 않는다: 잘린 주소도 사람에게 HTML로 답한다(사이트 개편 3회차)
  */
-export const JSON_PREFIXES: readonly string[] = ["/api/", "/auth/", "/update/", "/releases/", "/assets/"];
+export const JSON_PREFIXES: readonly string[] = ["/api/", "/auth/", "/update/", "/releases/", "/releases-mac/", "/assets/"];
 
 /** 초대 주소 접두. 표에 없는 그 아래 GET(메신저가 잘라 붙인 주소 등)은 404 페이지가 아니라 쓸 수 없는 초대 판이다(값은 다시 쓰지 않는다) */
 const INVITE_PREFIX = "/invite/";
@@ -369,7 +372,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
   if (req.method !== "HEAD") return out;
   // HEAD는 본문 없이 같은 상태·헤더다(Content-Length는 런타임이 GET과 같게 두지 않을 수 있다: 본문 길이 헤더가 있으면 그대로 둔다).
   // 다만 Set-Cookie는 버린다: GET 핸들러가 한 번짜리 알림(flash)을 지우거나 새로 심고 끝난 세션 쿠키를 지우는데, 본문을 보지 않는 HEAD가
-  // 그 알림을 먹으면 다음 GET에서 보이지 않는다(head-as-get-side-effects). 쿠키를 쓰는 HEAD 경로(/releases/**)는 없다
+  // 그 알림을 먹으면 다음 GET에서 보이지 않는다(head-as-get-side-effects). 쿠키를 쓰는 HEAD 경로(/releases/**·/releases-mac/**)는 없다
   const headers = new Headers(out.headers);
   headers.delete("Set-Cookie");
   // statusText는 넘기지 않는다: 핸들러 응답은 빈 이유 구절이라 그대로 넘기면 HTTP/1.1 상태 줄이 ‘200 ’(OK 없음)이 된다. 런타임 기본값이 GET과 같다(head-empty-reason-phrase, 4회차)

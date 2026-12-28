@@ -13,9 +13,9 @@ export const PREFIX = "chzzk-downloader";
 const enc = new TextEncoder();
 
 /** 표(release/expected-artifacts.json 객체) → [{ os, kind, file, updater }] (OSES 순서, artifacts 순서) */
-export function expectedArtifacts(table, version) {
+export function expectedArtifacts(table, version, oses = OSES) {
   const out = [];
-  for (const os of OSES) {
+  for (const os of oses) {
     for (const a of table[os].artifacts) {
       out.push({ os, kind: a.kind, file: `${PREFIX}_${version}_${a.name}`, updater: [...(a.updater ?? [])] });
     }
@@ -66,13 +66,16 @@ export async function sha256Hex(bytes) {
   return s;
 }
 
-/** 한 버전: Map<key, Uint8Array>. 산출물·.sig·SHA256SUMS·manifest.json·previous(previous 문자열, 줄바꿈 없음) */
-export async function buildRelease(table, { version, previous, base = SEED_BASE, pubDate = SEED_PUB_DATE, size = SEED_SIZE }) {
+/**
+ * 한 버전: Map<key, Uint8Array>. 산출물·.sig·SHA256SUMS·manifest.json·previous(previous 문자열, 줄바꿈 없음).
+ * dir·oses는 맥 줄(releases-mac/, darwin만)과 맥이 빠진 기본 줄을 만들 때 쓴다(worker.md 구현 중 변경 137)
+ */
+export async function buildRelease(table, { version, previous, base = SEED_BASE, pubDate = SEED_PUB_DATE, size = SEED_SIZE, dir = "releases", oses = OSES }) {
   const out = new Map();
-  const put = (name, bytes) => out.set(`releases/${version}/${name}`, bytes);
+  const put = (name, bytes) => out.set(`${dir}/${version}/${name}`, bytes);
   const platforms = {};
   const sums = new Map();
-  for (const a of expectedArtifacts(table, version)) {
+  for (const a of expectedArtifacts(table, version, oses)) {
     const bytes = fakeBytes(a.file, size);
     put(a.file, bytes);
     sums.set(a.file, await sha256Hex(bytes));
@@ -80,7 +83,7 @@ export async function buildRelease(table, { version, previous, base = SEED_BASE,
       const sigBytes = enc.encode(fakeSignature(a.file));
       put(`${a.file}.sig`, sigBytes);
       sums.set(`${a.file}.sig`, await sha256Hex(sigBytes));
-      for (const key of a.updater) platforms[key] = { signature: fakeSignature(a.file), url: `${base}/releases/${version}/${a.file}` };
+      for (const key of a.updater) platforms[key] = { signature: fakeSignature(a.file), url: `${base}/${dir}/${version}/${a.file}` };
     }
   }
   const names = [...sums.keys()].sort();
@@ -92,6 +95,7 @@ export async function buildRelease(table, { version, previous, base = SEED_BASE,
 
 /** 차례로 승격한 R2 상태: 각 버전(previous = 앞 버전, 첫 버전은 none) + releases/latest.json(마지막 버전 manifest.json 바이트) */
 export async function buildSeed(table, versions, opts = {}) {
+  const dir = opts.dir ?? "releases";
   const out = new Map();
   let previous = "none";
   for (const version of versions) {
@@ -99,6 +103,6 @@ export async function buildSeed(table, versions, opts = {}) {
     previous = version;
   }
   const last = versions[versions.length - 1];
-  if (last !== undefined) out.set("releases/latest.json", out.get(`releases/${last}/manifest.json`));
+  if (last !== undefined) out.set(`${dir}/latest.json`, out.get(`${dir}/${last}/manifest.json`));
   return out;
 }

@@ -715,6 +715,54 @@ async fn open_and_reveal_refuse_another_video() {
     assert_eq!(lab.files.open_target(1).unwrap(), at("바뀜.mp4"));
 }
 
+/// 같은 영상의 다른 구간으로 바뀐 파일도 다른 파일이다. 읽을 수 없거나 모르는 것은 다르다고 하지 않는다.
+#[tokio::test(start_paused = true)]
+async fn open_and_check_refuse_another_part_of_the_same_video() {
+    use LibraryFileState::{Different, Present};
+    let t = TempDir::new().unwrap();
+    let cut = "제목 (0.00.05~0.01.05)";
+    let other = "제목 (0.00.06~0.01.05)";
+    let part = |r: LibraryRecord| LibraryRecord {
+        range: range(5, Some(65)),
+        ..r
+    };
+    let unknown = |r: LibraryRecord| LibraryRecord {
+        range_unknown: true,
+        ..r
+    };
+    let same = |r: LibraryRecord| r;
+    type Row<'a> = (
+        &'a dyn Fn(LibraryRecord) -> LibraryRecord,
+        &'a str,
+        LibraryFileState,
+    );
+    let rows: [Row; 7] = [
+        (&part, cut, Present),
+        (&part, other, Different),
+        (&part, "제목", Different),
+        (&part, "제목 (0.99.00~)", Present),
+        (&same, "제목", Present),
+        (&same, cut, Different),
+        (&unknown, cut, Present),
+    ];
+    let at = |i: usize| t.path().join(format!("{i}.mp4"));
+    let records = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| r.0(record(1, at(i), 1)));
+    let lab = Lab::with(LIMITS, records);
+    for (i, (_, title, want)) in rows.iter().enumerate() {
+        put(&at(i), &video(1, title, 0));
+        let id = i as u64 + 1;
+        assert_eq!(lab.state(id), *want, "{i}");
+        let opened = lab.files.open_target(id).map_err(|e| e.code);
+        match want {
+            Different => assert_eq!(opened, Err(ErrorCode::FileMissing), "{i}"),
+            _ => assert_eq!(opened, Ok(at(i)), "{i}"),
+        }
+    }
+}
+
 // ----- 다시 잇기 -----
 
 /// 옮긴 파일을 이으면 자리와 크기만 바뀐다. 이 파일을 만든 완료 작업도 함께 옮긴다.

@@ -111,17 +111,15 @@ impl Drop for ScanTicket {
 #[derive(Clone)]
 struct Target {
     path: PathBuf,
-    /// 모르면 있는지만 본다
-    bytes: Option<u64>,
-    content: Option<ContentRef>,
+    /// 없거나 크기를 모르는 기록이면 있는지만 본다
+    record: Option<Arc<LibraryRecord>>,
 }
 
 impl Target {
-    fn of(r: &LibraryRecord) -> Self {
+    fn of(r: &Arc<LibraryRecord>) -> Self {
         Target {
             path: r.output.clone(),
-            bytes: r.bytes,
-            content: Some(r.content.clone()),
+            record: Some(Arc::clone(r)),
         }
     }
 }
@@ -213,12 +211,11 @@ fn same_range(r: &LibraryRecord, read: TimeRange) -> bool {
 
 /// 파일이 이 기록의 것이 **분명히 아닌가**. 모르는 것은 아니라고 하지 않는다.
 fn conflicts(r: &LibraryRecord, path: &Path, tags: Option<&ReadTags>) -> bool {
-    if r.audio_only != is_audio_output(path) {
-        return true;
-    }
-    let Some(tags) = tags else {
-        return false;
-    };
+    r.audio_only != is_audio_output(path) || tags.is_some_and(|t| tags_conflict(r, t))
+}
+
+/// 태그가 다른 영상이나 같은 영상의 다른 구간을 가리키는가.
+fn tags_conflict(r: &LibraryRecord, tags: &ReadTags) -> bool {
     let Some(source) = &tags.source else {
         return false;
     };
@@ -375,17 +372,18 @@ fn file_state(probe: &dyn FileProbe, drive: Option<&Drive>, t: &Target) -> Libra
         Err(e) if absent(&e) || device_gone(&e) => return missing_or_unplugged(probe, drive),
         Err(_) => return LibraryFileState::Unknown,
     };
-    let (Some(bytes), Some(content)) = (t.bytes, &t.content) else {
+    // 크기까지 같으면 태그를 읽지 않는다. 한 번에 200개까지 묻는데 태그는 파일마다 열어 끝쪽까지 짚어야 하고, 다르게 자른
+    // 파일이 바이트까지 같은 크기일 일은 거의 없다(channel-library.md §5.6: 크기와 주소가 모두 다를 때만 다른 파일)
+    let Some(record) = t
+        .record
+        .as_ref()
+        .filter(|r| r.bytes.is_some_and(|bytes| bytes != stat.len))
+    else {
         return LibraryFileState::Present;
     };
-    if bytes == stat.len {
-        return LibraryFileState::Present;
-    }
     match probe.read_tags(&t.path) {
-        Ok(tags) => match tags.and_then(|t| t.source) {
-            Some(source) if source != *content => LibraryFileState::Different,
-            _ => LibraryFileState::Present,
-        },
+        Ok(Some(tags)) if tags_conflict(record, &tags) => LibraryFileState::Different,
+        Ok(_) => LibraryFileState::Present,
         // 태그를 읽을 수 없는 파일은 다른 영상이라고 할 근거가 없다
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => LibraryFileState::Present,
         Err(_) => LibraryFileState::Unknown,
@@ -460,11 +458,7 @@ impl<B: Backend> LibraryFiles<B> {
             .manager
             .completed_outputs()
             .into_iter()
-            .map(|path| Target {
-                path,
-                bytes: None,
-                content: None,
-            })
+            .map(|path| Target { path, record: None })
             .collect();
         self.observe(&targets);
     }
@@ -474,7 +468,7 @@ impl<B: Backend> LibraryFiles<B> {
         let targets: Vec<Target> = records
             .iter()
             .filter(|r| !r.replaced)
-            .map(|r| Target::of(r))
+            .map(Target::of)
             .collect();
         let mut seen = self.observe(&targets).into_iter();
         records
@@ -597,7 +591,7 @@ impl<B: Backend> LibraryFiles<B> {
     }
 
     /// `reveal_library_file`: 파일이 있으면 파일을, 없으면 폴더를 보여 준다. 폴더도 없으면 `fileMissing`(폴더 경로).
-    /// 확인(`file_state`)과 같은 판정이라 다른 영상으로 바뀐 파일도 `fileMissing`이다.
+    /// 확인(`file_state`)과 같은 판정이라 다른 영상이나 다른 구간으로 바뀐 파일도 `fileMissing`이다.
     pub fn reveal_target(&self, id: u64) -> Result<Reveal, AppError> {
         let rec = self.record(id)?;
         let path = rec.output.clone();

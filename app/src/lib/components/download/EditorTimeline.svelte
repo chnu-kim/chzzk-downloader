@@ -413,7 +413,7 @@
           onkeydown={(e) => handleKeydown(h, e)}
           {@attach at(part(valueOf(h)))}
         >
-          {#if place !== 'inside'}<Icon name={place === 'before' ? 'chevron-left' : 'chevron-right'} size="sm" />{/if}
+          <span class="face">{#if place !== 'inside'}<Icon name={place === 'before' ? 'chevron-left' : 'chevron-right'} size="sm" />{/if}</span>
         </div>
       {/each}
       {#if seekable}
@@ -513,61 +513,84 @@
     border-radius: var(--radius-control);
   }
 
-  /* 구간 바깥쪽에 붙는다: 고른 부분을 가리지 않는다 */
+  /* 누름 자리. 보이는 것(.face)보다 넓고, 두 손잡이가 붙어 있어도 서로 덮지 않게 바깥쪽으로 더 넓다 */
   .handle {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--timeline-handle-w);
-    background: var(--fg);
-    color: var(--raised);
+    width: calc(var(--hit-min) + var(--space-4));
+    border-radius: var(--radius-control);
     touch-action: none;
   }
-  .handle[data-side='start'] {
-    margin-inline-start: calc(0px - var(--timeline-handle-w));
-    border-start-start-radius: var(--radius-control);
-    border-end-start-radius: var(--radius-control);
-  }
-  .handle[data-side='end'] {
-    border-start-end-radius: var(--radius-control);
-    border-end-end-radius: var(--radius-control);
-  }
-  /* 누름 자리: 보이는 것보다 넓고, 두 손잡이가 붙어 있어도 서로 덮지 않게 바깥쪽으로 더 넓다 */
   .handle::before {
     content: '';
     position: absolute;
-    inset-block: calc(0px - var(--space-6));
-    inset-inline: calc((var(--timeline-handle-w) - var(--hit-min)) / 2 - var(--space-2));
+    inset: calc(0px - var(--space-6)) 0;
   }
-  .handle::after {
+  .handle[data-side='start'] {
+    justify-content: flex-end;
+    margin-inline-start: calc(0px - var(--hit-min));
+    padding-inline-end: var(--space-4);
+  }
+  .handle[data-side='end'] {
+    margin-inline-start: calc(0px - var(--space-4));
+    padding-inline-start: var(--space-4);
+  }
+  /* 구간 바깥쪽에 붙는다: 고른 부분을 가리지 않는다 */
+  .face {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: var(--timeline-handle-w);
+    background: var(--fg);
+    color: var(--raised);
+  }
+  .handle[data-side='start'] .face {
+    border-start-start-radius: var(--radius-control);
+    border-end-start-radius: var(--radius-control);
+  }
+  .handle[data-side='end'] .face {
+    border-start-end-radius: var(--radius-control);
+    border-end-end-radius: var(--radius-control);
+  }
+  .face::after {
     content: '';
     width: var(--space-2);
     height: var(--space-12);
     border-radius: var(--radius-pill);
     background: var(--raised);
   }
+  /* 링은 보이는 손잡이를 두른다 */
+  .handle:focus-visible {
+    outline-color: transparent;
+  }
+  .handle:focus-visible .face {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
 
   /* 화면 밖 손잡이: 가장자리에 흐리게 남고, 누르면 그쪽을 보인다 */
   .handle:not([data-placement='inside']) {
-    width: var(--space-20);
+    width: var(--hit-min);
     margin: 0;
+    padding: 0;
+  }
+  .handle:not([data-placement='inside']) .face {
+    width: 100%;
     border-radius: var(--radius-control);
     background: var(--fg-muted);
   }
-  .handle:not([data-placement='inside'])::after {
+  .handle:not([data-placement='inside']) .face::after {
     content: none;
   }
-  .handle:not([data-placement='inside'])::before {
-    inset-inline: 0;
-  }
   .handle[data-placement='after'] {
-    margin-inline-start: calc(0px - var(--space-20));
+    margin-inline-start: calc(0px - var(--hit-min));
   }
   .handle[data-placement='before'][data-pair='next'] {
-    margin-inline-start: var(--space-20);
+    margin-inline-start: var(--hit-min);
   }
   .handle[data-placement='after'][data-pair='next'] {
-    margin-inline-start: calc(0px - 2 * var(--space-20));
+    margin-inline-start: calc(0px - 2 * var(--hit-min));
   }
 
   /* 트랙과 시각 사이의 틈에 겹친다: 나타나도 아래가 밀리지 않는다 */
@@ -617,13 +640,13 @@
       background: CanvasText;
       outline: 1px solid Canvas;
     }
-    .handle,
-    .handle:not([data-placement='inside']) {
+    .face,
+    .handle:not([data-placement='inside']) .face {
       background: ButtonFace;
       color: ButtonText;
       border: 2px solid ButtonText;
     }
-    .handle::after {
+    .face::after {
       background: ButtonText;
     }
     .thumb {

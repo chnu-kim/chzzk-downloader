@@ -746,8 +746,8 @@ td .cell-who {
 .shot-stage > .stage {
   display: flex;
   justify-content: safe center;
-  height: calc(var(--space-96) * 5 + var(--space-24));
-  padding-block-start: var(--space-64);
+  /* 채널 화면은 아래 막대까지가 한 화면이라 아래를 자르지 않는다(2026-12-28). 좁으면 오른쪽만 잘린다 */
+  padding-block: var(--space-64);
   overflow: hidden;
   background: var(--accent-soft);
   border-radius: var(--radius-panel);
@@ -901,6 +901,10 @@ td .cell-who {
     display: block;
     margin-top: var(--space-4);
   }
+}
+/* 폭 412 그림(shot.ts SMALL): 600 이상에서는 늘 통째로 보인다 */
+.shot-small .shot-hint {
+  display: none;
 }
 /* 휴대폰 판이 있는 그림(shot.ts): 599 이하는 316 폭 판이라 옆으로 밀 일이 없다. 틀이 그보다 좁을 때(320 화면)만 안내를 보인다 */
 @media (max-width: 599px) {
@@ -1950,8 +1954,7 @@ ol.hangul {
     margin-top: var(--space-40);
   }
   .shot-stage > .stage {
-    height: calc(var(--space-96) * 4 - var(--space-24));
-    padding-block-start: var(--space-24);
+    padding-block: var(--space-24);
     padding-inline-start: var(--space-24);
   }
   .home-features {

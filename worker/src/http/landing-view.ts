@@ -89,11 +89,11 @@ function mobileBlock(config: Config): SafeHtml {
 // ---- 그림(ADR-0040) ----
 
 /**
- * 랜딩 그림 표(spec-design §8.1, 2026-12-17 시안 E2·E3): 히어로는 글 옆 파랑 바탕판 위의 다운로드 목록 창,
- * 기능 줄 둘은 부분 잘라 보기(구간 카드의 구간·화질 부분, 받는 중 카드 둘)
+ * 랜딩 그림 표(spec-design §8.1, 2026-12-17 시안 E2·E3): 히어로는 파랑 바탕판 위의 채널 화면 창(2026-12-28),
+ * 기능 줄은 부분 잘라 보기(다운로드 창의 구간 부분, 일시정지한 카드 둘, 편집자 목록)
  */
-export const SHOTS: { readonly jobs: FigureShotName; readonly rangeCard: FigureShotName; readonly jobsActive: FigureShotName; readonly editors: FigureShotName } = {
-  jobs: "shot-jobs",
+export const SHOTS: { readonly home: FigureShotName; readonly rangeCard: FigureShotName; readonly jobsActive: FigureShotName; readonly editors: FigureShotName } = {
+  home: "shot-home",
   rangeCard: "shot-range-card",
   jobsActive: "shot-jobs-active",
   editors: "shot-editors",
@@ -144,7 +144,7 @@ function heroBand(config: Config, m: LandingModel, os: Os | null): SafeHtml {
   const legal = m.now === undefined ? "" : legalChangeNotice(pendingLegal(m.now));
   const top = svc === "" && legal === "" ? "" : html`<div class="notice-band"><div class="frame">${svc}${legal}</div></div>`;
   const L = COPY.landing;
-  const figure = shotFigure(SHOTS.jobs, L.shotJobs.a11y, L.shotJobs.body, "stage");
+  const figure = shotFigure(SHOTS.home, L.shotHome.a11y, L.shotHome.body, "stage");
   return html`${top}<div class="home-hero"><div class="frame"><h1 class="jumbo">${L.hero.title[0]}<br>${L.hero.title[1]}</h1><p class="lead">${L.hero.body}</p>${phone}${heroActions(m.release, os)}${figure}</div></div>`;
 }
 

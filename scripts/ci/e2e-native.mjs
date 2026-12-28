@@ -2,7 +2,7 @@
 // 네이티브 E2E(docs/design/cicd.md §6 "네이티브 E2E", gate `e2e-native`). `--features e2e`로 만든 실제 앱을 tauri-driver
 // (Linux: WebKitWebDriver, Windows: msedgedriver)로 띄워 로그인과 받기 흐름을 끝까지 돌린다:
 //   [치지직으로 로그인] → 대기 화면 → 홈(브라우저는 열지 않는다: 스텁의 303 → `E2eAuthIo`가 앱 수신기에 GET → redeem 1번)
-//   → 입력줄에 본인 영상 주소 → [불러오기] → 다운로드 창의 [다운로드] → 창 아래 막대의 목록을 펼침 → 목록 항목이 "완료"
+//   → 채널의 영상이 보이면 뜨는 처음 안내 카드를 [닫기] → 입력줄에 본인 영상 주소 → [불러오기] → 다운로드 창의 [다운로드] → 창 아래 막대의 목록을 펼침 → 목록 항목이 "완료"
 //   → 맡은 채널 영상 주소(Worker 스텁이 로그인 묶음·/api/me의 delegatedChannels로 그 채널을 맡겼다) → 창의 둘째 줄에 "맡은 채널"
 //     → [다운로드] → 목록 항목 둘이 모두 "완료"(편집자 위임 ①, app.md 구현 중 변경 83)
 //   → 남의 영상 주소 → 창이 "내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요"로 막히고 [다운로드]가 꺼짐
@@ -178,6 +178,7 @@ export function judge({ files, outputs }, serverLog, expected) {
   const not200 = serverLog.filter((l) => l.status !== 200);
   if (not200.length) bad.push(`fixture 서버가 200이 아닌 응답을 했다: ${not200.map((l) => `${l.method} ${l.path} ${l.status}`).join(', ')}`);
   const need = [
+    ['channel videos', (p) => p.endsWith(`/channels/${OWN_CHANNEL_ID}/videos`)],
     ['info', (p) => p === `/service/v2/videos/${HLS_VIDEO_NO}`],
     ['other info', (p) => p === `/service/v2/videos/${OTHER_VIDEO_NO}`],
     ['delegated info', (p) => p === `/service/v2/videos/${DELEGATED_VIDEO_NO}`],
@@ -582,6 +583,10 @@ export async function run(exe) {
 
     const input = await until('주소 입력줄(로그인 완료)', () => wd.find(sid, 'css selector', '#url-input'), STEP_MS);
     log('로그인 완료');
+    // 처음 연 앱이라 채널의 영상이 보이면 안내 카드가 뜬다. 사람처럼 닫고, 사라진 뒤에 주소를 넣는다
+    await wd.click(sid, await until('처음 안내 카드의 [닫기]', () => wd.find(sid, 'css selector', '.guide-card-foot button'), STEP_MS));
+    await until('안내 카드가 닫힘', () => wd.exec(sid, "return document.querySelector('.guide-card-foot') === null"), STEP_MS);
+    log('처음 안내를 닫았다');
     await wd.type(sid, input, HLS_URL);
     await wd.click(sid, await wd.find(sid, 'css selector', 'form.urlbar button[type=submit]'));
     log('불러오기를 눌렀다');

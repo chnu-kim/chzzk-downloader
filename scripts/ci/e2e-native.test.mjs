@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DELEGATED_VIDEO_NO, HLS_VIDEO_NO, OTHER_VIDEO_NO, STUB_HANDLE } from './e2e-fixture-server.mjs';
+import { DELEGATED_VIDEO_NO, HLS_VIDEO_NO, OTHER_VIDEO_NO, OWN_CHANNEL_ID, STUB_HANDLE } from './e2e-fixture-server.mjs';
 import { cliExeFor, isWindowVisible, judge, judgeCli, judgeWorker, pickWindowsDriver, until } from './e2e-native.mjs';
 
 // golden이 둘이다: 본인 채널·맡은 채널(`©ART`·`©cmt`가 달라 바이트가 다르다)
 const EXP = { own: { sha256: 'a'.repeat(64), bytes: 10 }, delegated: { sha256: 'b'.repeat(64), bytes: 12 } };
 const LOG = [
+  `/service/v1/channels/${OWN_CHANNEL_ID}/videos`,
   `/service/v2/videos/${HLS_VIDEO_NO}`,
   `/service/v2/videos/${OTHER_VIDEO_NO}`,
   `/service/v2/videos/${DELEGATED_VIDEO_NO}`,
@@ -123,6 +124,11 @@ test('edgeDriverUrl·signatureOk: 네 자리 버전만 주소로, Microsoft의 �
 test('judge가 다른 채널 info 요청을 요구한다', () => {
   assert.deepEqual(judge(OK, LOG, EXP), []);
   const without = LOG.filter((l) => !l.path.endsWith(`/${OTHER_VIDEO_NO}`));
+  assert.equal(judge(OK, without, EXP).length, 1);
+});
+
+test('judge가 채널 홈의 영상 목록 요청을 요구한다', () => {
+  const without = LOG.filter((l) => !l.path.endsWith(`/channels/${OWN_CHANNEL_ID}/videos`));
   assert.equal(judge(OK, without, EXP).length, 1);
 });
 

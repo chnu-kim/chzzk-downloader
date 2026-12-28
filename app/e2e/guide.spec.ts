@@ -30,7 +30,8 @@ const base = {
   watchSrc: HLS_SRC,
   resolve: Object.fromEntries(nine.map((n) => [url(n), video(n)])),
 } satisfies Scenario;
-const none = { ...base, guideTipSeen: false, channels: { ...base.channels, [MY_CHANNEL_ID]: { videos: channelVideos([]), clips: base.channels[MY_CHANNEL_ID].clips } } } satisfies Scenario;
+/** 바뀐 것은 이미 알린 사람 */
+const none = { ...base, guide: 'noticed', guideTipSeen: false, channels: { ...base.channels, [MY_CHANNEL_ID]: { videos: channelVideos([]), clips: base.channels[MY_CHANNEL_ID].clips } } } satisfies Scenario;
 
 test.beforeEach(({ page }) => page.route(HLS_SRC, () => {}));
 
@@ -471,6 +472,25 @@ test.describe('둘러보기', () => {
 });
 
 test.describe('영상이 없는 채널', () => {
+  test('업데이트한 뒤에는 [둘러보기] 없는 카드로 알리고, 새로고침해도 다시 안 뜬다', async ({ app }) => {
+    const { page } = app;
+    await app.open({ ...none, guide: 'updated' });
+    await expect(card(page).getByRole('heading', { name: t('guide.updated.title') })).toBeVisible();
+    await expect(card(page).getByRole('button')).toHaveText([t('common.close')]);
+    await expect(callout(page)).toHaveCount(0);
+    await card(page).getByRole('button', { name: t('common.close') }).click();
+    await at(page, 'guide.hint.title');
+    expect(await patches(app)).toEqual([{ guide: 'noticed' }]);
+    await page.reload();
+    await at(page, 'guide.hint.title');
+    await expect(card(page)).toHaveCount(0);
+    // 영상이 있는 채널로 바꾸면 그때 둘러보기를 권한다
+    await account(page).click();
+    await page.getByRole('menuitemradio', { name: OTHER_NAME }).click();
+    await expect(card(page).getByRole('heading', { name: t('guide.installed.title') })).toBeVisible();
+    await expect(button(page, 'guide.start')).toBeVisible();
+  });
+
   test('닉네임 말풍선은 초점을 두고 뜨고, 영상이 있는 채널을 고르면 카드가 뜬다', async ({ app }) => {
     const { page } = app;
     await app.open(none);

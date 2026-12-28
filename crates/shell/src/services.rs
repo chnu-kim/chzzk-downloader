@@ -29,13 +29,15 @@ use chzzk_core::{
     SettingsStore, TextScale, Theme, UserSettings, parse_content_url, url::public_page_url,
 };
 
+use crate::auth::SESSION_FILE;
 use crate::backend::Backend;
+use crate::data_dir;
 use crate::dto::{
     EnqueueRequest, FileNameTemplatePreview, GuideAnswer, JobDto, LegacyCandidate, LegacyImportDto,
     Nullable, RateWindowDto, RateWindowPatch, ResolvedDto, SettingsDto, SettingsPatch,
 };
 use crate::error::AppError;
-use crate::jobs::ContentFacts;
+use crate::jobs::{ContentFacts, JOBS_FILE};
 use crate::manager::{ClientFn, DownloadManager, JobDefaults, MAX_PARALLEL, MIN_PARALLEL};
 use crate::naming_preview::{self, error_message};
 use crate::ownership::OwnershipGate;
@@ -204,6 +206,14 @@ fn fill_guide(s: &mut UserSettings, first: Guide) {
     }
 }
 
+/// 앞 실행이 남긴 파일이 있는가. 설정 서비스를 가장 먼저 열므로 이번 실행이 만든 것은 아직 없다.
+fn used_before(paths: &AppPaths) -> bool {
+    [paths.config.join(SESSION_FILE), paths.data.join(JOBS_FILE)]
+        .iter()
+        .any(|p| p.try_exists().unwrap_or(false))
+        || data_dir::moved_from_old(&paths.data)
+}
+
 impl SettingsService {
     /// 설정 폴더를 열고 클라이언트를 만든다.
     ///
@@ -226,7 +236,12 @@ impl SettingsService {
         let store = SettingsStore::open(paths.config.clone())?;
         // 처음 설치·업데이트를 가르는 것은 지금뿐이라 바로 저장한다
         let first_guide = if !existed {
-            Guide::Installed
+            // 설정을 한 번도 바꾸지 않았으면 앞 버전을 썼어도 파일이 없다. 이 뒤에 여는 것들이 만드는 파일로 가른다
+            if used_before(paths) {
+                Guide::Updated
+            } else {
+                Guide::Installed
+            }
         } else if store.path().try_exists().unwrap_or(true) {
             Guide::Updated
         } else {
@@ -237,6 +252,13 @@ impl SettingsService {
             && let Err(e) = store.update(|s| fill_guide(s, first_guide))
         {
             tracing::warn!(error = %e, "처음 안내 상태를 저장하지 못함");
+        }
+        // 0.25.0은 위의 사람을 '처음 설치'로 적었다. 옮겨 온 파일이 있으면 앞 버전을 쓴 것이 확실하다
+        if store.get().guide == Some(Guide::Installed)
+            && data_dir::moved_from_old(&paths.data)
+            && let Err(e) = store.update(|s| s.guide = Some(Guide::Updated))
+        {
+            tracing::warn!(error = %e, "처음 안내 상태를 바로잡지 못함");
         }
         let creds = CredentialStore::new(paths.config.clone());
         let base = ClientConfig {
@@ -476,8 +498,12 @@ impl SettingsService {
                 if let Some(on) = patch.auto_resume_interrupted {
                     s.auto_resume_interrupted = on;
                 }
-                if let Some(GuideAnswer::Done) = patch.guide {
-                    s.guide = Some(Guide::Done);
+                match patch.guide {
+                    Some(GuideAnswer::Done) => s.guide = Some(Guide::Done),
+                    Some(GuideAnswer::Noticed) if s.guide == Some(Guide::Updated) => {
+                        s.guide = Some(Guide::Noticed);
+                    }
+                    Some(GuideAnswer::Noticed) | None => {}
                 }
                 if patch.guide_tip_seen == Some(true) {
                     s.guide_tip_seen = true;

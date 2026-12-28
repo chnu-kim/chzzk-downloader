@@ -1,5 +1,6 @@
 <script lang="ts">
   // 처음 안내 카드(계약 50 §1.2). 처음 설치했을 때와 앞 버전에서 올라왔을 때 글만 다르다.
+  // 둘러볼 영상이 없으면(`news`) [둘러보기]를 빼고 바뀐 것만 알린다.
   import { untrack } from 'svelte';
   import { t } from '../../copy/ko';
   import { guide } from '../../stores/guide.svelte';
@@ -8,11 +9,11 @@
   import ModalWindow from '../ui/ModalWindow.svelte';
   import MiniScreen from './MiniScreen.svelte';
 
-  let { kind }: { kind: 'installed' | 'updated' } = $props();
+  let { kind }: { kind: 'installed' | 'updated' | 'news' } = $props();
 
   const uid = $props.id();
   // 닫히는 동안 글이 바뀌지 않게 처음 값을 쥔다
-  const installed = untrack(() => kind === 'installed');
+  const [installed, news] = untrack(() => [kind === 'installed', kind === 'news']);
 
   // 둘러보기로 넘어가면 초점은 첫 말풍선이 가져간다
   function returnFocus() {
@@ -35,9 +36,9 @@
     <p id="{uid}-body">{t(installed ? 'guide.installed.body' : 'guide.updated.body')}</p>
   </div>
   {#snippet footer()}
-    <div class="actions guide-card-foot">
+    <div class="actions guide-card-foot" class:one={news}>
       <Button onclick={() => guide.closeCard()}>{t('common.close')}</Button>
-      <Button variant="primary" onclick={() => guide.openTour()}>{t('guide.start')}</Button>
+      {#if !news}<Button variant="primary" onclick={() => guide.openTour()}>{t('guide.start')}</Button>{/if}
     </div>
   {/snippet}
 </ModalWindow>
@@ -61,5 +62,8 @@
     grid-template-columns: 1fr 1fr;
     gap: var(--space-8);
     padding: var(--space-16) var(--space-20);
+  }
+  .one {
+    grid-template-columns: 1fr;
   }
 </style>

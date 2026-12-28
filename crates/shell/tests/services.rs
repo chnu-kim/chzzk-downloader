@@ -687,6 +687,57 @@ fn guide_starts_as_updated_for_existing_settings() {
     }
 }
 
+/// 설정을 한 번도 바꾸지 않고 앞 버전을 쓴 사람: 설정 파일은 없지만 로그인이나 작업 기록, 옮겨 온 표식이 있다.
+#[test]
+fn guide_starts_as_updated_when_used_before_without_settings() {
+    let moved =
+        r#"{"version":1,"state":"done","files":[{"name":"jobs.json","len":2,"sha256":"00"}]}"#;
+    let fresh = r#"{"version":1,"state":"done","files":[]}"#;
+    for (file, body, want) in [
+        ("config/session.json", "{}", GuideState::Updated),
+        ("data/jobs.json", "[]", GuideState::Updated),
+        ("data/data-dir.json", moved, GuideState::Updated),
+        ("data/data-dir.json", fresh, GuideState::Installed),
+    ] {
+        let t = TempDir::new().unwrap();
+        let p = t.path().join(file);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, body).unwrap();
+        assert_eq!(open(t.path()).get().guide, want, "{file} {body}");
+    }
+}
+
+/// 0.25.0이 '처음 설치'로 잘못 적은 값은 옮겨 온 표식이 있을 때 한 번 바로잡고, 알린 뒤에는 되돌아가지 않는다.
+#[test]
+fn guide_repairs_installed_once_then_keeps_notice() {
+    let t = TempDir::new().unwrap();
+    write_settings(t.path(), r#"{"schemaVersion":2,"guide":"installed"}"#);
+    assert_eq!(open(t.path()).get().guide, GuideState::Installed);
+    std::fs::create_dir_all(t.path().join("data")).unwrap();
+    std::fs::write(
+        t.path().join("data/data-dir.json"),
+        r#"{"version":1,"state":"done","files":[{"name":"jobs.json","len":2,"sha256":"00"}]}"#,
+    )
+    .unwrap();
+    let noticed = || SettingsPatch {
+        guide: Some(GuideAnswer::Noticed),
+        ..patch()
+    };
+    let svc = open(t.path());
+    assert_eq!(svc.get().guide, GuideState::Updated);
+    assert_eq!(svc.update(noticed()).unwrap().guide, GuideState::Noticed);
+    drop(svc);
+    let svc = open(t.path());
+    assert_eq!(svc.get().guide, GuideState::Noticed);
+    svc.update(SettingsPatch {
+        guide: Some(GuideAnswer::Done),
+        ..patch()
+    })
+    .unwrap();
+    // 답한 뒤에는 되돌리지 않는다
+    assert_eq!(svc.update(noticed()).unwrap().guide, GuideState::Done);
+}
+
 /// 답과 말풍선은 따로 저장되고, 다시 열어도 남는다.
 #[test]
 fn guide_answers_survive_reopen() {

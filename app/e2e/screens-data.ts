@@ -277,6 +277,12 @@ export const SCREENS: Screen[] = [
     ready: (p) => p.getByRole('dialog', { name: t('guide.installed.title') }),
   },
   {
+    id: '업데이트 알림(영상이 없는 채널)',
+    slug: 'guide-news',
+    scenario: () => ({ ...channelScenario({ videos: channelVideos([]) }), guide: 'updated' }),
+    ready: (p) => p.getByRole('dialog', { name: t('guide.updated.title') }),
+  },
+  {
     id: '처음 안내: 영상 고르기',
     slug: 'guide-video',
     scenario: () => ({ ...channelScenario(), guide: 'updated' }),
@@ -304,7 +310,7 @@ export const SCREENS: Screen[] = [
   {
     id: '홈 영상이 없는 채널',
     slug: 'home-no-videos',
-    scenario: () => ({ ...channelScenario({ videos: channelVideos([]) }, OTHER_CHANNELS), guide: 'updated', guideTipSeen: false }),
+    scenario: () => ({ ...channelScenario({ videos: channelVideos([]) }, OTHER_CHANNELS), guide: 'noticed', guideTipSeen: false }),
     ready: (p) => p.locator('.callout').getByRole('heading', { name: t('guide.hint.title') }),
   },
   {

@@ -379,8 +379,6 @@ async fn open_and_reveal_targets() {
     req.folder = Some(folder.to_string_lossy().into_owned());
     let job = app.enqueue(req).await.unwrap();
     wait_status(&app, job.id, JobStatus::Failed).await;
-    // 최근 VOD는 더 쓰지 않는다
-    assert!(app.settings.get().recent_vods.is_empty());
 
     let file = folder.join("영상.mp4");
     // 파일도 폴더도 없다(코어가 만든 빈 폴더를 지운다).

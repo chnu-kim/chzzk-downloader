@@ -60,7 +60,6 @@
 
 /* ---------- R3 절 제목: 본문보다 한 단계 큰 제목 ---------- */
 .app .list-title,
-.app .recent .section-title,
 .app .settings-section > h2 {
   font-size: var(--text-title);
   line-height: var(--leading-title);
@@ -78,59 +77,6 @@
 }
 .app .urlbar .btn {
   border-radius: var(--radius-group);
-}
-
-/* ---------- R5 화질 타일: 세로 목록 대신 고르기 쉬운 타일 격자 ---------- */
-/* 라디오 입력·키보드(방향키) 동작은 그대로이고 배치만 바뀐다. 좁은 폭·큰 글자에서는 한 줄에 하나까지 줄어든다 */
-.app .picker .radiogroup {
-  display: grid;
-  /* 타일 최소 128: 본문 열 800(D24)에서 화질 5개가 한 줄에 든다(마지막 하나만 둘째 줄로 떨어지지 않는다, DC-37 37-1 바닥 줄 예산).
-     좁은 폭에서는 한 줄에 하나까지 줄고, 타일 안 글은 줄을 바꾼다(잘리지 않는다, DC-86 86-4) */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) + var(--space-64))), 1fr));
-  gap: var(--space-8);
-}
-.app .picker .choice {
-  grid-template-columns: var(--radio-size) minmax(0, 1fr);
-  padding: var(--space-12);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius-group);
-  background: var(--surface);
-}
-.app .picker .choice:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.app .picker .choice-main {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-.app .picker .choice-label {
-  font-weight: var(--weight-strong);
-}
-.app .picker .choice-trailing {
-  margin-inline-start: 0;
-  color: var(--fg-muted);
-}
-@media (forced-colors: active) {
-  .app .picker .choice:has(input:checked) {
-    border: 2px solid Highlight;
-  }
-}
-
-/* ---------- 카드: 제목과 항목 이름에 위계 ---------- */
-.app .video-card .video-title {
-  font-size: var(--text-title);
-  line-height: var(--leading-title);
-}
-
-.app .video-card .fieldrow-label {
-  font-weight: var(--weight-strong);
-}
-.app .picker .choice-tail {
-  font-weight: var(--weight-regular);
-  color: var(--fg-muted);
 }
 
 /* ---------- R1 작업 행 세 칸: 상태 타일 | 내용 | 동작 ---------- */

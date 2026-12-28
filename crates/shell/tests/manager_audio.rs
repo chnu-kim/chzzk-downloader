@@ -318,7 +318,7 @@ async fn audio_flag_is_computed_from_stored_quality_id() {
 // 마지막 화질
 // ---------------------------------------------------------------------------
 
-/// 오디오 작업을 추가해도 마지막 화질은 바뀌지 않는다(A8). 최근 영상 기록은 남는다.
+/// 오디오 작업을 추가해도 마지막 화질은 바뀌지 않는다(A8).
 #[tokio::test(start_paused = true)]
 async fn audio_enqueue_does_not_change_last_quality_label() {
     let h = Harness::new(2);
@@ -338,13 +338,11 @@ async fn audio_enqueue_does_not_change_last_quality_label() {
     .unwrap();
     let gate = OwnershipGate::disabled();
 
-    // 오디오가 먼저여도 마지막 화질은 비어 있다. 최근 영상은 더 쓰지 않는다
+    // 오디오가 먼저여도 마지막 화질은 비어 있다
     enqueue(&svc, &gate, &h.mgr, audio_request("a0"))
         .await
         .unwrap();
-    let d = svc.get();
-    assert_eq!(d.last_quality_label, None);
-    assert!(d.recent_vods.is_empty());
+    assert_eq!(svc.get().last_quality_label, None);
 
     // 비디오 뒤의 오디오도 그 라벨을 지우거나 덮지 않는다
     let mut vod = request("v");

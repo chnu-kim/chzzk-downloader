@@ -6,10 +6,6 @@ import { ko } from './ko';
 const PREVIEW_NOUN = '미리 보기';
 
 describe('미리 보기 문구 구조(DC-38)', () => {
-  it('섹션 머리(토글)는 명사 하나다', () => {
-    expect(ko['watch.toggle']).toBe(PREVIEW_NOUN);
-  });
-
   it('재생 세션을 여는 단추는 동사 "보기"로 끝나고 명사와 다르다', () => {
     expect(ko['watch.start.label']).toMatch(/ 보기$/u);
     expect(ko['watch.start.label']).not.toBe(PREVIEW_NOUN);

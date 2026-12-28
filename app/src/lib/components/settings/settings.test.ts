@@ -47,8 +47,6 @@ const base: SettingsDto = {
   useNaverCookies: false,
   naverCookiesSaved: false,
   lastQualityLabel: null,
-  lastUrl: null,
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -897,7 +895,6 @@ describe('예전 설정 가져오기(설정)', () => {
   it('폴더를 골라 가져오고 경고는 Notice로 남긴다', async () => {
     vi.mocked(api.pickFolder).mockResolvedValue('D:\\tools\\chzzk');
     vi.mocked(api.importLegacy).mockResolvedValue({
-      recentCount: 2,
       hasCookies: true,
       warnings: [WARNING],
     });
@@ -943,7 +940,6 @@ describe('예전 설정 가져오기(설정)', () => {
 describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
   const cand = (o: Partial<NonNullable<AppInfo['legacyCandidate']>> = {}) => ({
     dir: '/old',
-    recentCount: 3,
     hasCookies: true,
     cookiesOff: false,
     ...o,
@@ -979,7 +975,6 @@ describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
     expect(within(n).getByText(t('dialog.legacy.body'))).toBeInTheDocument();
     expect(within(n).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
       t('dialog.legacy.item.folder'),
-      t('dialog.legacy.item.recent', { n: 3 }),
       t('dialog.legacy.item.cookies'),
     ]);
     expect(say.mock.calls.map((c) => c[0])).toEqual([t('dialog.legacy.title')]);
@@ -999,7 +994,7 @@ describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
     const btn = within(notice()!).getByRole('button', { name: t('dialog.legacy.import') });
     await user.click(btn);
     await user.click(btn);
-    resolve({ recentCount: 3, hasCookies: true, warnings: ['경고'] });
+    resolve({ hasCookies: true, warnings: ['경고'] });
     await waitFor(() => expect(notice()).toBeNull());
     await waitFor(() => expect(toasts.items.map((x) => x.message)).toEqual([t('legacy.done')]));
     expect(api.importLegacy).toHaveBeenCalledTimes(1);
@@ -1011,13 +1006,12 @@ describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
   });
 
   it('[나중에]: 가져오지 않고 셸 표식을 지운다(answerLegacy 1회)·알림 0', async () => {
-    settings.info = { ...info, legacyCandidate: cand({ recentCount: 1, hasCookies: false }) };
+    settings.info = { ...info, legacyCandidate: cand({ hasCookies: false }) };
     vi.mocked(api.answerLegacy).mockResolvedValue(null);
     const user = userEvent.setup();
     render(LegacyNotice);
     expect(within(notice()!).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
       t('dialog.legacy.item.folder'),
-      t('dialog.legacy.item.recent', { n: 1 }),
     ]);
     await user.click(within(notice()!).getByRole('button', { name: t('common.later') }));
     await waitFor(() => expect(notice()).toBeNull());
@@ -1054,7 +1048,7 @@ describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
     expect(notice()).not.toBeNull();
     home.unmount();
     vi.mocked(api.pickFolder).mockResolvedValue('D:\\tools\\chzzk');
-    vi.mocked(api.importLegacy).mockResolvedValue({ recentCount: 2, hasCookies: false, warnings: [] });
+    vi.mocked(api.importLegacy).mockResolvedValue({ hasCookies: false, warnings: [] });
     const user = userEvent.setup();
     const view = render(SettingsView);
     await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));

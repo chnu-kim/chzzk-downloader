@@ -98,7 +98,7 @@ test('저장됨·꺼짐: 불러오기 오류의 [켜기]는 사용 스위치로 
 
 test('예전 설정 알림: 옛 쿠키가 꺼진 채 들어오면 안내 한 줄을 보인다', async ({ app }) => {
   const { page } = app;
-  await app.open({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: true } } });
+  await app.open({ info: { legacyCandidate: { dir: '/e2e/legacy', hasCookies: true, cookiesOff: true } } });
   const notice = page.locator('.legacy-notice');
   await expect(notice.getByText(t('dialog.legacy.cookiesOff.help'))).toBeVisible();
 });
@@ -237,7 +237,7 @@ test('닫기 가드: [계속 받기]는 닫지 않고, [닫기]는 quit을 한 �
 });
 
 // UI 개편 DC-71(T71.5): 옛 D3 대화상자 → 홈 알림. 모달 0, 홈 ↔ 설정 왕복에도 같은 자리 1개, 답은 다음 실행까지 남는다
-const LEGACY = { dir: '/e2e/legacy', recentCount: 3, hasCookies: false, cookiesOff: false };
+const LEGACY = { dir: '/e2e/legacy', hasCookies: false, cookiesOff: false };
 
 test('예전 설정 알림: [나중에]는 가져오지 않고 다시 열어도(새로고침) 없다', async ({ app }) => {
   const { page } = app;
@@ -297,7 +297,7 @@ test('예전 설정 알림: 설정에서 폴더를 골라 가져오면 홈으로
   await app.open({
     info: { legacyCandidate: LEGACY },
     pickFolder: '/e2e/legacy-picked',
-    legacyImport: { recentCount: 1, hasCookies: false, warnings: [] },
+    legacyImport: { hasCookies: false, warnings: [] },
   });
   await expect(page.locator('.legacy-notice')).toHaveCount(1);
   await page.getByRole('button', { name: t('header.settings') }).click();

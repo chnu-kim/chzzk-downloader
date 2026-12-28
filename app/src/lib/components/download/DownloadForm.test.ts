@@ -745,6 +745,28 @@ describe('다운로드할 때마다 폴더 묻기', () => {
     expect(d.sent('pick_folder').at(-1)).toMatchObject({ initial: OTHER });
   });
 
+  it('멈추면 새 안내를 화면에 들이고, 키보드로 눌렀을 때만 돌아온 초점의 테두리를 보인다', async () => {
+    ask({ [OTHER]: exists });
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function () {
+      shown.push(this);
+    };
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const last = () => focus.mock.calls.at(-1)?.[0];
+    const { user } = await d.openDialog();
+    await user.click(await d.ready());
+    await waitFor(() => expect(once()).toBeInTheDocument());
+    expect(shown.at(-1)).toContainElement(screen.getByRole('radio', { name: t('conflict.number') }));
+    expect(last()).toMatchObject({ preventScroll: true, focusVisible: false });
+    await d.ready();
+    d.on('pick_folder', () => null);
+    await fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(last()).toMatchObject({ preventScroll: true, focusVisible: true }));
+    // 취소는 새로 생긴 안내가 없으니 화면을 움직이지 않는다
+    expect(shown).toHaveLength(1);
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
   it('덮어쓰기 확인은 같은 폴더를 골랐을 때만 묻는다', async () => {
     ask({ [DEFAULT]: exists });
     const { user } = await d.openDialog();
@@ -792,6 +814,20 @@ describe('다운로드할 때마다 폴더 묻기', () => {
 });
 
 describe('오류의 다음 행동', () => {
+  it('원문은 [자세히] 안에 접혀 있고, [문제 보고용 정보 복사]를 누르면 그 단추가 복사했다고 한다', async () => {
+    d.fail('enqueue', 'internal', { message: '셸 원문' });
+    const { user } = await d.openDialog();
+    await user.click(await d.ready());
+    const raw = await screen.findByText(/셸 원문/);
+    expect(raw).not.toBeVisible();
+    expect(screen.getByRole('alert')).not.toHaveTextContent('셸 원문');
+    const notice = raw.closest<HTMLElement>('.notice')!;
+    await user.click(within(notice).getByText(t('common.details')));
+    expect(raw).toBeVisible();
+    await user.click(within(notice).getByRole('button', { name: actionLabel('copyReport') }));
+    expect(await within(notice).findByRole('button', { name: t('action.copied') })).toBeInTheDocument();
+  });
+
   it('저장 폴더가 문제면 폴더를 바꾸게 하고 그 폴더로 다시 검사한다', async () => {
     d.fail('check_output', 'diskFull');
     const { user } = await d.openDialog();

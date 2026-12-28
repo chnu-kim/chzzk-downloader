@@ -3,4 +3,4 @@
 /**
  * `import_legacy` 적용 결과. 쿠키 값은 없다.
  */
-export type LegacyImportDto = { recentCount: number, hasCookies: boolean, warnings: Array<string>, };
+export type LegacyImportDto = { hasCookies: boolean, warnings: Array<string>, };

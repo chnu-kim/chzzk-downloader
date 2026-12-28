@@ -42,8 +42,6 @@ const settings: SettingsDto = {
   useNaverCookies: true,
   naverCookiesSaved: true,
   lastQualityLabel: '1080p',
-  lastUrl: 'https://example.invalid/video/1',
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -265,15 +263,13 @@ describe('누출 표지(AC-F3-01, DC-F3.1·F3.7)', () => {
       dataDir: path,
       logDir: path,
       defaultDownloadFolder: path,
-      legacyCandidate: { dir: path, recentCount: 1, hasCookies: true, cookiesOff: false },
+      legacyCandidate: { dir: path, hasCookies: true, cookiesOff: false },
     };
     const leakySettings: SettingsDto = {
       ...settings,
       downloadFolder: path,
       effectiveDownloadFolder: path,
       lastQualityLabel: `${MARK}p`,
-      lastUrl: `https://example.invalid/${MARK}`,
-      recentVods: [{ url: `https://example.invalid/${MARK}`, title: `${MARK} vod`, kind: null, date: MARK }],
       importedFrom: path,
       fileNameTemplate: `{title}-${MARK}`,
       // 묻기 창에서 고른 폴더(f5 AC-F5-16)

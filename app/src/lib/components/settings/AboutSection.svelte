@@ -55,8 +55,8 @@
   // 시각 줄(`time`)은 펼친 때 또는 다른 값이 바뀐 때의 시각이다. 받는 중에는 진행 이벤트(250ms)마다 jobs 스토어가 새 객체가
   // 되어 빌더가 다시 돈다: 시각을 고정한 본문이 같으면 글을 바꾸지 않아 선택이 풀리지 않는다(F3-M4 리뷰 D1)
   const PREVIEW_EPOCH = new Date(0);
-  let previewOpen = $state(false);
-  const previewBody = $derived(previewOpen ? buildAboutReport(aboutReportInput(), PREVIEW_EPOCH) : '');
+  let reportShown = $state(false);
+  const previewBody = $derived(reportShown ? buildAboutReport(aboutReportInput(), PREVIEW_EPOCH) : '');
   const previewText = $derived(previewBody === '' ? '' : stampReportTime(previewBody, new Date()));
 
   // macOS 메뉴 "…에 관하여"(`menu-about`): 설정 화면이 열리면 이 절 제목으로 포커스를 옮기고 보이는 곳으로 스크롤한다.
@@ -265,8 +265,8 @@
   <!-- 복사할 내용 펼침(F3 DC-F3.3): caption은 블록 바로 앞 DOM(설명 연결 대신 순서로 읽힌다). 블록은 Tab을 받지 않는다 -->
   <div class="row preview-row">
     <div class="preview">
-      <Disclosure variant="inline" title={t('about.preview.title')} bind:open={previewOpen}>
-        {#if previewOpen}
+      <Disclosure variant="inline" title={t('about.preview.title')} bind:open={reportShown}>
+        {#if reportShown}
           <p class="preview-caption">{t('about.preview.caption')}</p>
           <ReportBlock text={previewText} />
         {/if}

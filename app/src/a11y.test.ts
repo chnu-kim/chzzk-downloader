@@ -19,8 +19,6 @@ const dto: SettingsDto = {
   useNaverCookies: false,
   naverCookiesSaved: true,
   lastQualityLabel: null,
-  lastUrl: null,
-  recentVods: [{ url: 'https://chzzk.naver.com/video/1', title: '최근 영상', kind: 'rewind', date: null }],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,

@@ -76,8 +76,6 @@ export const SETTINGS_REPORT_CLASS = {
   useNaverCookies: 'deny',
   naverCookiesSaved: 'deny',
   lastQualityLabel: 'deny',
-  lastUrl: 'deny',
-  recentVods: 'deny',
   segmentConcurrency: 'allow',
   maxParallelDownloads: 'allow',
   autoResumeInterrupted: 'allow',

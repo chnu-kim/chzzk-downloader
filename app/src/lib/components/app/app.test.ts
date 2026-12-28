@@ -24,8 +24,6 @@ const settingsDto: SettingsDto = {
   useNaverCookies: false,
   naverCookiesSaved: false,
   lastQualityLabel: null,
-  lastUrl: null,
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,
@@ -347,22 +345,20 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     expect(rule(ui, '.menu-text')).toMatch(/text-overflow:\s*ellipsis/);
   });
 
-  it('좁은 레이아웃 두 블록 모두 주소 입력줄·카드 바닥 줄 고정을 풀고 편집 화면 레이어가 스크롤되며 폼 행 동작은 줄을 바꾼다', () => {
+  it('좁은 레이아웃 두 블록 모두 탭 줄·카드 바닥 줄 고정을 풀고 폼 행 동작은 줄을 바꾼다', () => {
     const narrow = layout.slice(layout.indexOf('@media (max-width: 599px)'), layout.indexOf(':root[data-text-scale="x-large"]'));
-    expect(narrow).toMatch(/\.urlbar \{\s*position: static;/);
+    expect(narrow).toMatch(/\.home-ctl \{[^}]*position: static;/);
     expect(narrow).toMatch(/\.card-footer \{[^}]*position: static;/);
-    expect(narrow).toMatch(/\.fullsheet \{\s*overflow: auto;/);
     expect(narrow).toMatch(/\.fieldrow-actions \{[^}]*flex-wrap: wrap;/);
-    expect(rule(layout, ':root[data-text-scale="x-large"] .urlbar')).toMatch(/position: static/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .home-ctl')).toMatch(/position: static/);
     expect(rule(layout, ':root[data-text-scale="x-large"] .card-footer')).toMatch(/position: static/);
-    expect(rule(layout, ':root[data-text-scale="x-large"] .fullsheet')).toMatch(/overflow: auto/);
     expect(rule(layout, ':root[data-text-scale="x-large"] .fieldrow-actions')).toMatch(/flex-wrap: wrap/);
     // 기본 레이아웃은 그대로 고정
-    expect(rule(ui, '.urlbar')).toMatch(/position: sticky/);
+    expect(rule(readFileSync(resolve(__dirname, '../../../styles/home.css'), 'utf8'), '\n.home-ctl')).toMatch(/position: sticky/);
     expect(rule(ui, '\n.card-footer')).toMatch(/position: sticky/);
     // 고정 줄 예산(DC-34): stickyBars가 뿌리에 data-sticky="off"를 달면 둘 다 푼다
     expect(readFileSync(resolve(__dirname, '../../../styles/home.css'), 'utf8')).toMatch(/:root\[data-sticky="off"\] \.home-ctl \{\s*position: static;/);
-    expect(ui).toMatch(/:root\[data-sticky="off"\] \.urlbar,\s*:root\[data-sticky="off"\] \.card-footer \{\s*position: static;/);
+    expect(ui).toMatch(/:root\[data-sticky="off"\] \.card-footer \{\s*position: static;/);
   });
 
   it('좁은 레이아웃 두 블록 모두 대화상자 상자 전체가 스크롤되고 본문은 흐름 안이다, 기본은 본문만 스크롤(Y4 D3)', () => {

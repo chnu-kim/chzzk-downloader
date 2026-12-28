@@ -248,6 +248,20 @@ describe('오류', () => {
     if (own) expect([input().selectionStart, input().selectionEnd]).toEqual([0, URL.length]);
   });
 
+  it('원문은 [자세히] 안에 접혀 있고 알림으로 읽지 않는다. 원문이 없으면 줄도 없다', async () => {
+    show();
+    const e = err('http', { payload: { type: 'http', status: 404, requestKind: 'api' } });
+    const detail = errorCopy(e, { place: 'resolve', cookiesEnabled: false }).detail!;
+    await fail(e);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(detail);
+    const raw = within(slot()).getByText(detail);
+    expect(raw).not.toBeVisible();
+    await fireEvent.click(within(slot()).getByText(t('common.details')));
+    expect(raw).toBeVisible();
+    await fail(err('invalidUrl'));
+    expect(within(slot()).queryByText(t('common.details'))).toBeNull();
+  });
+
   it('형식 오류는 글이 치지직 주소가 되면 저절로 닫히고, 다른 오류는 남는다', async () => {
     show();
     vi.mocked(api.resolve).mockRejectedValue(err('invalidUrl'));

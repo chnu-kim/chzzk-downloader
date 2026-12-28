@@ -31,8 +31,6 @@ const dto: SettingsDto = {
   useNaverCookies: true,
   naverCookiesSaved: true,
   lastQualityLabel: '1080p',
-  lastUrl: 'https://chzzk.naver.com/video/1',
-  recentVods: [],
   segmentConcurrency: 4,
   maxParallelDownloads: 2,
   autoResumeInterrupted: false,

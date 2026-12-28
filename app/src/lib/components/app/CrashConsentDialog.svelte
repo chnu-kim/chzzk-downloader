@@ -21,7 +21,7 @@
   // 닫히는 동안(퇴장 모션)에도 같은 판의 글이 남게 마지막 판을 기억한다
   let shown = $state<'once' | 'auto'>('once');
   // '보낼 내용' 펼침은 열 때마다 접힌 채로 시작한다(기본 접힘, 열림을 기억하지 않는다)
-  let previewOpen = $state(false);
+  let reportShown = $state(false);
   /** 처리방침 링크 실패 글(링크 바로 아래 인라인 Notice). 열 때마다 비운다 */
   let privacyError = $state<string | null>(null);
   /**
@@ -32,7 +32,7 @@
   $effect.pre(() => {
     if (kind) {
       shown = kind;
-      previewOpen = false;
+      reportShown = false;
       privacyError = null;
       privacySeq++;
     }
@@ -87,8 +87,8 @@
   {#if crash.preview !== null}
     <!-- caption은 블록 바로 앞 DOM(설명 연결 대신 순서로 읽힌다, DC-F3.3). 블록은 Tab을 받지 않는다 -->
     <div class="preview" data-crash-preview>
-      <Disclosure variant="inline" title={t('crash.preview.title')} bind:open={previewOpen}>
-        {#if previewOpen}
+      <Disclosure variant="inline" title={t('crash.preview.title')} bind:open={reportShown}>
+        {#if reportShown}
           <p class="preview-caption">{t('crash.preview.caption')}</p>
           <ReportBlock text={crash.preview} />
         {/if}

@@ -14,10 +14,9 @@ import { t, tRegex } from '../e2e/copy';
  * - 말줄임(text-overflow: ellipsis)이 걸린 요소는 의도한 잘림(foundations §3.5)이라 잘림·넘침을 세지 않는다(감김만 본다).
  *   1차 실행 표본: 작업 행 상태 줄 `span.job-status.num`(nowrap + ellipsis)이 spill로 잡혔다 → 오탐
  * - 작업 행 상태 줄 `span.job-status.num`은 빼낸다: UI 개편 DC-56 R56-1로 상태 줄·막힌 이유는 말줄임 없이 줄을 바꾸는 것이 명세다(ADR-0087)
- * - `.editor-now`·`.editor-total`·`.tick-label`: 편집기 시각 표기(nowrap 규칙, ui.css)
  * - `[role=menuitem]`·`[role=tab]`: 메뉴 항목·탭 라벨
  */
-export const ONE_LINE = ['.btn', '.badge', '.kbd', '.kbd-hint', '.job-pct', 'span.num:not(.row-help):not(.job-status)', '.group-title', '.editor-now', '.editor-total', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
+export const ONE_LINE = ['.btn', '.badge', '.kbd', '.kbd-hint', '.job-pct', 'span.num:not(.row-help):not(.job-status)', '.group-title', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
 
 /**
  * 창 폭이 720 이상일 때만 한 줄이어야 하는 요소(320 같은 좁은 창에서는 감겨도 된다). 근거:
@@ -55,7 +54,7 @@ export const TARGETS = [
 /**
  * 속성이 아니라 영역으로 나뉘는 상태(state/region-same). inside·outside 가운데 점의 실제 칠한 면 색이 1.1:1(forced는 3:1, UI 개편 M16 T46.1) 미만이면 구별 안 됨.
  * row가 있으면 세로 위치는 그 줄의 가운데다(inside·outside는 가로 범위만 준다).
- * - 타임라인 고른 구간: 안쪽은 트랙(.lane) 그대로, 밖은 흐림 막(.dim)이 덮는다(EditorTimeline.svelte). forced는 흐림 대신 안쪽 칠(.fill-in Highlight)·바깥 Canvas(DC-46 ①). DF-23
+ * 지금 화면에는 이런 자리가 없다: 다운로드 창의 고른 구간은 띠(.picked)와 두 손잡이로 구별한다. 검사는 selftest가 자기 표로 돌린다
  */
 /**
  * 화면에 한 번만 보여야 하는 문구(copy/dup-visible, UI 개편 M14 DC-04 ④ T04.9). 근거: DC-04 ④ "보이는 account.offline은 화면에 1개 이하"(DF-48 두 번).
@@ -63,7 +62,7 @@ export const TARGETS = [
  */
 export const DUP_VISIBLE = [{ key: 'account.offline', source: tRegex('account.offline').source }];
 
-export const REGIONS = [{ name: '타임라인 고른 구간 안 vs 밖', inside: '[data-timeline] .band-in', outside: '[data-timeline] .dim', row: '[data-timeline] .lane-video' }];
+export const REGIONS: { name: string; inside: string; outside: string; row?: string }[] = [];
 
 export interface Allow {
   check: CheckId;
@@ -100,13 +99,6 @@ export const ALLOW: Allow[] = [
     selector: /button\.btn(?:\.[\w-]+)*\.btn-lg(?:\.[\w-]+)*(:nth-of-type\(\d+\))?$/,
     scene: /^gallery$/,
     reason: '랜딩 CTA 크기(btn-lg)는 글자 크기 설정을 따르지 않는다(foundations §3.2 --control-h-lg, ADR-0701). 앱 화면은 btn-lg를 쓰지 않고 Worker에는 글자 크기 설정이 없어, 갤러리 견본의 아주 크게에서만 글자(행간 38)가 높이 36 상자에 붙는다. 표본: 갤러리 아주 크게 w320·w720 btn-lg 아래 3px(UI 개편 M10)',
-  },
-  {
-    check: 'dialog',
-    kind: 'esc',
-    selector: /div\.fullsheet/,
-    scene: /^editor-native$/,
-    reason: '네이티브 m3u8 경로는 hls.js가 없는 웹뷰(WebKit) 흉내다. Tab 순회가 Chromium 내장 영상 컨트롤 안에서 끝나 그 컨트롤이 Esc를 먹는다(탐침: 영상 호스트에서 누른 Esc는 편집 화면을 닫는다). 실제 대상 웹뷰의 내장 컨트롤은 다르므로 자동 판정 밖, 실기 확인 몫',
   },
 ];
 

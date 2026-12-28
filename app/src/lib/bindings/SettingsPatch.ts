@@ -59,10 +59,6 @@ lastAskFolder?: string | null,
  */
 rateWindow?: RateWindowPatch, 
 /**
- * 최근 영상에서 이 주소의 항목을 지운다(홈 최근 목록의 [지우기], app.md 구현 중 변경 963). 없는 주소는 무동작
- */
-removeRecent?: string, 
-/**
  * 처음 안내 카드에 답했다
  */
 guide?: GuideAnswer, 

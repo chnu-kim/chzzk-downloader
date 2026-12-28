@@ -12,7 +12,7 @@
 
 use chzzk_core::{
     ContentKind, ContentMeta, ContentRef, DuplicatePolicy, Guide, LegacyImport, Phase, Platform,
-    PlaybackKind, Progress, Quality, RecentKind, RecentVod, Resolved, TextScale, Theme, TimeRange,
+    PlaybackKind, Progress, Quality, Resolved, TextScale, Theme, TimeRange,
     naming::{FileNameTemplate, default_filename, render_filename, suggested_stem},
 };
 use serde::{Deserialize, Deserializer, Serialize};
@@ -140,27 +140,6 @@ impl From<Theme> for ThemeTs {
             Theme::System => ThemeTs::System,
             Theme::Light => ThemeTs::Light,
             Theme::Dark => ThemeTs::Dark,
-        }
-    }
-}
-
-/// `chzzk_core::RecentKind`의 TS 모양(프런트 배지 `vod`·`rewind`·`clip`과 같은 이름).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename = "RecentKind")]
-pub enum RecentKindTs {
-    Vod,
-    Rewind,
-    Clip,
-}
-
-impl From<RecentKind> for RecentKindTs {
-    /// 빠짐없는 match.
-    fn from(k: RecentKind) -> Self {
-        match k {
-            RecentKind::Vod => RecentKindTs::Vod,
-            RecentKind::Rewind => RecentKindTs::Rewind,
-            RecentKind::Clip => RecentKindTs::Clip,
         }
     }
 }
@@ -472,7 +451,6 @@ pub struct Features {
 #[serde(rename_all = "camelCase")]
 pub struct LegacyCandidate {
     pub dir: String,
-    pub recent_count: u32,
     pub has_cookies: bool,
     /// 옛 쿠키가 있지만 옛 설정의 '성인 컨텐츠'가 꺼져 있어 가져오면 사용이 꺼진 채 들어온다.
     /// 매핑은 core.md 결정 그대로이고 안내용 읽기 전용 표시다(app.md 구현 중 변경 130).
@@ -483,7 +461,6 @@ pub struct LegacyCandidate {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct LegacyImportDto {
-    pub recent_count: u32,
     pub has_cookies: bool,
     pub warnings: Vec<String>,
 }
@@ -491,8 +468,6 @@ pub struct LegacyImportDto {
 impl From<&LegacyImport> for LegacyImportDto {
     fn from(l: &LegacyImport) -> Self {
         LegacyImportDto {
-            // 최근 영상은 옮기지 않는다
-            recent_count: 0,
             has_cookies: l.cookies.is_some(),
             warnings: l.warnings.clone(),
         }
@@ -513,8 +488,6 @@ pub struct SettingsDto {
     pub use_naver_cookies: bool,
     pub naver_cookies_saved: bool,
     pub last_quality_label: Option<String>,
-    pub last_url: Option<String>,
-    pub recent_vods: Vec<RecentVodDto>,
     pub segment_concurrency: u8,
     /// 동시 다운로드 수(1~3, 기본 2). §16
     pub max_parallel_downloads: u8,
@@ -633,30 +606,6 @@ pub struct RateWindowPatch {
     pub total_rate_limit: Nullable<u64>,
 }
 
-/// 최근 VOD 한 항목.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct RecentVodDto {
-    pub url: String,
-    pub title: String,
-    /// 종류(옛 항목은 없다)
-    #[ts(as = "Option<RecentKindTs>")]
-    pub kind: Option<RecentKind>,
-    /// 방송·공개 날짜(API 문자열 그대로, 프런트 format이 읽는다). 옛 항목은 없다
-    pub date: Option<String>,
-}
-
-impl From<&RecentVod> for RecentVodDto {
-    fn from(r: &RecentVod) -> Self {
-        RecentVodDto {
-            url: r.url.clone(),
-            title: r.title.clone(),
-            kind: r.kind,
-            date: r.date.clone(),
-        }
-    }
-}
-
 /// `update_settings` 인자. 없는 키는 바꾸지 않는다.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -731,10 +680,6 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[ts(optional)]
     pub rate_window: Option<RateWindowPatch>,
-    /// 최근 영상에서 이 주소의 항목을 지운다(홈 최근 목록의 [지우기], app.md 구현 중 변경 963). 없는 주소는 무동작
-    #[serde(default)]
-    #[ts(optional)]
-    pub remove_recent: Option<String>,
     /// 처음 안내 카드에 답했다
     #[serde(default)]
     #[ts(optional)]

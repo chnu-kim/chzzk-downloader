@@ -40,7 +40,6 @@ const TONE_TABLE: Record<string, 'info' | 'success' | 'warning' | 'danger'> = {
   'conflict.partial.title': 'info',
   'conflict.partialRecording.title': 'warning',
   'editors.loadFailed': 'danger',
-  'watch.error.body': 'danger',
 };
 
 describe('Notice 톤 표(T16.1)', () => {

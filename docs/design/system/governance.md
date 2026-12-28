@@ -142,7 +142,7 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | DL4 | `z-index` 값은 `var(--z-*)`만 | — | foundations §7.2 |
 | DL5 | `font-size`·`font-weight`·`line-height`·`border-radius`·`letter-spacing`·`font-family` 값은 `var(--…)`만. `letter-spacing`·`-webkit-font-smoothing` 선언 자체 금지. `line-height: normal` 금지(네이티브 `<select>`도 `var(--leading-body)`) | `font-family`는 `var(--font-sans)`·`var(--font-mono)`, `html { font-size: 16px }`(`app.css`·`site.css`, DT4) | foundations §3.4·§3.5(`E-KO-B7`, `E-DESK-E33`) |
 | DL6 | `--ref-*` 직접 사용 금지(컴포넌트는 sys만) | 생성물 | foundations §1 규칙 3 |
-| DL7 | 컴포넌트 안 `--` 선언 금지 | `--p` 하나(components.md §2.20·§2.30) | foundations 머리(comp 층 비움) |
+| DL7 | 컴포넌트 안 `--` 선언 금지 | `--p` 하나(components.md §2.20·§2.49) | foundations 머리(comp 층 비움) |
 | DL8 | `!important`, `transition: all`, `outline: none`·`outline: 0`(예외 `[data-focus-container]:focus-visible` 한 규칙), `forced-color-adjust`(예외 `design/ui.css` forced 블록 안 `.btn-label { forced-color-adjust: none }` 하나, ADR-0055), `backdrop-filter`, `text-wrap`, `break-word`, `text-align: justify`, `cursor: pointer`(앱 소스만. Worker `site.css`는 허용) | — | foundations §11 표, D25, components §0.3 |
 | DL9 | `:focus-visible`·`:focus` 규칙 안의 `box-shadow` 금지, `box-shadow` 값은 `var(--shadow-*)` 또는 `inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)`(라디오 고리)만 | — | foundations §6.2·§6.4, D20 |
 | DL10 | 하한 밖 기능: `light-dark(`, `linear(`, `@starting-style`, `view-transition`, `scrollbar-gutter`, `scrollbar-width`, `accent-color`, `field-sizing`, `popover`(속성), `from ` 상대 색 문법, `@scope`, `anchor-name`, `interpolate-size`, `corner-shape`, `::-webkit-scrollbar`, `AccentColor` 키워드 | — | foundations §11, D1·D8 |
@@ -158,7 +158,7 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | # | 규칙 | 허용 | 근거 |
 |---|---|---|---|
 | DS1 | 원시 요소 금지: `app/src/lib/components/ui/` 밖에서 `<button`·`<input`·`<select`·`<textarea`·`<dialog`·`<progress`·`role="dialog"`·`role="switch"`·`role="menu"`·`role="alert"`. Spinner에 `role`·`aria-label` 금지 | `ui/` 안, 허용 목록(이유 필수) | gov §8.5, README §4.1, components §2.12·§2.21 |
-| DS2 | 인라인 `style=` 속성 금지(`.svelte`·Worker HTML 템플릿 둘 다). 진행 막대는 Svelte `style:--p={…}` **디렉티브**만 허용(속성 문자열 `style="--p: …"`는 앱 CSP `style-src 'self'`에 막힌다) | `style:--p` 디렉티브 하나(components.md §2.20·§2.30) | Worker CSP(brief §2.2), `J-F-A3`·`J-F-C4` |
+| DS2 | 인라인 `style=` 속성 금지(`.svelte`·Worker HTML 템플릿 둘 다). 진행 막대는 Svelte `style:--p={…}` **디렉티브**만 허용(속성 문자열 `style="--p: …"`는 앱 CSP `style-src 'self'`에 막힌다) | `style:--p` 디렉티브 하나(components.md §2.20·§2.49) | Worker CSP(brief §2.2), `J-F-A3`·`J-F-C4` |
 | DS3 | `:global(` 금지 | `app/src/app.css`(전역 리셋 한 파일) | 컴포넌트 스타일이 밖으로 새지 않게(gov §8.5의 "컴포넌트 우회"). `app.css`만 전역이다 |
 | DS4 | `{@html` 금지 | — | foundations §3.5(`G-UGT-R7`) |
 | DS5 | `<svg` 직접 사용 금지(아이콘은 `<Icon name>`) | `ui/Icon.svelte` | foundations §9, `design-icons`와 짝 |

@@ -108,10 +108,10 @@
 | 하루에 새로 자동 허가하는 채널 수(Worker) | **하루 자동 허가 수** | 하루 상한, 하루 허가 수 | 사이트 개편 3회차(daily-cap-term-inconsistent). 관리 칸 이름·오류·거부 판·처리방침·약관·도움말이 같은 말 |
 | 삭제 요청 본인 확인 값(Worker) | **확인 값** | 인증 코드, 확인 코드 | 사이트 개편 2·3회차(DC8). 채널에 묶인 8자 |
 | 완성 파일 열기 | **열기** | 파일 열기, 재생 | D39, `G-HANDOFF-H1`(순서는 D39가 뒤집음) |
-| 다운로드 전에 영상을 미리 보는 일 | **미리 보기**(기능·섹션·영상 요소 이름, 명사): 카드의 접힌 줄 "미리 보기", 접근 이름 "‘{title}’ 미리 보기", 실패 때 [치지직에서 보기]. 섹션 안에서 재생 세션을 여는 단추는 동사 **영상 보기**([영상 보기], 접근 이름 "‘{title}’ 영상 보기") | 프리뷰 | D64, preview.md, UI 개편 DC-38(명사/동사 역할 나눔 고정, `watch.*`에 "프리뷰"·"재생"·붙여 쓴 "미리보기" 0 — `design-copy`). "재생"·"재생기"는 위 "완성 파일 열기" 행이 이미 금지한다(DC1은 문구 전체에 건다: copy deck·`help/*.md`·`patterns.md`·`web.md`). 띄어쓰기는 공식 자료 확인(DC-38 T38.4, ADR-0603: 표준국어대사전 표제어 없음 → 한글 맞춤법 제2항으로 띄어 씀, Microsoft 한국어 화면 "미리 보기 창")에 따라 **띄어 쓴다**. 웹 사이트 문서의 절 이름 "미리보기"는 사이트 작업이 정할 때까지 남는 알려진 불일치다(web.md 53). 높이 예산 표도 "미리보기 줄"로 적는다 |
+| 다운로드 전에 영상을 미리 보는 일 | **미리 보기**(기능·섹션·영상 요소 이름, 명사): 영상 요소의 접근 이름 "‘{title}’ 미리 보기", 실패 때 [치지직에서 보기]. 영상에서 재생 세션을 여는 단추는 동사 **영상 보기**([영상 보기], 접근 이름 "‘{title}’ 영상 보기") | 프리뷰 | D64, preview.md, UI 개편 DC-38(명사/동사 역할 나눔 고정, `watch.*`에 "프리뷰"·"재생"·붙여 쓴 "미리보기" 0 — `design-copy`). "재생"·"재생기"는 위 "완성 파일 열기" 행이 이미 금지한다(DC1은 문구 전체에 건다: copy deck·`help/*.md`·`patterns.md`·`web.md`). 띄어쓰기는 공식 자료 확인(DC-38 T38.4, ADR-0603: 표준국어대사전 표제어 없음 → 한글 맞춤법 제2항으로 띄어 씀, Microsoft 한국어 화면 "미리 보기 창")에 따라 **띄어 쓴다**. 웹 사이트 문서의 절 이름 "미리보기"는 사이트 작업이 정할 때까지 남는 알려진 불일치다(web.md 53). |
 | 다운로드 전에 고른 구간을 영상으로 확인하는 일 | **구간 반복하기**(토글 단추 하나) | 루프 | preview-ux.md PVU14, range-editor.md RE20·RE21(구간 보기·시작부터 보기 단추를 지우고 반복 토글 하나로). "재생"은 문구 전체 금지어라 "보기" 계열로 쓴다. "`-기`로 끝나는 명사구"(§5.1) |
-| 시간 순서로 구간을 보고 고르는 영역(화면) | **타임라인**: 구간 편집 화면의 패널 제목·시간 영역 이름 | 타임 라인, 시간 막대, 막대 | D67, range-editor.md §11. 화면의 이름은 "타임라인"이고 "막대"는 쓰지 않는다(W1: 한 낱말 두 뜻 금지) |
-| 빠른 다시보기의 다운로드할 구간을 고르는 화면 | **구간 편집**: 화면 제목 "구간 편집", 진입 단추 [구간 편집…] | 트리밍, 자르기, 잘라내기 | D67. "자르기·잘라내기"는 파일을 자르는 것으로 읽힌다(앱은 다운로드할 범위를 정할 뿐 다운로드한 파일을 자르지 않는다). 다른 화면을 여는 단추라 말줄임(§5.2) |
+| 시간 순서로 구간을 보고 고르는 영역(화면) | **타임라인**: 다운로드 창에서 [구간]을 고르면 나오는 시간 영역의 이름 | 타임 라인, 시간 막대, 막대 | range-editor.md §11, ADR-0807. 화면의 이름은 "타임라인"이고 "막대"는 쓰지 않는다(W1: 한 낱말 두 뜻 금지) |
+| 다운로드할 구간을 정하는 일 | **구간**: 다운로드 창의 [구간]을 고르고 시작과 끝을 정한다. 단추는 [구간 다운로드] | 트리밍, 자르기, 잘라내기 | ADR-0807. 따로 여는 편집 화면이 없다. "자르기·잘라내기"는 파일을 자르는 것으로 읽힌다(앱은 다운로드할 범위를 정할 뿐 다운로드한 파일을 자르지 않는다) |
 | 파일 위치 보기 | macOS **Finder에서 보기** / 그 외 **폴더에서 보기** | 폴더 열기, 탐색기에서 보기, 파일 위치 | D39·D43, `G-HANDOFF-H1`. 문자열은 `platform.md` 분기 표에만(D2) |
 | `.part` | 파일을 가리키면 **완료되지 않은 파일**(녹화는 **마치지 않은 녹화**), 양을 가리키면 **다운로드한 부분**(녹화는 **녹화한 부분**) | 받던 부분, 임시 파일, 조각 파일, `.part`(문구에) | D43 + judgment §2.3-1("다운로드한 부분은 그대로 있어요"), UI 개편 DC-26(문구표 새 용어 3·4·6, 그룹 라벨과 같은 말). a-copy §2.7(4종). 두 말은 뜻이 다르다(파일/양) |
 | 네이버 쿠키 | **네이버 로그인 정보**(늘 "네이버"를 붙인다) | 로그인 정보(단독), 쿠키(두 곳 밖), 값(단독, 입력칸 라벨 밖) | `G-PRIVACY-R22`. "쿠키"는 설정의 도움말 본문과 처리방침 두 곳에서만(`G-PRIVACY-R23`). 강제 `design-copy` DC14 `term/login-pair`(단독 "로그인 정보"·"정보" 없는 "네이버 로그인" 0, 범위 앱·Worker deck·`help/*.md`·`site/docs/*.md`·Rust 문자열, UI 개편 DC-28) |
@@ -170,7 +170,7 @@
 | 규칙 | 값 | 근거 | 강제 |
 |---|---|---|---|
 | 기본형 | **동사 어간 + `기`**: 불러오기, 가져오기, 닫기, 지우기, 되돌리기, 덮어쓰기, 열기, 녹화하기 | HIG "버튼은 거의 늘 동사"(`E-KO-A8`), korea §3.2 | `design-copy`(`action.*`·`*.label` 끝 글자 검사) |
-| 굳은 한자어 | 다음 낱말은 명사형 그대로 쓴다: **일시정지, 로그인, 로그아웃, 복사, 저장, 변경, 설정, 추가, 허가, 취소, 계속, 편집, 다운로드, 예약**("편집"은 [구간 편집…], D67. "다운로드"는 UI 개편 DC-26 ①: 내려받기는 명사·동작 모두 이 말. "예약"은 [다운로드 예약]·[예약], f7 문구표 C-f7-5·C-f7-7·새 용어 13, 검증 v2 copy-2) | 동사형(`일시정지하기`·`로그인하기`)이 길고 OS 메뉴 관례와 어긋난다. 허용 목록 밖의 한자어 명사 라벨은 금지(a-copy §3 5계열 → 2계열) | `design-copy`(허용 목록) |
+| 굳은 한자어 | 다음 낱말은 명사형 그대로 쓴다: **일시정지, 로그인, 로그아웃, 복사, 저장, 변경, 설정, 추가, 허가, 취소, 계속, 다운로드, 예약**("다운로드"는 UI 개편 DC-26 ①: 내려받기는 명사·동작 모두 이 말. "예약"은 [다운로드 예약]·[예약], f7 문구표 C-f7-5·C-f7-7·새 용어 13, 검증 v2 copy-2) | 동사형(`일시정지하기`·`로그인하기`)이 길고 OS 메뉴 관례와 어긋난다. 허용 목록 밖의 한자어 명사 라벨은 금지(a-copy §3 5계열 → 2계열) | `design-copy`(허용 목록) |
 | 부사 + 동작 | **다시 시도, 다시 불러오기, 다시 로그인, 다시 연결, 다시 열기, 지금 업데이트, 이어서 다운로드, 모두 이어서 다운로드, 지금 다운로드, 처음부터 다시 다운로드** | 짝(`다시 시도해 주세요`)과 어휘가 같다 | 허용 목록 |
 | 연결어미 `-고` | 결과가 둘일 때만: **취소하고 지우기, 업데이트하고 다시 시작, 일시정지하고 닫기, 덮어쓰고 다운로드** | brief §6.9-8(버튼은 결과 동사) | 허용 목록 |
 | `-해서`·`-여` 연결 | 쓰지 않는다. `폴더 선택해서 가져오기` → [폴더 고르기…] | a-copy §3(유일한 `-해서`, 두 동작을 한 라벨에) | `design-copy` |
@@ -185,7 +185,7 @@
 
 ### 5.2 다른 창을 여는 버튼
 
-확인 대화상자·파일 선택창·다른 화면을 여는 버튼은 라벨 끝에 말줄임표(U+2026) 하나를 붙인다: **[덮어쓰고 다운로드…] [변경…] [폴더 고르기…] [로그아웃…] [차단…] [네이버 로그인 정보 넣기…] [네이버 로그인 정보 켜기…] [구간 편집…]**. 즉시 실행되는 버튼에는 붙이지 않는다([다운로드] [녹화하기] [이어서 다운로드] [일시정지], 작업의 [취소]·[녹화 마치기]). 예외: 작업 항목의 버튼([취소]·[녹화 마치기])은 확인 창을 열어도 말줄임을 붙이지 않는다. 글자가 잘린 것처럼 보이고 옆의 진짜 잘린 제목과 헷갈리기 때문이다. [취소]는 `neutral`이고 빨강은 여는 확인 창 D2의 실행 단추 한 곳이다(ADR-0703, DC-14 14.3 개정 4. 이전에는 [취소]의 빨간 글자로 확인 여부를 알렸다), [녹화 마치기]는 지우는 것이 없어 `neutral`이라 열리는 대화상자 D8이 알린다(ADR-0031). 근거 HIG(brief §6.10-6), `J-F-C8`([변경]·[로그아웃] 말줄임 누락 교정). 강제 `frontend`(Dialog를 여는 버튼의 라벨 끝 `…` 테스트), `design-copy`(`…` 허용 위치, §6.3).
+확인 대화상자·파일 선택창·다른 화면을 여는 버튼은 라벨 끝에 말줄임표(U+2026) 하나를 붙인다: **[덮어쓰고 다운로드…] [변경…] [폴더 고르기…] [로그아웃…] [차단…] [네이버 로그인 정보 넣기…] [네이버 로그인 정보 켜기…]**. 즉시 실행되는 버튼에는 붙이지 않는다([다운로드] [녹화하기] [이어서 다운로드] [일시정지], 작업의 [취소]·[녹화 마치기]). 예외: 작업 항목의 버튼([취소]·[녹화 마치기])은 확인 창을 열어도 말줄임을 붙이지 않는다. 글자가 잘린 것처럼 보이고 옆의 진짜 잘린 제목과 헷갈리기 때문이다. [취소]는 `neutral`이고 빨강은 여는 확인 창 D2의 실행 단추 한 곳이다(ADR-0703, DC-14 14.3 개정 4. 이전에는 [취소]의 빨간 글자로 확인 여부를 알렸다), [녹화 마치기]는 지우는 것이 없어 `neutral`이라 열리는 대화상자 D8이 알린다(ADR-0031). 근거 HIG(brief §6.10-6), `J-F-C8`([변경]·[로그아웃] 말줄임 누락 교정). 강제 `frontend`(Dialog를 여는 버튼의 라벨 끝 `…` 테스트), `design-copy`(`…` 허용 위치, §6.3).
 
 ### 5.3 대화상자 버튼 라벨
 
@@ -465,8 +465,6 @@
 | `dialog.legacy.later`·`dialog.update.later`·`update.later` | 나중에 | `common.later` | §2 |
 | `auth.logout`·`dialog.logout.confirm` | 로그아웃 | `account.logout` **로그아웃…**(메뉴), `dialog.logout.confirm` **로그아웃** | §5.2 |
 | `url.label`(칸 위 라벨 겸 placeholder, 옛 `url.placeholder`를 합침 — 개정 21·DC11) | 치지직 VOD나 클립 주소를 붙여넣으세요 | **치지직 영상 주소** | §3.1-1, §4(VOD). 힌트·빈 상태가 "붙여넣어"를 말하므로 되풀이하지 않는다(검토 U-28) |
-| (신설) `url.pasteHint` | — | **{paste}로 붙여넣으면 바로 불러와요**(`{paste}`는 platform 표의 단축키 표기) | judgment §2.2-2 |
-| `recent.title` | 최근 VOD | **최근 영상** + 행 둘째 줄 `home.meta` **{kind} · {date}** | §4, 검토 U-32 |
 | `resolve.loading` | 영상 정보를 불러오는 중이에요… | **영상 정보를 불러오는 중** | §3.1-2, §6.3 |
 | `card.download` | 다운로드 | **다운로드** | D42 |
 | (신설) `quality.best` | — | **가장 좋은 화질**(늘 가장 높은 화질 행에) | §4, `patterns.md` §6.5 |
@@ -498,8 +496,7 @@
 | `kind.live` | — | **생방송** | ADR-0025(D63) |
 | `card.live.body` | — | **지금 방송 중이에요. 녹화하기를 누르면 방송이 끝나거나 녹화 마치기를 누를 때까지 녹화해요.** | ADR-0025. 카드 안 정보 안내, 카드 경고 묶음(`.warnings`) 맨 앞(UI 개편 DC-26 ③) |
 | (신설) `card.live.start` | — | **녹화하기** | UI 개편 DC-26 ②(C-26-5), ADR-0602. 생방송 카드 주 단추(VOD·클립은 `card.download`) |
-| (신설) `watch.toggle` | — | `watch.toggle` **미리 보기** (UI 개편 DC-38 T38.4, ADR-0603: 띄어 씀) | §5.1 기본형. 통짜 mp4 카드(일반 VOD·클립)의 메타 줄 아래 Disclosure inline 섹션 머리(preview.md PV14, D64, 기본 펼침은 D66). 용어집 "미리보기" |
-| (삭제, 구간 편집 화면 RE-3) `watch.toggle.range` | `watch.toggle.range` 미리보기·구간 | — | 빠른 다시보기 카드에서 섹션이 없어지고 구간 줄 하나 + 구간 편집 화면이 된다(D67). 일반 VOD·클립의 "미리보기" 섹션(`watch.toggle`)은 그대로 |
+| (삭제, 구간 편집 화면 RE-3) `watch.toggle.range` | `watch.toggle.range` 미리보기·구간 | — | 구간은 다운로드 창에서 정한다(ADR-0807) |
 | (신설, preview-ux2 PS-2) `watch.start.label` | — | `watch.start.label` **영상 보기** | 표지 자리 가운데 단추(아이콘 `play` + 글자). 누르면 미리보기 세션을 연다. 버튼 "동사 어간 + 기"(§5.1). "재생" 금지(PS16) |
 | (신설, PS-2) `watch.start.a11y` | — | `watch.start.a11y` **‘{title}’ 영상 보기** | [영상 보기]의 접근 이름. 보이는 글자를 포함한다(WCAG 2.5.3). DC12(‘{…}’로 시작), `watch.player.a11y`와 같은 꼴 |
 | (신설) `watch.error.body` | — | `watch.error.body` **미리 보기를 열 수 없어요.** | 실패 Notice 본문 하나(원인은 가르지 않는다, preview.md Q2). 마침표(DC5). 게이트 거부는 `errors.*` 문구를 그대로 쓴다 |
@@ -510,32 +507,21 @@
 | (삭제, 구간 편집 화면 RE-3) `watch.editor.a11y` | `watch.editor.a11y` ‘{title}’ 구간 고르기 | — | 편집 영역 group 이름. 편집 화면에서는 dialog·group 이름이 대신한다(D67) |
 | (삭제, 구간 편집 화면 RE-5) `watch.range.play.label` · `watch.range.fromStart.label` | `watch.range.play.label` 구간 보기 · `watch.range.fromStart.label` 시작부터 보기 | — | 단추 둘이 없어지고 [구간 처음으로 가기] + 보기에 반복을 켜서 확인한다(RE21) |
 | (신설, PVU-3) `watch.range.loop.label` | — | `watch.range.loop.label` **구간 반복하기** | 패널 머리 토글 단추(`aria-pressed`, RE-5)의 글자. 켜면 구간 끝에서 시작으로 돌아가 이어 본다. "`-기`로 끝나는 명사구"(§5.1) |
-| (신설, PVU-5) `range.length.label` / `range.lengthSize.label` | — | `range.length.label` **구간 길이: {length}** / `range.lengthSize.label` **구간 길이: {length} · {size}** | 구간 줄 안 caption 한 줄. `{size}`는 "약 7.8GB"처럼 "약"을 품는다. `·` 결합은 deck 문자열 하나로(DS6). `aria-live` 없음 |
 | (삭제, preview-ux2 PS-3) `range.toggle` | `range.toggle` 일부만 받기 | — | "일부만 받기" 줄이 없어지고 구간 칸 줄이 "미리보기·구간" 섹션 안으로 들어갔다(PS7) |
 | (신설) `range.label` | — | `range.label` **구간** | 명사 라벨(DC5) |
 | (신설) `range.start` / `range.end` | — | `range.start` **시작 시각** / `range.end` **끝 시각** | sr 접근 이름 |
 | (신설) `range.toEnd` | — | `range.toEnd` **끝까지** | 끝 칸 placeholder. 칸이 비면 끝까지 받는다(preview-ux2 PS10부터 길이를 알 때도 늘 보인다) |
 | (신설, PS-3) `range.fromBegin` | — | `range.fromBegin` **처음부터** | 시작 칸 placeholder. 칸이 비면 0초부터 받는다(PS10). 쓰지 않는 말 "처음부터 받기"는 문구 전체가 대상이라 부딪히지 않는다 |
-| (신설, PS-3) `range.wholeLength.label` / `range.wholeLengthSize.label` | — | `range.wholeLength.label` **전체 길이: {length}** / `range.wholeLengthSize.label` **전체 길이: {length} · {size}** | 받을 구간이 전체일 때 구간 줄 안 길이 줄(칸이 비었거나 전체를 덮을 때). `{size}`는 "약"을 품는다. `·` 결합은 deck 문자열 하나로(DS6). `range.length.*`와 짝 |
-| (신설, PS-3) `range.whole.label` | — | `range.whole.label` **전체 구간** | 전체를 받는데 영상 길이를 모를 때 길이 줄 |
 | (신설, UI 개편 C-47-3·E-5) `range.help` / `range.help.unknown` | — | `range.help` **앞뒤로 {margin}쯤 더 다운로드될 수 있어요.** / `range.help.unknown` **앞뒤로 몇 초 더 다운로드될 수 있어요.** | 도움말 마침표(DC5). 조각 경계로 넓힌다(range.md §1.2). `{margin}`은 미리보기 hls.js의 media playlist `targetduration`을 `formatSpan`으로(W5), 값을 모르면(미리보기 전·HLS 아님) `.unknown`(app.md 구현 중 변경 174 ⑥) |
 | (신설) `range.chip` / `range.chipToEnd` | — | `range.chip` **{start}~{end}** / `range.chipToEnd` **{start}~** | 작업 행 1줄 조각, §6.5 범위 기호 |
 | (신설) `range.error.format` | — | `range.error.format` **시각은 {example}처럼 적어 주세요.** | 인라인 오류. `{example}`은 `formatClock`(W5) |
 | (신설) `range.error.order` / `range.error.beyond` | — | `range.error.order` **끝 시각이 시작 시각보다 뒤여야 해요.** / `range.error.beyond` **시작 시각이 영상 길이보다 뒤예요.** | 인라인 오류(patterns §6.1). 끝이 길이를 넘는 것은 오류가 아니다(자른다) |
-| (신설, 구간 편집 화면 RE-3) `range.edit.label` | — | `range.edit.label` **구간 편집…** | 카드 구간 줄의 진입 단추. 다른 화면을 여는 단추라 말줄임(§5.2). "편집"을 굳은 한자어 허용 목록에 더한다(§5.1). 용어집 "구간 편집" |
-| (신설, RE-3) `range.clear.label` | — | `range.clear.label` **구간 지우기** | 카드(확정값)와 편집 화면(초안)이 같은 키를 쓴다. 대상을 밝힌 "지우기"(§5.1) |
-| (신설, RE-3) `range.summary.label` / `files.whole` | — | `range.summary.label` **{range} · 길이 {length}** / `files.whole` **전체** | 카드 구간 줄 값. 라벨 "구간"은 FieldRow가 단다. `{range}`는 `range.chip` 결과. 확정값이 없으면 "전체" |
-| (신설, RE-3) `range.applied.body` / `range.appliedWhole.body` / `range.cleared.body` | — | `range.applied.body` **다운로드할 구간을 정했어요.** / `range.appliedWhole.body` **영상 전체를 다운로드해요.** / `range.cleared.body` **구간을 지웠어요. 영상 전체를 다운로드해요.** | announcer 알림(레이어가 떨어진 뒤 한 번). 적용 결과가 전체이면 둘째, 카드 [구간 지우기]는 셋째 |
-| (신설, RE-3) `rangeEditor.title` | — | `rangeEditor.title` **구간 편집** | 구간 편집 화면의 h1 |
-| (신설, RE-3) `rangeEditor.context.label` | — | `rangeEditor.context.label` **{kind} · {title}** | 부제. `{kind}`는 종류 낱말("빠른 다시보기"). 어느 영상인지 말하는 유일한 글자라 `--fg`로 쓴다 |
-| (신설, RE-3) `rangeEditor.apply.label` | — | `rangeEditor.apply.label` **구간 적용하기** | 머리의 primary 단추. 단축키 힌트 `submit` |
+| (신설) `files.whole` | — | `files.whole` **전체** | 내 파일의 거르기와 전체를 다운로드한 줄 |
 | (신설, RE-3) `rangeEditor.timeline.title` | — | `rangeEditor.timeline.title` **타임라인** | 패널 제목·시간 영역 group 이름. 용어집 "타임라인" |
 | (신설, RE-3) `rangeEditor.uncoupled.body` | — | `rangeEditor.uncoupled.body` **이 영상은 타임라인과 칸으로만 구간을 고를 수 있어요.** | 네이티브 m3u8·mp4 대체 경로 안내(안내 줄 자리). W1: 화면의 이름은 "타임라인"이고 "막대"는 쓰지 않는다 |
 | (신설, RE-3) `rangeEditor.noLength.body` | — | `rangeEditor.noLength.body` **영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.** | meta 길이를 모르고 영상이 아직 붙기 전의 한 줄 |
 | (신설, RE-4) `rangeEditor.timeline.help` | — | `rangeEditor.timeline.help` **휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.** | 타임라인 안내 줄 첫 문장. `{mod}`는 `shortcutText(os, 'zoomMod')`(macOS ⌘, 그 밖 Ctrl, DC9: 기호를 deck에 박지 않는다). 둘째 문장은 기존 `range.help`를 따로 붙인다(조각 결합이 아니라 두 문장) |
-| (신설, RE-4) `rangeEditor.timeline.keys` | — | `rangeEditor.timeline.keys` **{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.** | 안내 줄 셋째 문장(확대 키를 찾을 길). 키 글자는 `platform.ts` `EDITOR_KEYS` 상수를 자리표시로 넣고 키마다 kbd 칩 하나로 그린다(DC9, UI 개편 M15 C-47-2·DF-27: '+·-' 붙은 표기를 키마다 따로). 좁은 레이아웃에서도 숨기지 않는다 |
-| (신설, RE-4) `home.tab.videos` / `rangeEditor.track.audio.label` | — | **영상** / **소리** | 타임라인 이름 칸(장식, `aria-hidden`) |
-| (신설, RE-4) `rangeEditor.fit.label` | — | `rangeEditor.fit.label` **전체 보기** | 확대했을 때만 있는 아이콘 단추의 이름. 툴팁은 `shortcut.hint.label`로 "전체 보기(0)" |
+| (신설, RE-4) `rangeEditor.timeline.keys` | — | `rangeEditor.timeline.keys` **{zoomIn} 키나 타임라인 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.** | 안내 줄 셋째 문장(확대 키를 찾을 길). 키 글자는 `platform.ts` `EDITOR_KEYS` 상수를 자리표시로 넣고 키마다 kbd 칩 하나로 그린다(DC9, UI 개편 M15 C-47-2·DF-27: '+·-' 붙은 표기를 키마다 따로). 좁은 레이아웃에서도 숨기지 않는다 |
 | (신설, RE-4) `rangeEditor.viewport.label` / `rangeEditor.viewport.value.label` | — | **보이는 범위** / **{from}부터 {to}까지** | 범위 막대(`role="scrollbar"`)의 이름과 `aria-valuetext` |
 | (신설, RE-4) `rangeEditor.offscreen.label` | — | `rangeEditor.offscreen.label` **{time} · 보이는 범위 밖** | 화면 밖 손잡이의 `aria-valuetext`. `·` 결합은 deck 문자열 하나로(DS6) |
 | (신설, RE-5) `rangeEditor.controls.label` | — | `rangeEditor.controls.label` **영상 조작** | 조작 줄 `role="group"`의 이름(toolbar가 아니다, RE18) |
@@ -586,7 +572,7 @@
 | `job.more` | {title} 더 보기 | `a11y.more` **‘{title}’ 더 보기** | §10 |
 | `job.status` | {title}: {status} | `a11y.jobStatus` **‘{title}’: {status}** | §10 |
 | `job.failed` | '{title}' 다운로드에 실패했어요 | Rust 상수 `NOTIFY_FAILED_TITLE` **다운로드를 마치지 못했어요**(본문 = 제목) | §14 |
-| (신설) `a11y.cancelJob` / `a11y.reopen` / `a11y.resolved` | 템플릿 합성 3곳 | **‘{title}’ 다운로드 취소** / **‘{title}’ 다시 열기** / **‘{title}’ 영상 정보를 불러왔어요** | §10 |
+| (신설) `a11y.cancelJob` / `a11y.resolved` | 템플릿 합성 2곳 | **‘{title}’ 다운로드 취소** / **‘{title}’ 영상 정보를 불러왔어요** | §10 |
 | (신설) `a11y.cancelLive` | — | **‘{title}’ 녹화 취소** | §10, UI 개편 DC-26 ②(A-2). 생방송 행 [취소]의 접근 이름 |
 | `action.openFile` | 파일 열기 | **열기** | D39 |
 | `action.openFolder` | 폴더 열기 | `platform.md` 분기: **Finder에서 보기** / **폴더에서 보기** | D39·D43 |
@@ -607,7 +593,7 @@
 | `dialog.cancel.title` | ‘{title}’ 다운로드를 취소할까요? | **다운로드를 취소할까요?** | D46, §5.3. 작업 제목은 본문 첫 블록(UI 개편 DC-70 C-70-2: `dialog/title-lines`가 아주 크게·320에서 3줄) |
 | `dialog.cancel.body` | 지금까지 받은 {size}도 함께 지워져요. | **{size}까지 다운로드했어요. 취소하면 완료되지 않은 파일이 지워지고 되돌릴 수 없어요.** | judgment §2.3-2 |
 | `dialog.cancel.back` | 돌아가기 | `dialog.cancel.keepRunning` **다운로드 계속** / `dialog.cancel.keepPaused` **그대로 두기** | §5.3 |
-| `dialog.legacy.body`·`dialog.legacy.cookies` | …최근 VOD {n}개{cookies}를 가져올까요? / , 네이버 로그인 정보 | `dialog.legacy.title` **예전 설정을 가져올까요?** / `dialog.legacy.body` **예전 명령줄 버전에서 찾은 것이에요.** + `ul`: `dialog.legacy.item.folder` **저장 폴더** / `dialog.legacy.item.recent` **최근 영상 {n}개** / `dialog.legacy.item.cookies` **네이버 로그인 정보** (옛 쿠키가 꺼진 채 들어올 때만) 목록 아래 한 줄: 네이버 로그인 정보는 꺼진 채로 가져와요. 설정 › 계정의 네이버 로그인 정보에서 켤 수 있어요. | §2 조각, §8 |
+| `dialog.legacy.body`·`dialog.legacy.cookies` | …최근 VOD {n}개{cookies}를 가져올까요? / , 네이버 로그인 정보 | `dialog.legacy.title` **예전 설정을 가져올까요?** / `dialog.legacy.body` **예전 명령줄 버전에서 찾은 것이에요.** + `ul`: `dialog.legacy.item.folder` **저장 폴더** / `dialog.legacy.item.cookies` **네이버 로그인 정보** (옛 쿠키가 꺼진 채 들어올 때만) 목록 아래 한 줄: 네이버 로그인 정보는 꺼진 채로 가져와요. 설정 › 계정의 네이버 로그인 정보에서 켤 수 있어요. | §2 조각, §8 |
 | `dialog.logout.body` | 받는 중인 다운로드는 계속돼요. 다시 쓰려면 치지직으로 로그인해야 해요. | **다운로드 중인 영상은 계속 다운로드해요. 다시 쓰려면 치지직으로 다시 로그인해야 해요.** | §4 |
 | `dialog.logout.cancel` | 취소 | `dialog.logout.keep` **로그인 유지** | §5.3 |
 | `settings.storage` | 저장 | **저장 위치** | §4 |
@@ -628,7 +614,7 @@
 | `settings.cookie.use` | 로그인 정보 사용 | **네이버 로그인 정보 사용** | `G-PRIVACY-R22` |
 | `settings.cookie.clear` | 지우기 | **값 지우기** | §5.1 |
 | `settings.cookie.howto.steps` | 1. … 2. … 3. … 4. … | `ol`: `settings.cookie.howto.step1` **브라우저에서 chzzk.naver.com에 로그인해 주세요** / `settings.cookie.howto.step2` **개발자 도구를 열어 주세요: {devtools}**(`{devtools}`는 `platform.md` §20: macOS ⌥⌘I / 그 외 F12) / `settings.cookie.howto.step3` **‘애플리케이션(Application)’ › ‘쿠키’에서 https://chzzk.naver.com 항목을 열어 주세요** / `settings.cookie.howto.step4` **{cookieA}와 {cookieB}의 값을 각각 복사해 붙여넣어 주세요** | §2 ol, §3.1-1, §6.5 ›, 검토 U-29 |
-| `settings.legacy.body` | …설정과 최근 VOD를 가져와요. | **예전 명령줄 버전의 설정과 최근 영상을 가져와요.** | §4 |
+| `settings.legacy.body` | …설정과 최근 VOD를 가져와요. | **예전 명령줄 버전의 설정을 가져와요.** | §4 |
 | `settings.legacy.pick` | 폴더 선택해서 가져오기 | **폴더 고르기…** | §5.1·§5.2 |
 | `settings.about.version` | 버전 {app} (코어 {core}) | **버전 {app}** | D57 |
 | `settings.about.checking` | 업데이트를 확인하는 중이에요… | **업데이트 확인 중** | §3.1-2 |
@@ -657,7 +643,6 @@
 | `update.failed` | 업데이트하지 못했어요. 잠시 뒤 다시 시도해 주세요. | **업데이트하지 못했어요** + `common.keepUsing` **지금 버전은 계속 쓸 수 있어요.**(`settings.about.checkFailed`의 도움말과 같은 키, §2) | §3.2, D57 |
 | `update.untrusted` | 업데이트 주소를 확인할 수 없어 받지 않았어요. | **업데이트 파일을 확인할 수 없어 다운로드하지 않았어요** | §6.1 |
 | (신설) `update.notes.title` | — | **이번 버전에서 바뀐 점**(새 버전 배너 안 접는 줄 `Disclosure inline`의 글자. 항목은 latest.json의 사람이 쓴 노트라 deck에 없다) | D69, §4, §13 |
-| (신설, 단계 (c)) `platform.mac.paste`·`platform.other.paste` | — | **⌘V** / **Ctrl+V**(`url.pasteHint`의 `{paste}`) | §2 `platform.*`, DC9 |
 | (신설, 단계 (c)) `platform.mac.submit`·`platform.other.submit` | — | **⌘↩** / **Ctrl+Enter**([다운로드] `kbd`) | DC9 |
 | (신설, 단계 (c)) `platform.mac.reveal`·`platform.other.reveal` | — | **Finder에서 보기** / **폴더에서 보기**(`action.openFolder` 대체, `revealLabel(os)`) | `platform.md` §20 |
 | (신설, 단계 (f)) `engine.old.title`·`engine.old.body` | — | `engine.old.title` **이 컴퓨터의 웹 구성요소가 오래됐어요** / `engine.old.body` **{fix} 앱은 그대로 쓸 수 있지만 화면 일부가 다르게 보일 수 있어요.**(웹뷰 엔진 프로브가 하나라도 false일 때의 경고 배너, 앱을 막지 않는다) | `platform.md` §5, `G-ENGINE-R10` |
@@ -680,13 +665,14 @@
 | (신설, D70) `platform.mac.undo`·`platform.other.undo` | — | **⌘Z** / **Ctrl+Z**(`a11y.noticeUndo`의 `{shortcut}`) | DC9 |
 | (신설, UI 개편 F1-M4) 비정상 종료 안내 B6·정보 절 흔적 줄 | — | `crash.banner.title` **지난번에 앱이 갑자기 꺼졌어요** / `crash.banner.body.local` **기록은 이 컴퓨터에만 있고 보내지 않았어요. 문제 보고용 정보를 복사해 관리자에게 보내 주세요.** / `crash.banner.body.auto` **자동 보내기가 켜져 있어 이 기록을 관리자에게 보내요.** / `crash.trace` **앱이 갑자기 꺼진 시각: {time}**(복사 단추는 `action.copyReport`, [×]는 `common.close` 재사용) | §3.2(B6 예외, AF-03), §6.5 `라벨: 값`, `app.md` 구현 중 변경 170 |
 | (신설, UI 개편 F2-M4 후속) 크래시 보고 보낼 내용 펼침·B6 셋째 본문 | — | `crash.preview.title` **보낼 내용** / `crash.preview.autoTitle` **보내는 내용** / `crash.preview.caption` **보내는 내용에는 채널 이름이나 네이버 로그인 정보가 들어가지 않아요.** / `crash.banner.body.sent` **이 기록을 관리자에게 보냈어요.** | 문구표 부록 E-11·E-12·E-13(초안, 개정 25 ②). 펼침 제목은 §6.2 명사구(`about.preview.title`과 같은 꼴), caption은 §11 신뢰 문장 한 문장. `crash.banner.body.sent`는 송신 상태 보냄 ∧ 자동 꺼짐일 때만(미정·실패는 `local`·`auto` 그대로), `app.md` 구현 중 변경 503 |
-| (신설, f7 F7-M3) 카드 인라인 예약·예약 행 | — | `card.schedule` **다운로드 예약**(카드 바닥 줄, 펼침을 여는 단추라 `…` 없음) / `schedule.group` **다운로드 시작 시각**(펼침 그룹 이름) / `schedule.hour` **시** · `schedule.minute` **분**(시각 칸 이름, 설정 시간대 칸과 같은 키) / `schedule.confirm` **예약** / `schedule.collapse` **접기** / `schedule.startsAt` **시작 예정: {when}**(고른 시각이 다음 날일 때, `{when}` = `formatWhen`) / `job.scheduled` **예약됨 · {time}**(예약 대기 행 상태 조각, `{time}` = D49) / `action.startNow` **지금 다운로드**(예약 행 동작) / `job.scheduleMissed.body` **예약한 시각을 놓쳐 시작하지 못했어요.**(놓친 예약 행 본문) / `a11y.schedule.started` **예약한 다운로드를 시작했어요**(대상 없는 낭독, 같은 틱 여러 작업은 한 번, terms.json allow) | `patterns.md` §3.2·§6.5, UI 개편 문구표 C-f7-2·5·6·7·8·9·11·14·15, app.md 구현 중 변경 401 |
-| (신설, f5 F5-M2) 받을 때마다 저장 폴더 묻기 | — | `settings.askFolder` **다운로드할 때마다 저장 폴더 묻기** / `settings.askFolder.help` **카드에서 다운로드를 누를 때만 물어요. 고른 폴더는 그 다운로드에만 쓰고 기본 저장 폴더는 바뀌지 않아요.** / `pickFolder.askTitle` **저장 폴더 고르기**(묻기 폴더 창 제목, macOS는 안내 글) / `card.askFolder.once` **이번 다운로드만 이 폴더에 저장해요.**(묻기로 고른 폴더를 든 채 멈춘 카드, 그 폴더 ≠ 기본 저장 폴더일 때 폴더 줄 아래) | `patterns.md` §6.5·§14.4, `platform.md` §16, UI 개편 문구표 C-f5-1~4 |
+| (신설, f7 F7-M3) 다운로드 창의 예약·예약 행 | — | `card.schedule` **다운로드 예약**(시작 시점이 예약일 때 창의 주 단추) / `schedule.hour` **시** · `schedule.minute` **분**(시각 칸 이름, 설정 시간대 칸과 같은 키) / `schedule.confirm` **예약**(시작 시점의 선택지) / `schedule.startsAt` **시작 예정: {when}**(고른 시각이 다음 날일 때, `{when}` = `formatWhen`) / `job.scheduled` **예약됨 · {time}**(예약 대기 행 상태 조각, `{time}` = D49) / `action.startNow` **지금 다운로드**(예약 행 동작) / `job.scheduleMissed.body` **예약한 시각을 놓쳐 시작하지 못했어요.**(놓친 예약 행 본문) / `a11y.schedule.started` **예약한 다운로드를 시작했어요**(대상 없는 낭독, 같은 틱 여러 작업은 한 번, terms.json allow) | `patterns.md` §3.2·§6.5, UI 개편 문구표 C-f7-2·5·6·7·8·9·11·14·15, app.md 구현 중 변경 401 |
+| (신설, f5 F5-M2) 받을 때마다 저장 폴더 묻기 | — | `settings.askFolder` **다운로드할 때마다 저장 폴더 묻기** / `settings.askFolder.help` **다운로드 창에서 다운로드를 누를 때만 물어요. 고른 폴더는 그 다운로드에만 쓰고 기본 저장 폴더는 바뀌지 않아요.** / `pickFolder.askTitle` **저장 폴더 고르기**(묻기 폴더 창 제목, macOS는 안내 글) / `card.askFolder.once` **이번 다운로드만 이 폴더에 저장해요.**(묻기로 고른 폴더를 든 채 멈춘 창, 그 폴더 ≠ 기본 저장 폴더일 때 폴더 줄 아래) | `patterns.md` §6.5·§14.4, `platform.md` §16, UI 개편 문구표 C-f5-1~4 |
 | (신설, f4 F4-M2) 설정 › 알림 절 | — | `settings.notifications` **알림**(절 제목) / `settings.notifyCompleted` **다운로드를 마치면 알리기** / `settings.notifyProblems` **다운로드를 마치지 못하거나 멈추면 알리기** / `settings.notifications.help` **앱 창이 앞에 없을 때의 알림과 아이콘 깜빡임만 꺼져요. 목록의 상태와 앱 안 알림은 그대로예요.**(두 스위치가 함께 쓰는 한 줄, 둘 다 같은 `aria-describedby`) | `patterns.md` §14.4, §14 표의 따르는 스위치, UI 개편 문구표 C-f4-1·2·3·5. 설정 이름은 `-기` 명사구(§스위치). OS별 이름(작업 표시줄·Dock)을 쓰지 않고 일반어(아이콘 깜빡임)로 적는다(DC9) |
 | (신설, f7 F7-M5) 시간대별 속도 제한 | — | `settings.rateWindow` **시간대별 속도 제한** / `settings.rateWindow.help` **앱이 켜져 있을 때만 적용돼요. 컴퓨터가 잠들어 있으면 예약한 다운로드도 시작하지 못할 수 있어요.** / `settings.rateWindow.limit` **이 시간대의 최대 속도** / `schedule.hour` **시** / `schedule.minute` **분**(시각 칸 단위 라벨, 카드 예약 펼침과 같은 키) / `job.group.rateWindowActive` **시간대 속도 제한 적용 중**(설정 값 행 아래·받는 중 그룹 머리 옆) / `a11y.rateWindow.on` **시간대 속도 제한을 적용했어요** / `a11y.rateWindow.off` **시간대 속도 제한이 끝났어요**(대상 없는 낭독, terms.json allow). 시작·끝 라벨은 값이 같은 `range.start`·`range.end`(DC11) | `patterns.md` §14.4, UI 개편 문구표 C-f7-1·2·3·4·10·14, app.md 구현 중 변경 200 |
 | (신설, f7 F7-M4) 예약만 남은 채 창 닫기(D1 예약 판) | — | `dialog.closeScheduled.title` **예약한 다운로드를 두고 닫을까요?** / `dialog.closeScheduled.body` **예약한 다운로드 {n}개는 앱이 켜져 있을 때만 시작해요.** / `dialog.closeScheduled.keep` **창 열어 두기**(안전 쪽 = 채움 = 첫 포커스, §5.3) / 실행 쪽은 `common.close` **닫기**(회색 테두리) | `patterns.md` §1.1, UI 개편 문구표 C-f7-12, DC-F7.8, app.md 구현 중 변경 412 |
 | (신설, f6 F6-M4) 모두 마친 뒤 동작 | — | `afterDone.label` **다운로드를 모두 마치면**(목록 제목 줄 Select 라벨) / `afterDone.none` **아무것도 안 하기** · `afterDone.sleep` **컴퓨터 잠재우기** · `afterDone.shutdown` **컴퓨터 끄기** / `platform.mac.afterDoneReason` **macOS에서는 아직 잠재우기와 끄기를 고를 수 없어요.** · `platform.linux.afterDoneReason` **이 컴퓨터에서 앱이 쓸 수 없는 항목은 꺼 두었어요.**(이유 줄) / `afterDone.status.sleep` **모두 마치면 컴퓨터를 잠재움** · `afterDone.status.shutdown` **모두 마치면 컴퓨터를 끔**(상태 줄) / `afterDone.failed.sleep` **컴퓨터를 잠재우지 못했어요** · `afterDone.failed.shutdown` **컴퓨터를 끄지 못했어요** + `afterDone.failed.body` **앱은 켜진 채로 있어요.**(실행 실패 인라인 안내) / `dialog.afterDoneSleep.title` **컴퓨터를 잠재울까요?** · `dialog.afterDoneShutdown.title` **컴퓨터를 끌까요?** / `dialog.afterDoneSleep.body` **다운로드를 모두 마쳤어요. {time} 뒤 컴퓨터를 잠재워요.** · `dialog.afterDoneShutdown.body` **다운로드를 모두 마쳤어요. {time} 뒤 컴퓨터를 꺼요.** / `dialog.afterDone.keep` **켜 두기** · `dialog.afterDone.extend` **더 기다리기** / `a11y.afterDone.start.sleep` **{time} 뒤 컴퓨터를 잠재워요** · `a11y.afterDone.start.shutdown` **{time} 뒤 컴퓨터를 꺼요** · `a11y.afterDone.remaining` **{time} 남았어요** · `a11y.afterDone.cancelled` **컴퓨터를 켜 두었어요** · `a11y.afterDone.extended` **{time} 더 기다려요** · `a11y.afterDone.autoStopped` **새 다운로드가 시작돼 기다리기를 멈췄어요**(대상 없는 낭독, terms.json allow) | `patterns.md` §5.2·§6.3·§6.4, UI 개편 문구표 C-f6-1~4·6~9·11·13~15(D9 키는 DC5 `dialog.<한 마디>.title` 꼴로 `afterDoneSleep`·`afterDoneShutdown`), ADR-0601, app.md 구현 중 변경 601 |
 | 지운 키(단계 (c)) | `url.hintExample` `conflict.partial` `list.empty.body` `job.word.*` `job.phase.resolving`·`finalizing` `job.pausedNoBytes` `job.interruptedNoBytes` `job.interrupted` `job.skipped` `job.skippedMeanwhile` `action.openFolder` `auth.offline.badge` `account.lastVerified` `auth.logout` `update.later` `card.close` `card.cancel` `filename.ext` | 새 키로 옮기고 참조가 사라져 지웠다(`design-copy` DC11) | 위 행들 |
+| 지운 키(채널 홈) | `platform.mac.paste` `platform.other.paste` `url.pasteHint` `recent.title` `recent.reopen` `card.title` `schedule.group` `schedule.collapse` `range.length.label` `range.lengthSize.label` `range.wholeLength.label` `range.wholeLengthSize.label` `range.whole.label` `range.edit.label` `range.clear.label` `range.summary.label` `range.applied.body` `range.appliedWhole.body` `range.cleared.body` `rangeEditor.title` `rangeEditor.context.label` `rangeEditor.apply.label` `rangeEditor.discard.title` `rangeEditor.discard.body` `rangeEditor.discard.confirm` `rangeEditor.discard.keep` `rangeEditor.track.audio.label` `rangeEditor.fit.label` `watch.toggle` `filename.willSaveAs` `a11y.reopen` `a11y.removeRecent` `dialog.legacy.item.recent` | 최근 영상 목록, 홈에 펼치던 영상 카드, 구간 편집 화면이 없어졌다 | ADR-0807, ADR-0809 |
 
 ### 15.2 `errors.ts`(코드별 L0, L1)
 
@@ -1105,7 +1091,7 @@
 3. **`opensWindow`(DC5)에 8번째 항목 "네이버 로그인 정보 다시 넣기"를 더했다.** §15.1·§15.2가 `action.reenterCookies` 라벨을 `…`로 끝내는데 §5.2의 7개 목록에는 없다.
 4. **용어 정규식 보정.** 라이브 `라이브(?! 주소)`(§15.2 `invalidUrl` 본문), 인증 `(?<!성인 )인증`, 폴더 열기 `(?<!설정 )(?<!로그 )폴더 열기`, 정지 `(?<!일시)정지`, 다시 받기 `(?<!처음부터 )다시 받기`. 기록·삭제·이전·확인·쿠키 등 맥락 의존 용어는 `null`이라 기계 검사에서 뺀다.
 5. **감탄사(DC4)는 와·아·헉·앗·이런·어라가 문장 맨 앞이고 뒤에 쉼표·느낌표·마침표가 올 때만 잡는다**(조사와 겹치는 오탐 방지). **DC2 상태 키 해요체**는 `.status.` 포함 키와 `list.group.*`에서 `[어아여해예에네돼워려나]요` 어미를 잡는다(`곧 끝나요` 예외). "`어요` 0개"로는 `곧 시작해요`가 안 잡혀 넓혔다.
-6. **DC12 a11y 어순은 값이 `‘{`로 시작하는지 본다.** §10의 `a11y.progress`("{percent}퍼센트 …")는 `terms.json` allow 항목으로 예외다. allow는 명세 문구가 자기 규칙에 걸리는 곳 다섯이다: `url.pasteHint`의 `{paste}로`, `settings.cookie.howto.step3`의 `애플리케이션`, `step4`의 `{cookieA}와`·`{cookieB}의`, 위 `a11y.progress`. step3·step4 키 이름은 §15.1이 `step3`·`step4`로만 적어 붙인 추정치다. (d)에서 실제 키에 맞춘다.
+6. **DC12 a11y 어순은 값이 `‘{`로 시작하는지 본다.** §10의 `a11y.progress`("{percent}퍼센트 …")는 `terms.json` allow 항목으로 예외다. allow는 명세 문구가 자기 규칙에 걸리는 곳 넷이다: `settings.cookie.howto.step3`의 `애플리케이션`, `step4`의 `{cookieA}와`·`{cookieB}의`, 위 `a11y.progress`. step3·step4 키 이름은 §15.1이 `step3`·`step4`로만 적어 붙인 추정치다. (d)에서 실제 키에 맞춘다.
 7. **DC10(문서 키 ↔ deck)은 §15의 "새 키·문구" 열에서 `` `키` **값** `` 쌍만 비교한다.** `patterns.md`·`web.md`의 백틱 키는 코드 블록 밖에서, 마지막 마디가 title·body·help·label·a11y이거나 §15 표에 나온 키일 때만 deck에 있는지 본다. §15 문단에 적힌 지운 키(`auth.pending.code` 등)는 문서가 아는 키로 세지 않는다. 그래서 (d) 전의 (a)에서는 DC10 허용 항목이 112개다(content 43·patterns 40·web 25).
 8. **DC11은 식별자만인 값(확장자 `.mp4`, 대문자 상수 `NID_AUT`, 점 경로)을 정의로 쓰고, 제품 이름(macOS)은 아니다.** 접미 금지 목록은 `tip`·`why`·`danger`·`word`·`NoBytes`·`lead`다. **DC6 공통 상수**(NOTICE_UNOFFICIAL·NOTICE_SHORT·skipLink·copyright·`app.title`↔`siteName`)는 한쪽에만 있으면 건너뛴다. DC3·DC7은 코드에 박지 않고 `terms.json`의 `id`·`pattern` 항목이다.
 9. **(d)로 넘기는 문서 불일치.** (가) `web.md`가 적은 `adminOnly.title`·`badFormat.title`·`retryLater.body`·landing.contact(2026-12-25 지움)가 §15에 없다(§15에 더하거나 web.md를 고친다. 지금은 DC10 허용 항목). (나) `settings.about.checkFailed.help`와 `update.failed.help`가 같은 값("지금 버전은 계속 쓸 수 있어요.")이라 둘 다 deck에 들어오면 DC11 중복이 된다. §2 "같은 문구는 키 하나"에 따라 한 키로 합친다(지금은 DC10 허용 항목이 덮는다). 허용 항목은 (d)에서 사라지고 `design.allow_entries`가 줄어든다.

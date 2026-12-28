@@ -77,8 +77,6 @@ export type * from "./ProgressDto";
 export type * from "./QualityDto";
 export type * from "./RateWindowDto";
 export type * from "./RateWindowPatch";
-export type * from "./RecentKind";
-export type * from "./RecentVodDto";
 export type * from "./RelinkResultDto";
 export type * from "./RequestKind";
 export type * from "./ResolvedDto";

@@ -86,9 +86,9 @@
         const button = back ? document.querySelector<HTMLElement>(`[data-view-button="${from}"]`) : null;
         if (button) button.focus();
         else viewEntryTarget(v)?.focus();
-        // 주소 줄이 위에 붙는(sticky) 넓은 레이아웃: 칸은 늘 보이는데 Chromium은 붙기 전 자리로 스크롤을 옮긴다.
+        // 탭 줄이 위에 붙는(sticky) 넓은 레이아웃: 칸은 늘 보이는데 Chromium은 붙기 전 자리로 스크롤을 옮긴다.
         // 그 자리에서는 복원한 스크롤을 다시 쓴다(T06.2 ±1px). 좁은 레이아웃(sticky 풀림)은 포커스가 옮긴 스크롤을 따른다(Z6)
-        const bar = document.querySelector('.main .urlbar, .main .home-ctl');
+        const bar = document.querySelector('.main .home-ctl');
         if (mainEl && bar && getComputedStyle(bar).position === 'sticky') mainEl.scrollTop = scrolls[v];
       } else if (!target) settingsEntryTarget()?.focus();
     });
@@ -171,7 +171,7 @@
         if (gone) f();
         else offs.push(f);
       });
-    // 다운로드 창(구간 편집 화면)이나 대화상자가 떠 있는 동안은 무시한다: 창 뒤의 화면이 바뀌어 초안이 사라진다(range-editor.md RE15)
+    // 다운로드 창이나 대화상자가 떠 있는 동안은 무시한다: 창 뒤의 화면이 바뀌어 초안이 사라진다(range-editor.md RE15)
     const busy = () => ui.downloadOpen || modalLayerDepth() > 0;
     listen(onMenuSettings(() => !busy() && ui.goSettings()));
     listen(onMenuAbout(() => !busy() && ui.goSettings({ about: true })));

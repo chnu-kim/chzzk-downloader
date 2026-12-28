@@ -257,7 +257,7 @@ export function loadModel(root) {
       if (!Array.isArray(row) || row.length !== 3 || typeof row[0] !== 'string' || typeof row[1] !== 'string') throw new Error(`${where}: [전경, 바탕, 최소] 모양이 아니다`);
       checkNum(row[2], `${where}[2]`);
       if (row[2] <= 0) throw new Error(`${where}: 최소 대비는 0보다 크다`);
-      // 바탕은 "바탕+덮개"로 알파 색 덮개를 바탕 위에 합성한 색을 쓸 수 있다(예: surface-pressed+range-dim)
+      // 바탕은 "바탕+덮개"로 알파 색 덮개를 바탕 위에 합성한 색을 쓸 수 있다(예: surface-pressed+scrim)
       const names = [row[0], ...row[1].split('+')];
       if (names.length > 3) throw new Error(`${where}: 바탕 합성은 "바탕+덮개" 둘뿐이다`);
       for (const n of names) {
@@ -465,9 +465,9 @@ function readText(root, rel) {
 export const WORKER_UI_DROP = [
   'spinner', 'spinner-sm', 'icon-btn', 'icon-btn-sm', 'switch', 'radiogroup', 'radiogroup-inline',
   'choice', 'choice-label', 'choice-tail', 'choice-description', 'choice-trailing',
-  'menu-wrap', 'menu', 'menu-item', 'menu-separator', 'fullsheet', 'fullsheet-context', 'scrim', 'dialog', 'dialog-body',
+  'menu-wrap', 'menu', 'menu-item', 'menu-separator', 'scrim', 'dialog', 'dialog-body',
   'notice-toast', 'toaster', 'progress', 'skeleton', 'skeleton-half', 'skeleton-line', 'skeleton-title', 'skeleton-control', 'skeleton-row',
-  'drop-overlay', 'drop-label', 'editor-controls', 'editor-cluster', 'editor-now', 'editor-total',
+  'drop-overlay', 'drop-label',
   'toolbar', 'toolbar-end', 'toolbar-title', 'fieldrow', 'fieldrow-actions', 'fieldrow-label', 'fieldrow-value', 'fieldrow-help',
   // 사이트 개편 2회차(css-unused-components): 웹 마크업에 한 번도 나오지 않는 나머지 앱 컴포넌트
   'icon-md', 'btn-label', 'btn-ghost', 'edge-start', 'edge-end', 'field-wrap', 'select-wrap', 'select', 'select-value', 'select-size', 'select-list', 'select-option',

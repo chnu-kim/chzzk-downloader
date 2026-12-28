@@ -411,10 +411,10 @@ test('mdLiteral: 표지·링크 주소·이미지 이름을 떼고 글자만 남
 // ---------------------------------------------------------------------------
 
 test('terms.json allow: 키와 말이 맞는 위반만 건너뛴다', () => {
-  const seed = ko("  'url.pasteHint': '{paste}로 붙여넣으면 바로 불러와요',\n  'other.hint': '{paste}로 붙여넣어요',");
+  const seed = ko("  'download.nameTail': '{tail}가 붙어요',\n  'other.hint': '{tail}가 붙었어요',");
   const v = run(seed);
-  assert.ok(!has(v, 'DC3', '{paste}로 붙여넣으면 바로 불러와요'));
-  assert.ok(has(v, 'DC3', '{paste}로 붙여넣어요'));
+  assert.ok(!has(v, 'DC3', '{tail}가 붙어요'));
+  assert.ok(has(v, 'DC3', '{tail}가 붙었어요'));
 });
 
 test('문서 원천의 앱 버튼 인용: 말줄임 라벨([변경…])은 통과, 앱에 말줄임 판만 있는데 떼면 DC5, 말줄임 없는 판도 있으면 통과', () => {
@@ -752,9 +752,9 @@ test('T26.2: 생방송 키에 \'다운로드\'가 있으면 잡히고, 묶음에
 });
 
 test('T38.2: watch.*에 \'프리뷰\'·\'재생\'·붙여 쓴 \'미리보기\'가 있으면 잡힌다', () => {
-  assert.deepEqual(watchTermViolations(entryDeck([['watch.toggle', '미리 보기'], ['watch.start.label', '영상 보기']])), []);
+  assert.deepEqual(watchTermViolations(entryDeck([['watch.player.a11y', '미리 보기'], ['watch.start.label', '영상 보기']])), []);
   for (const bad of ['프리뷰', '재생', '미리보기']) {
-    assert.equal(watchTermViolations(entryDeck([['watch.toggle', bad]])).length, 1, bad);
+    assert.equal(watchTermViolations(entryDeck([['watch.player.a11y', bad]])).length, 1, bad);
   }
   assert.deepEqual(watchTermViolations(entryDeck([['job.open', '재생']])), []);
 });

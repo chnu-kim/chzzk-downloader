@@ -405,10 +405,7 @@ function unusedVocab(vocabSrc: string, sources: string[]): string[] {
 test('T25.2: vocab.ts 값은 모두 앱 코드에서 쓰인다(음성: 안 쓰이는 값을 넣은 합성 vocab은 걸린다)', () => {
   const sources = appSources(LIB_DIR);
   expect(sources.length).toBeGreaterThan(50);
-  // 안내 층(guide/GuideLayer.svelte)이 아직 말풍선(Callout)을 그리지 않아 그 어휘 하나만 비어 있다.
-  // 앱이 <Callout>을 쓰기 시작하면 예외가 저절로 사라져 다시 0개를 요구한다
-  const pending = sources.some((s) => /<Callout[\s/>]/.test(s)) ? [] : ['CALLOUT_ENTRY:announce'];
-  expect(unusedVocab(readFileSync(VOCAB_TS, 'utf8'), sources)).toEqual(pending);
+  expect(unusedVocab(readFileSync(VOCAB_TS, 'utf8'), sources)).toEqual([]);
   const synthetic = "export const SYNTH_VARIANT = ['primary', 'never-used-synthetic-value'] as const;";
   expect(unusedVocab(synthetic, sources)).toEqual(['SYNTH_VARIANT:never-used-synthetic-value']);
 });

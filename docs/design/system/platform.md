@@ -170,7 +170,7 @@
 | 표기(macOS) | 기호만, 더하기 없음: `⌘V` `⌘↩` `⌘,` `⇧⌘Z` `⌃⌘F`. 수식 순서 ⌃ ⌥ ⇧ ⌘ | HIG keyboards 표준 표기(v-desk §2.3 "⌘Q, ⌘W, ⌘M, ⌘H, ⌥⌘H, ⌘,, ⌘Z, ⇧⌘Z, ⌘?, ⌃⌘F") | `frontend`(`formatShortcut` 골든) |
 | 표기(Windows·Linux) | 이름 + `+`: `Ctrl+V` `Ctrl+Enter` `Ctrl+,` `Ctrl+Shift+Z` [잠정] 확인: Microsoft 스타일 가이드 원문(이번 조사에서 열람 없음) | Windows 관례(판단). 틀리면 `formatShortcut` 한 곳만 바뀐다 | `frontend` 골든 |
 | 위치 | 단축키 표기는 **보조 힌트**다. `<kbd>`(`--text-caption` 12px, `--radius-badge`)를 단추 **밖** 바로 뒤 형제(`.kbd-hint`, `aria-hidden`)나 힌트 문장 안에 둔다(버튼 이름이 "받기"로 남는다). 단추에는 툴팁 `{label}({key})`(`shortcut.hint.label`)와 `aria-keyshortcuts`(`Control+Enter`/`Meta+Enter` 꼴)를 단다. 도움말 `/help#shortcuts`가 전체 표다(DC-08, ADR-0054) | brief §6.7-7, app.md 구현 중 변경 44(라)·152 | `frontend`(접근 이름·골든 3 OS 테스트) |
-| 힌트 문장 | `url.pasteHint` "{paste}로 붙여넣으면 바로 불러와요"의 `{paste}`를 §20 표의 표기(`⌘V` / `Ctrl+V`)로 채운다. 쿠키 안내의 `{devtools}`도 같다(`⌥⌘I` / `F12`) | judgment §2.2-2, `content.md` §15.1 | `design-copy` DC9(OS 문자열은 분기 객체에만) |
+| 안내 문장 | 쿠키 안내의 `{devtools}`를 §20 표의 표기로 채운다(`⌥⌘I` / `F12`) | judgment §2.2-2, `content.md` §15.1 | `design-copy` DC9(OS 문자열은 분기 객체에만) |
 | macOS 메뉴 가속키 | 메뉴에 `⌘,`가 있으면 AppKit이 먼저 소비해 웹뷰 `keydown`이 오지 않는다 → 설정은 `on_menu_event` → 프런트 이벤트 경로. Windows·Linux는 `keydown`. 두 경로가 동시에 오지 않는다 [잠정] 확인: §21 M8 | g-shell §4.3 | `tauri`(IPC: 메뉴 이벤트 → `menu-settings`) |
 | IME 중 키 | 모든 창·문서 수준 `keydown`은 첫 줄에서 `isImeKey(e)`를 본다(§17) | `G-IME-R4` | `frontend`, `design-lint`(확장 요청) |
 
@@ -572,7 +572,7 @@ OS별로 **달라지는 모든 것**은 이 표에 있다. 여기 없는 것은 
 | 설정·자격증명 폴더(정보 화면 표시) | `~/Library/Application Support/io.github.chnu-kim.chzzk-downloader` | `%APPDATA%\VOD Clip Downloader` [잠정] | `~/.local/share/io.github.chnu-kim.chzzk-downloader` [잠정] | CLAUDE.md(macOS 실측), Windows는 app.md 구현 중 변경 973(옛 폴더를 못 옮긴 실행은 `%APPDATA%\io.github.chnu-kim.chzzk-downloader`), Linux는 Tauri `PathResolver` 규칙(`G-INSTALL-R9`) | `rust`(경로 함수 골든 3 OS) |
 | 로그 폴더 | `~/Library/Logs/io.github.chnu-kim.chzzk-downloader` | `%LOCALAPPDATA%\VOD Clip Downloader\logs` [잠정] | `~/.local/share/…/logs` [잠정] | app.md 구현 중 변경 10(macOS 실측)·967(Windows) | `rust` |
 | `Mod` 키·표기, `{paste}` | ⌘, 기호 표기(`⌘V`) | Ctrl, `Ctrl+V` | Ctrl, `Ctrl+V` | §6 | `frontend` 골든 |
-| 타임라인 확대 수식 키 `{mod}`(구간 편집 화면 안내 줄, RE-4) | `⌘`(⌘+휠) | `Ctrl`(Ctrl+휠) | `Ctrl` | §20, range-editor.md §7.3 | `frontend` 골든(`platform.test.ts`) |
+| 타임라인 확대 수식 키 `{mod}`(다운로드 창의 구간 안내 줄) | `⌘`(⌘+휠) | `Ctrl`(Ctrl+휠) | `Ctrl` | §20, range-editor.md §7.3 | `frontend` 골든(`platform.test.ts`) |
 | 스위치 상태 글자 `켬`/`끔`(스위치 왼쪽, `aria-hidden`) | 없음 | **있음** | 없음 | DC-21 21-5, ADR-0052(Windows 설정 토글 실물. Linux GNOME은 1a 미조사) | `frontend`(`inputs.test.ts`), `e2e-web`(`forms.spec.ts`) |
 | 플랫폼을 모를 때(첫 `app_info` 전) | OS 전용 행·글자를 그리지 않는다(자리도 없음) | 같음 | 같음 | DC-24 24-3, ADR-0053 | `frontend`(`settings.test.ts`), 하네스 `layout/os-row` |
 | `{devtools}`(쿠키 안내) | `⌥⌘I` | `F12` | `F12` | `content.md` §15.1 `settings.cookie.howto.step2` | `frontend` 골든, `design-copy` DC9 |

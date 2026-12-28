@@ -1,4 +1,4 @@
-// 미리보기 세션 수명(preview.md PV14, range-editor.md RE-2). WatchPanel에서 떼어 낸 것이고 동작은 그대로다.
+// 미리보기 세션 수명(preview.md PV14, range-editor.md RE-2).
 // 단계는 closed·idle·opening·ready·failed 다섯. `watch_open`/`watch_close`와 hls.js 붙이기·떼기, 늦게 온 결과 버리기(`#attempt`),
 // 포커스 판단을 부르는 쪽에 돌려주는 콜백이 전부다. 세션 ID와 hls 인스턴스는 밖으로 내지 않는다(서명 주소는 프런트에 오지 않는다,
 // 밖에 보이는 값은 Rust가 만든 `watch:` 주소 `src`와 단계뿐).

@@ -32,8 +32,7 @@ use chzzk_core::{
 use crate::backend::Backend;
 use crate::dto::{
     EnqueueRequest, FileNameTemplatePreview, GuideAnswer, JobDto, LegacyCandidate, LegacyImportDto,
-    Nullable, RateWindowDto, RateWindowPatch, RecentVodDto, ResolvedDto, SettingsDto,
-    SettingsPatch,
+    Nullable, RateWindowDto, RateWindowPatch, ResolvedDto, SettingsDto, SettingsPatch,
 };
 use crate::error::AppError;
 use crate::jobs::ContentFacts;
@@ -526,9 +525,6 @@ impl SettingsService {
                 if let Some(f) = last_ask {
                     s.last_ask_folder = f;
                 }
-                if let Some(url) = &patch.remove_recent {
-                    s.recent_vods.retain(|v| &v.url != url);
-                }
             })
             .map_err(|e| AppError::settings_write(&e, &self.store.path()))?;
         if let Some(c) = new_client {
@@ -762,7 +758,6 @@ impl SettingsService {
         remove_marker(&self.legacy_marker);
         answered();
         Ok(Some(LegacyImportDto {
-            recent_count: 0,
             has_cookies,
             warnings,
         }))
@@ -883,8 +878,6 @@ impl SettingsService {
             use_naver_cookies: s.use_naver_cookies && self.sending_cookies(),
             naver_cookies_saved: matches!(self.creds.load(), Ok(Some(_))),
             last_quality_label: s.last_quality_label.clone(),
-            last_url: s.last_url.clone(),
-            recent_vods: s.recent_vods.iter().map(RecentVodDto::from).collect(),
             segment_concurrency: s.segment_concurrency,
             max_parallel_downloads: s.max_parallel_downloads,
             auto_resume_interrupted: s.auto_resume_interrupted,
@@ -1108,8 +1101,6 @@ fn find_candidate(dir: &Path) -> Option<Candidate> {
             dir: dir.to_path_buf(),
             dto: LegacyCandidate {
                 dir: path_string(dir),
-                // 최근 영상은 옮기지 않는다
-                recent_count: 0,
                 // 아래 두 값은 `legacy_candidate()`가 저장 상태에 맞춰 다시 정한다
                 has_cookies: li.cookies.is_some(),
                 cookies_off: li.cookies.is_some() && !li.settings.use_naver_cookies,

@@ -2,8 +2,8 @@
 
 use chzzk_core::{
     ContentKind, ContentMeta, ContentRef, DuplicatePolicy, LegacyImport, NaverCookies, PdRep,
-    Phase, Platform, PlaybackKind, Progress, Quality, RecentKind, RecentVod, Resolved, Source,
-    TextScale, Theme, UserSettings,
+    Phase, Platform, PlaybackKind, Progress, Quality, RecentVod, Resolved, Source, TextScale,
+    Theme, UserSettings,
 };
 use chzzk_shell::auth::{AuthPhase, AuthReason, AuthStatus, Cause, OfflineInfo, PendingInfo};
 use chzzk_shell::dto::HelpId;
@@ -13,8 +13,8 @@ use chzzk_shell::dto::{
     GuideAnswer, GuideState, JobDto, JobEvent, JobStatus, LegacyImportDto, LibraryFileDto,
     LibraryFileState, LibraryLiveDto, LibraryOriginDto, LibraryRecordDto, LibraryRemoveStage,
     LiveEndDto, LiveEndReason, Nullable, OnExisting, Ownership, PhaseTs, PlaybackKindTs,
-    ProgressDto, QualityDto, RecentVodDto, RelinkResultDto, ResolvedDto, ScanResultDto,
-    SettingsPatch, WebPage, WindowFocusPayload,
+    ProgressDto, QualityDto, RelinkResultDto, ResolvedDto, ScanResultDto, SettingsPatch, WebPage,
+    WindowFocusPayload,
 };
 use chzzk_shell::{AppError, JobId, Stage};
 use serde_json::{Value, json};
@@ -800,8 +800,8 @@ fn legacy_import_dto_has_no_cookie_values() {
     let v = to_json(&LegacyImportDto::from(&l));
     assert_eq!(
         v,
-        json!({"recentCount": 0, "hasCookies": true, "warnings": ["평문 쿠키"]}),
-        "최근 영상은 옮기지 않는다"
+        json!({"hasCookies": true, "warnings": ["평문 쿠키"]}),
+        "최근 영상은 옮기지 않으므로 알리지도 않는다"
     );
     assert!(!v.to_string().contains("NIDSECRET"));
 }
@@ -1110,37 +1110,6 @@ fn app_info_json_carries_platform_and_appearance() {
 }
 
 #[test]
-fn recent_vod_dto_json_has_kind_and_date_or_null() {
-    let with = RecentVodDto::from(&RecentVod {
-        url: "u".into(),
-        title: "t".into(),
-        kind: Some(RecentKind::Rewind),
-        date: Some("2026-01-02".into()),
-    });
-    assert_eq!(
-        to_json(&with),
-        json!({"url":"u","title":"t","kind":"rewind","date":"2026-01-02"})
-    );
-    for (k, name) in [(RecentKind::Vod, "vod"), (RecentKind::Clip, "clip")] {
-        let v = to_json(&RecentVodDto::from(&RecentVod {
-            kind: Some(k),
-            ..RecentVod::default()
-        }));
-        assert_eq!(v["kind"], name);
-    }
-    // 옛 항목은 null(키는 남는다)
-    let old = RecentVodDto::from(&RecentVod {
-        url: "u".into(),
-        title: "t".into(),
-        ..RecentVod::default()
-    });
-    assert_eq!(
-        to_json(&old),
-        json!({"url":"u","title":"t","kind":null,"date":null})
-    );
-}
-
-#[test]
 fn settings_patch_and_enqueue_accept_new_fields() {
     let p: SettingsPatch =
         serde_json::from_value(json!({"textScale":"x-large","theme":"dark"})).unwrap();
@@ -1192,12 +1161,12 @@ fn web_page_and_window_focus_json() {
 }
 
 // ---------------------------------------------------------------------------
-// 화면 설정·최근 종류·OS의 TS 미러 변환(모든 변형)
+// 화면 설정·OS의 TS 미러 변환(모든 변형)
 // ---------------------------------------------------------------------------
 
 #[test]
 fn appearance_enum_conversions_cover_every_variant() {
-    use chzzk_shell::dto::{RecentKindTs, TextScaleTs, ThemeTs};
+    use chzzk_shell::dto::{TextScaleTs, ThemeTs};
 
     assert_eq!(TextScaleTs::from(TextScale::Default), TextScaleTs::Default);
     assert_eq!(TextScaleTs::from(TextScale::Large), TextScaleTs::Large);
@@ -1205,9 +1174,6 @@ fn appearance_enum_conversions_cover_every_variant() {
     assert_eq!(ThemeTs::from(Theme::System), ThemeTs::System);
     assert_eq!(ThemeTs::from(Theme::Light), ThemeTs::Light);
     assert_eq!(ThemeTs::from(Theme::Dark), ThemeTs::Dark);
-    assert_eq!(RecentKindTs::from(RecentKind::Vod), RecentKindTs::Vod);
-    assert_eq!(RecentKindTs::from(RecentKind::Rewind), RecentKindTs::Rewind);
-    assert_eq!(RecentKindTs::from(RecentKind::Clip), RecentKindTs::Clip);
     assert_eq!(OsDto::from(Platform::MacOs), OsDto::Macos);
     assert_eq!(OsDto::from(Platform::Windows), OsDto::Windows);
     assert_eq!(OsDto::from(Platform::Linux), OsDto::Linux);
@@ -1420,12 +1386,8 @@ fn help_id_set_matches_help_ids_json() {
 fn legacy_candidate_json_carries_cookies_off() {
     let v = to_json(&chzzk_shell::dto::LegacyCandidate {
         dir: "d".into(),
-        recent_count: 2,
         has_cookies: true,
         cookies_off: true,
     });
-    assert_eq!(
-        v,
-        json!({"dir":"d","recentCount":2,"hasCookies":true,"cookiesOff":true})
-    );
+    assert_eq!(v, json!({"dir":"d","hasCookies":true,"cookiesOff":true}));
 }

@@ -90,7 +90,7 @@ const MSG = {
   DX1: 'data-tauri-drag-region·titleBarStyle·hiddenTitle 금지',
   DX2: 'cursor: not-allowed 금지, cursor·user-select 선언은 전역 CSS에만',
   DX3: '<img·<a 에는 draggable="false"가 필요하다',
-  DX4: 'wheel·gesture·webkitmouseforce·contextmenu 리스너는 guards.ts(와 구간 편집 EditorTimeline.svelte)에만, 이름을 상수·배열로 넘겨도 같다(사용자 스크롤 감지 수동 휠은 reveal.ts에서 passive: true로만)',
+  DX4: 'wheel·gesture·webkitmouseforce·contextmenu 리스너는 guards.ts(와 다운로드 창의 EditorTimeline.svelte)에만, 이름을 상수·배열로 넘겨도 같다(사용자 스크롤 감지 수동 휠은 reveal.ts에서 passive: true로만)',
   DX5: 'pointer 미디어 쿼리·maxTouchPoints·navigator.platform·userAgent 금지(플랫폼은 Rust가 준다)',
   DX6: 'IME 조합 입력 처리 규칙 위반(isImeKey, Enter 분기, compositionend + setTimeout)',
   DX7: 'navigator.clipboard.readText( 금지',

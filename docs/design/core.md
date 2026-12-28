@@ -985,4 +985,4 @@ tokio    = { version = "1.53.2", features = ["net", "test-util"] }
     - **`read_duration(path)`**: `mvhd`의 길이만 읽는다. `read_tags`는 `udta`가 없으면 `None`이라 정보 넣기를 끈 녹화의 길이를 알 수 없다.
     - **`naming::parse_range_suffix`·`split_range_suffix`**: 이름의 구간 꼬리를 도로 읽는다. `range_suffix`와 왕복하는 것을 시험으로 고정한다.
     - **`Chzzk::video_meta(video_no)`**: 재생 정보를 보지 않고 영상 정보만 준다. `resolve`는 재생 정보가 없으면(성인·권한) 실패하기 때문이다. 요청은 하나이고 쿠키는 `resolve`와 같이 설정대로다.
-    - **`UserSettings.guide`(`Option<Guide>`)·`guide_tip_seen`**: 키가 없으면 `None`이고 첫 값은 셸이 정한다. 모르는 값은 `Done`으로 읽는다. `recent_vods`·`last_url`은 읽기와 칸만 남는다(낮은 버전으로 되돌려도 파일이 깨지지 않게).
+    - **`UserSettings.guide`(`Option<Guide>`)·`guide_tip_seen`**: 키가 없으면 `None`이고 첫 값은 셸이 정한다. 모르는 값은 `Done`으로 읽는다. `recent_vods`·`last_url`은 읽기와 칸만 남는다(낮은 버전으로 되돌려도 파일이 깨지지 않게). 새로 쓰던 `add_recent_vod`·`add_recent_vod_in`은 부르는 곳이 없어 지웠다.

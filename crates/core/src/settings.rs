@@ -45,10 +45,6 @@ pub const MIN_RATE_LIMIT_BPS: u64 = 1_000_000;
 /// 설계 와이어프레임(chat.md §5.4)이 고른 값인 영상 플레이어용 `.ass`를 쓴다. 바꿀 때는 이 상수 하나만 고친다.
 pub const DEFAULT_CHAT_SUBTITLE: SubtitleFormat = SubtitleFormat::Ass;
 
-/// 최근 VOD 제목 길이 상한(문자 수). 넘으면 47자 + `...`.
-const RECENT_TITLE_MAX_CHARS: usize = 50;
-const RECENT_TITLE_KEEP_CHARS: usize = 47;
-
 /// 사용자 설정.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -515,45 +511,6 @@ where
     ))
 }
 
-/// 최근 VOD에 넣는다. 같은 URL은 지우고 맨 앞에 넣은 뒤 5개로 자른다. `last_url`도 바꾼다.
-///
-/// 제목이 50자(char)를 넘으면 47자 + `...`(spec §7.2, 바이트로 잘라 한글이 깨지던 버그 수정).
-pub fn add_recent_vod(s: &mut UserSettings, url: &str, title: &str) {
-    add_recent_vod_with(s, url, title, None, None);
-}
-
-/// `add_recent_vod`에 종류·날짜를 함께 적는다(최근 영상 둘째 줄 "{kind} · {date}").
-pub fn add_recent_vod_with(
-    s: &mut UserSettings,
-    url: &str,
-    title: &str,
-    kind: Option<RecentKind>,
-    date: Option<&str>,
-) {
-    let title = if title.chars().count() > RECENT_TITLE_MAX_CHARS {
-        let mut t: String = title.chars().take(RECENT_TITLE_KEEP_CHARS).collect();
-        t.push_str("...");
-        t
-    } else {
-        title.to_string()
-    };
-    s.recent_vods.retain(|v| v.url != url);
-    s.recent_vods.insert(
-        0,
-        RecentVod {
-            url: url.to_string(),
-            title,
-            kind,
-            date: date
-                .map(str::trim)
-                .filter(|d| !d.is_empty())
-                .map(str::to_string),
-        },
-    );
-    s.recent_vods.truncate(MAX_RECENT_VODS);
-    s.last_url = Some(url.to_string());
-}
-
 /// 설정 저장소. 앱에 하나만 두고 모든 읽기·쓰기를 이것으로 한다.
 #[derive(Debug)]
 pub struct SettingsStore {
@@ -814,16 +771,21 @@ mod tests {
 
     #[test]
     fn camel_case_keys_round_trip() {
-        let mut s = UserSettings {
+        let s = UserSettings {
             download_folder: Some("/tmp/x".into()),
             use_naver_cookies: true,
             last_quality_label: Some("720p".into()),
             segment_concurrency: 6,
             max_parallel_downloads: 3,
             auto_resume_interrupted: true,
+            last_url: Some("https://chzzk.naver.com/video/1".into()),
+            recent_vods: vec![RecentVod {
+                url: "https://chzzk.naver.com/video/1".into(),
+                title: "제목".into(),
+                ..RecentVod::default()
+            }],
             ..Default::default()
         };
-        add_recent_vod(&mut s, "https://chzzk.naver.com/video/1", "제목");
         let v: serde_json::Value = serde_json::to_value(&s).unwrap();
         for k in [
             "schemaVersion",

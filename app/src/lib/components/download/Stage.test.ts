@@ -176,6 +176,19 @@ describe('실패', () => {
     expect(d.handle('end')).toHaveAttribute('aria-valuenow', '120');
   });
 
+  it('끊긴 까닭에 든 세션 주소를 화면·명령·기록 어디로도 넘기지 않는다', async () => {
+    const MARK = 'LEAK-MARK-9f3a';
+    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+    const { user } = await d.openDialog();
+    await d.watch(user);
+    const url = `watch://localhost/${MARK}/s/3`;
+    d.hls[0].emit('hlsError', { fatal: true, details: 'fragLoadError', url, frag: { url }, response: { url, code: 502 }, error: new Error(`failed ${MARK}`) });
+    await screen.findByRole('alert');
+    expect(document.body.innerHTML).not.toContain(MARK);
+    for (const cmd of ['watch_open', 'watch_close', 'open_content_page']) expect(JSON.stringify(d.sent(cmd))).not.toContain(MARK);
+    for (const log of logs) expect(JSON.stringify(log.mock.calls)).not.toContain(MARK);
+  });
+
   it('웹뷰가 읽지 못하는 영상이나 낯선 종류면 세션을 닫고 안내한다', async () => {
     vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
     mp4();

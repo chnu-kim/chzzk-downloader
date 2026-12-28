@@ -85,7 +85,6 @@
       <p>{t('dialog.legacy.body')}</p>
       <ul class="items">
         <li>{t('dialog.legacy.item.folder')}</li>
-        {#if c.recentCount > 0}<li>{t('dialog.legacy.item.recent', { n: formatCount(c.recentCount) })}</li>{/if}
         {#if c.hasCookies}<li>{t('dialog.legacy.item.cookies')}</li>{/if}
       </ul>
       {#if c.hasCookies && c.cookiesOff}<p class="note">{t('dialog.legacy.cookiesOff.help')}</p>{/if}

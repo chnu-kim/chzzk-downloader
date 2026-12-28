@@ -52,6 +52,9 @@ const tokenDefs = new Map();
 for (const m of block.matchAll(/(--[a-z][a-z0-9-]*):\s*([^;]+);/g)) if (!tokenDefs.has(m[1])) tokenDefs.set(m[1], m[2].trim());
 // 문서가 이력·비교로 언급하는 이름(옛 별칭은 단계 (c)에서 사라졌다)
 const legacyOk = new Set(['--p', '--success', '--success-ink', '--success-soft', '--icon-stroke-sm', '--fg-tertiary', '--bg-dark', '--muted', '--line', '--warn', '--box', '--ref-black-a8', '--bw-1', '--bw-2', '--hit-floor', '--action-gap', '--overlay-line', '--space-4', '--switch-travel', '--scroll-padding', '--text-hero', '--leading-hero', '--shadow-', '--z-', '--space-', '--text-', '--leading-', '--motion-', '--ref-', '--radius-', '--control-h', '--control-h-sm', '--control-h-lg', '--ref-gray-', '--ref-black-', '--ref-white-', '--', '--accent-', '--danger-', '--ref-white', '--control-', '--ref-blue-', '--ref-red-', '--ref-amber-', '--weight-', '--font-', '--icon-', '--switch-', '--gap-', '--row-h', '--x']);
+// ADR은 그때의 기록이라 고치지 않는다: 그 뒤 없앤 토큰·상수의 이름은 adr/ 안에서만 허용한다(채널 홈, ADR-0807·0809)
+const RETIRED = new Set(['--watch-max-h', 'RECENT_MAX', 'VIDEO_MIN_H']);
+const retired = (file, name) => file.startsWith('adr/') && RETIRED.has(name);
 const tokenPrefix = /^--(bg|surface|raised|track|fg|separator|border|accent|danger|warning|on|focus|scrim|shadow|font|weight|text|leading|space|edge|gap|radius|control|row|toolbar|hit|icon|switch|radio|progress|badge|content|reading|dialog|label|pct|watch|motion|ease|z|ref|p|success|dur|line|muted|warn|box|bw|action|overlay|scroll|x)(-|$)/;
 const numeric = (v) => { const m = v.match(/^(\d+(?:\.\d+)?)(px|ms)$/); return m ? m[1] : null; };
 for (const [file, text] of docs) {
@@ -59,7 +62,7 @@ for (const [file, text] of docs) {
     for (const m of l.matchAll(/`(--[a-z][a-z0-9-]*)`/g)) {
       const t = m[1];
       if (!tokenPrefix.test(t)) continue;
-      if (!tokenDefs.has(t) && !legacyOk.has(t) && !/legacy|옛 토큰|옛 이름|A 후보|a-worker|A-WORKER|초안|편집 전|지웠다|폐기|후보가 제안|이름을 바꿨|이름 바꿈/.test(l)) warn(file, i + 1, `foundations §13에 없는 토큰 ${t}`);
+      if (!tokenDefs.has(t) && !legacyOk.has(t) && !retired(file, t) && !/legacy|옛 토큰|옛 이름|A 후보|a-worker|A-WORKER|초안|편집 전|지웠다|폐기|후보가 제안|이름을 바꿨|이름 바꿈/.test(l)) warn(file, i + 1, `foundations §13에 없는 토큰 ${t}`);
     }
     // 이름 + 값: `--x` 440 또는 `--x`(440) 또는 `--x` 440px / `--x` 54 × `--y` 24
     for (const m of l.matchAll(/`(--[a-z][a-z0-9-]*)`\s*(?:\(|= |)\s*(\d+(?:\.\d+)?)(?:px|ms)?(?![\d.%:])/g)) {
@@ -80,7 +83,7 @@ const constOk = new Set(['AREA_SKIP', 'AREAS', 'NON_CODE', 'NON_CODE_GLOBS', 'LI
 for (const [file, text] of docs) {
   lines(text).forEach((l, i) => {
     for (const m of l.matchAll(/`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`/g)) {
-      if (!consts.has(m[1]) && !constOk.has(m[1]) && !/[A-Z]+_[A-Z]+\s*=|상수 이름|옛|초안/.test(l)) warn(file, i + 1, `foundations §14에 없는 상수 ${m[1]}`);
+      if (!consts.has(m[1]) && !constOk.has(m[1]) && !retired(file, m[1]) && !/[A-Z]+_[A-Z]+\s*=|상수 이름|옛|초안/.test(l)) warn(file, i + 1, `foundations §14에 없는 상수 ${m[1]}`);
     }
   });
 }
@@ -93,7 +96,7 @@ const ranges = { DT: 17, DL: 16, DS: 10, DP: 5, DX: 23, DC: 14, DI: 7, DA: 11 };
 for (const [file, text] of docs) {
   lines(stripCode(text)).forEach((l, i) => {
     for (const m of l.matchAll(/ADR-(\d{4})/g)) if (!adrs.has('ADR-' + m[1])) warn(file, i + 1, `없는 ADR-${m[1]}`);
-    for (const m of l.matchAll(/(?<![A-Za-z-])D(\d{1,2})\b(?!\.|~|-)/g)) { const n = +m[1]; if (n > 72 && !/D(1|2|3|4|5|6|7)\b/.test(m[0])) warn(file, i + 1, `D${n} 범위 밖`); }
+    for (const m of l.matchAll(/(?<![A-Za-z-])D(\d{1,2})\b(?!\.|~|-)/g)) { const n = +m[1]; if (n > 79 && !/D(1|2|3|4|5|6|7)\b/.test(m[0])) warn(file, i + 1, `D${n} 범위 밖`); }
     for (const m of l.matchAll(/(?<![A-Za-z-])R(\d{1,2})\b(?![-.])/g)) { const n = +m[1]; if (n > 10 && !/g-(web|privacy|shell|install|save|outage|power|launch|ime|repeat|engine|id|evid|legal|ugt) [A-Z]*\d/.test(l)) warn(file, i + 1, `R${n} 범위 밖(리뷰 항목은 R1~R10)`); }
     for (const m of l.matchAll(/\b(D[TLSPXCIA])(\d{1,2})\b/g)) { const fam = m[1], n = +m[2]; if (n > ranges[fam] || n < 1) warn(file, i + 1, `${fam}${n} 범위 밖`); }
     for (const m of l.matchAll(/\bUT(\d{1,2})\b/g)) if (+m[1] < 1 || +m[1] > 9) warn(file, i + 1, `UT${m[1]} 범위 밖`);

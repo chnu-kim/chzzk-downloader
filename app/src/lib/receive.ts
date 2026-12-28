@@ -7,7 +7,6 @@ import type {
   Os,
   PlaybackKind,
   QualityDto,
-  RecentVodDto,
   ResolvedDto,
   TimeRangeDto,
 } from './bindings';
@@ -26,28 +25,6 @@ export function kindTone(kind: ContentKind, playback: PlaybackKind): KindTone {
   if (kind === 'clip') return 'clip';
   if (kind === 'live' || playback === 'live') return 'live';
   return playback === 'liveRewindHls' ? 'rewind' : 'vod';
-}
-
-const KIND_LABEL: Record<KindTone, CopyKey> = {
-  rewind: 'kind.liveRewind',
-  vod: 'kind.vod',
-  clip: 'kind.clip',
-  live: 'kind.live',
-};
-
-export function kindLabel(tone: KindTone): string {
-  return t(KIND_LABEL[tone]);
-}
-
-/**
- * 최근 영상의 둘째 줄(patterns.md §14.1). 종류와 날짜가 있으면 `{kind} · {date}`, 날짜만 없으면 종류 글자만,
- * 종류가 없으면(옛 항목) null이라 둘째 줄을 그리지 않는다.
- */
-export function recentSecondLine(item: Pick<RecentVodDto, 'kind' | 'date'>): string | null {
-  if (!item.kind) return null;
-  const kind = kindLabel(item.kind);
-  const wall = parseKstWall(item.date);
-  return wall ? t('home.meta', { kind, date: formatDate(wall) }) : kind;
 }
 
 /**
@@ -72,26 +49,6 @@ export function bestQualityIndex(qualities: readonly QualityDto[]): number | nul
     if (ra > rb || (ra === rb && (a.bandwidth ?? 0) > (b.bandwidth ?? 0))) best = i;
   }
   return rows < 2 ? null : best;
-}
-
-/** 메타 줄 조각: 채널 · 날짜 · 길이. 없는 것은 뺀다. */
-export function metaParts(r: ResolvedDto): string[] {
-  const parts = [r.meta.channelName];
-  if (r.ownership === 'delegated') parts.push(t('delegated.title'));
-  // API 날짜는 KST 벽시계 그대로다(시간대 변환 없음, content.md §7)
-  const live = parseKstWall(r.meta.liveOpenDate);
-  const pub = parseKstWall(r.meta.publishDate);
-  if (live) parts.push(t('meta.liveDate', { date: formatDateTime(live) }));
-  else if (pub) parts.push(t('meta.publishDate', { date: formatDate(pub) }));
-  if (r.meta.durationSecs != null && r.meta.durationSecs > 0) parts.push(formatClock(r.meta.durationSecs));
-  return parts.filter(Boolean);
-}
-
-/** 화질 행: `60fps`(숫자가 아니면 그대로), 예상 크기 `약 7.8GB`(모르면 null) */
-export function qualityFps(q: QualityDto): string | null {
-  if (!q.frameRate) return null;
-  const n = Number.parseFloat(q.frameRate);
-  return Number.isFinite(n) && n > 0 ? `${Math.round(n)}fps` : q.frameRate;
 }
 
 export function qualitySize(q: QualityDto, durationSecs: number | null, base: SizeBase = 1000): string | null {
@@ -190,83 +147,6 @@ export function effectiveRange(input: RangeInput, durationSecs: number | null): 
     return s === 0 && endMs === d ? null : { startMs: s, endMs };
   }
   return s === 0 && e == null ? null : { startMs: s, endMs: e };
-}
-
-/** 편집 화면의 초안: 시작·끝 칸의 글자 */
-export interface Draft {
-  start: string;
-  end: string;
-}
-
-/**
- * 적용 검증(range-editor.md §5.2). 초안을 `applied`로 바꾼다.
- * 검증과 값은 `rangeError`·`effectiveRange`와 같은 규칙이다(전체를 덮으면 `null`).
- */
-export function applyDraft(
-  draft: Draft,
-  durationSecs: number | null,
-): { ok: true; applied: TimeRangeDto | null } | { ok: false; error: RangeError } {
-  const input: RangeInput = { open: true, ...draft };
-  const error = rangeError(input, durationSecs);
-  if (error) return { ok: false, error };
-  return { ok: true, applied: effectiveRange(input, durationSecs) };
-}
-
-/**
- * 확정값 → 편집 화면 초안(§5.2·A21). 시작 0과 올림 길이 이상의 끝은 빈칸이다
- * (그래야 `applyDraft`로 되돌려도 같은 값이고, 칸에 meta 줄보다 1초 긴 시각이 뜨지 않는다).
- */
-export function draftOf(applied: TimeRangeDto | null, durationSecs: number | null): Draft {
-  if (applied == null) return { start: '', end: '' };
-  const d = knownMs(durationSecs);
-  return {
-    start: applied.startMs === 0 ? '' : formatClock(applied.startMs / 1000),
-    end: applied.endMs == null || (d != null && applied.endMs >= d) ? '' : formatClock(applied.endMs / 1000),
-  };
-}
-
-/**
- * 카드 구간 줄의 값(§5.3). 전체이면 `null`. 끝은 `min(endMs, 영상 길이)`를 내려 보인다
- * (`effectiveRange`의 올림 끝이 meta 줄보다 1초 길어 보이지 않게). 길이는 끝을 알 때만 있다.
- */
-export function rangeSummary(
-  applied: TimeRangeDto | null,
-  durationSecs: number | null,
-): { range: string; length: string | null } | null {
-  if (applied == null) return null;
-  if (applied.endMs == null) return { range: rangeChip(applied), length: null };
-  const f = floorMs(durationSecs);
-  let shownEnd = Math.floor((f != null ? Math.min(applied.endMs, f) : applied.endMs) / 1000) * 1000;
-  // 시작이 내림 길이와 올림 길이 사이이면 길이 0 구간이 되므로 올림 끝을 그대로 보인다
-  if (shownEnd <= applied.startMs) shownEnd = applied.endMs;
-  return {
-    range: rangeChip({ startMs: applied.startMs, endMs: shownEnd }),
-    length: formatClock(Math.max(0, shownEnd - applied.startMs) / 1000),
-  };
-}
-
-/**
- * 길이 줄(PS10): 받을 구간이 전체이면 "전체 길이"(길이를 모르면 "전체 구간"), 구간이 읽히면 "구간 길이".
- * 끝을 모르는 구간이거나 칸이 틀렸으면 줄이 없다. `size`는 고른 화질의 예상 크기(없으면 null).
- * 빠른 다시보기 카드인지는 호출자가 판단한다.
- */
-export function lengthLine(a: {
-  error: RangeError | null;
-  range: TimeRangeDto | null;
-  durationSecs: number | null;
-  size: (secs: number) => string | null;
-}): string | null {
-  // 칸이 틀렸으면 줄을 숨긴다: 오류 칸에 "전체 길이"를 말하면 받는 범위를 잘못 알린다
-  if (a.error != null) return null;
-  const secs = rangeSecs(a.range, a.durationSecs);
-  if (a.range == null && !(secs != null && secs > 0)) return t('range.whole.label');
-  if (secs == null || !(secs > 0)) return null;
-  const length = formatClock(secs);
-  const size = a.size(secs);
-  if (a.range == null) {
-    return size ? t('range.wholeLengthSize.label', { length, size }) : t('range.wholeLength.label', { length });
-  }
-  return size ? t('range.lengthSize.label', { length, size }) : t('range.length.label', { length });
 }
 
 /** 크기 미리보기에 쓸 길이(초). 구간이 없으면 영상 길이 그대로, 끝을 모르면 null(크기 예상 없음) */
@@ -506,8 +386,6 @@ export const URL_STATUS_ID = 'url-status';
  * 카드가 열리면(ready) 칸째 빠지므로 주소 칸도 가리키지 않는다
  */
 export const URL_STATUS_SLOT_ID = 'url-status-slot';
-/** 빈 주소 칸에서 막힌 [불러오기]의 이유 글(DC-13, #340). [불러오기]의 aria-describedby가 가리킨다 */
-export const URL_LOAD_REASON_ID = 'url-load-reason';
 
 /**
  * 주소 칸이 오류 칸인가(DC-18 ③): 주소 형식 오류(`invalidUrl`)만 칸을 지목한다(빨간 테두리·aria-invalid·포커스·전체 선택).
@@ -527,16 +405,6 @@ export function shouldSuggestClipboard(
   s: { inputEmpty: boolean; idle: boolean; dismissed: ReadonlySet<string> },
 ): link is string {
   return !!link && s.inputEmpty && s.idle && !s.dismissed.has(link);
-}
-
-/**
- * 경로의 파일 이름 성분(확장자 포함). '저장될 이름' 줄이 쓴다(DC-41-2: `OutputCheck.path`의 이름 성분, 확장자용 DTO 변경 없음).
- * 구분자는 셸이 돈 OS를 따른다: Windows는 `/`·`\` 둘 다, macOS·Linux는 `/`만이다(그 OS의 파일 이름에는 `\`가 남을 수 있다.
- * 코어 `naming`은 `\`를 Windows에서만 바꾼다, M7 리뷰 D6)
- */
-export function pathFileName(path: string, os: Os): string {
-  const i = os === 'windows' ? Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) : path.lastIndexOf('/');
-  return i < 0 ? path : path.slice(i + 1);
 }
 
 // ── f5 받을 때마다 저장 폴더 묻기(DC-F5.1·F5.5, patterns.md §6.5) ──

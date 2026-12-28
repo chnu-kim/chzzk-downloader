@@ -5,12 +5,6 @@
    대상은 ui.css와 화면별 파일(download·files·home·live.css)의 클래스뿐이다(기능 컴포넌트는 폭 쿼리를 쓰지 않고 flex-wrap·min-width: 0으로 접는다).
    main.ts가 ui.css 다음에 import하므로 같은 특이도에서는 여기가 이긴다. */
 
-/* 좁은 레이아웃 신호(range-editor.md §6.2): 구간 편집 화면이 읽는 보이지 않는 표지다. 좁은 레이아웃이면 block이 된다.
-   컴포넌트는 폭 쿼리·matchMedia 대신 getComputedStyle(표지).display로 읽는다(DL13) */
-.fullsheet-probe {
-  display: none;
-}
-
 /* 툴바 앱 이름(M5 리뷰 10): 이름 자리(ui.css .app-name-box, 크기 컨테이너)가 글자 둘과 말줄임표보다 좁으면 그리지 않는다.
    'V'처럼 잘린 한 글자가 내용으로 보이지 않게. clip-path만 써서 접근 트리에는 남는다. 뷰포트가 아니라 이름 자리의 폭이라
    600 분기 두 블록과 따로다 */
@@ -180,9 +174,6 @@
   .job-item > .job-actions {
     flex-wrap: wrap;
   }
-  .fullsheet-probe {
-    display: block;
-  }
   /* 대화상자: 상자 전체가 스크롤된다(본문만 스크롤하면 큰 글자에서 두 줄 제목 + 두 줄 단추가 상자 높이를 넘어
      본문이 0이 되고 단추가 상자 밖으로 나간다, Y4). 열릴 때 주 단추 focus()가 그 단추를 보이는 곳으로 스크롤한다 */
   .dialog {
@@ -191,10 +182,6 @@
   .dialog-body {
     flex: none;
     overflow-y: visible;
-  }
-  /* 구간 편집 화면: 머리째 레이어 전체가 스크롤된다(머리 고정 해제, Y4). 두 축 auto = 옛 몸통 스크롤 영역과 같음(가로 hidden이면 가장자리 글자가 잘린 것으로 보인다) */
-  .fullsheet {
-    overflow: auto;
   }
   /* FieldRow: 라벨은 모든 폭에서 위(ui.css, DC-21 21-1). 좁으면 동작 칸은 값 칸 내용 폭이 행 폭의 50% 밑일 때만 아래 줄 끝으로(DC-41-1,
      검증 v1 visual2-4: 아주 크게 블록과 같은 규칙, 설명은 그 블록) */
@@ -217,21 +204,6 @@
     flex: 1 1 0;
     min-width: 50%;
   }
-  .fieldrow-pair > .fieldrow-actions {
-    flex-basis: 100%;
-    justify-content: flex-end;
-  }
-  .fieldrow-name {
-    container-type: inline-size;
-  }
-  /* 값 칸 최소 폭 = 입력칸 50cqi + 확장자(≤ 3em). 넘으면 동작이 아래 줄로 간다(DC-41-1). auto면 입력칸 width:100%가 최소 내용 폭 0으로 잡혀
-     [원래 이름으로]가 .mp4 위에 겹쳤고(Linux 글꼴 CI T41.8), 입력칸을 width:auto로 두면 고유 폭(size)이 최소 폭이 되어 가로 스크롤이 생겼다 */
-  .fieldrow.fieldrow-name > .fieldrow-value {
-    min-width: min(100%, calc(50cqi + var(--gap-sibling) + 3em));
-  }
-  .fieldrow-name > .fieldrow-value > .field {
-    min-width: 50cqi;
-  }
   .fieldrow-actions {
     flex-wrap: wrap;
     margin-top: 0;
@@ -241,42 +213,12 @@
   .field-line-input {
     flex-basis: 100%;
   }
-  /* 카드 바닥 버튼 줄은 다음 줄로 접는다. 주소 입력줄·카드 바닥 줄은 고정을 풀고 내용과 함께 흐른다(UI 개편 Y4:
+  /* 카드 바닥 버튼 줄은 다음 줄로 접는다. 탭 줄·카드 바닥 줄은 고정을 풀고 내용과 함께 흐른다(UI 개편 Y4:
      좁은 창·아주 크게에서는 툴바 + 두 고정 줄이 높이를 먹고 큰 내용이 그 밑에 반쯤 가린다. 툴바는 한 줄로 남는다) */
   .card-footer {
     flex-wrap: wrap;
     position: static;
   }
-  .urlbar {
-    position: static;
-  }
-  /* 구간 편집 조작 줄: 첫 줄은 지금 시각 ↔ 전체 길이, 둘째 줄은 단추 일곱(coarse 40이면 두 줄로 접힌다) */
-  /* 오른쪽 칸(전체 길이 + [소리 끄기])은 내용 폭: 1fr이면 아주 크게 320에서 "3:12:45" 끝자리가 잘리고 가로 스크롤이 생겼다(T49.9, Linux 글꼴) */
-  .editor-controls {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: var(--space-4);
-  }
-  .editor-controls .editor-cluster {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .editor-controls .editor-total {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .fullsheet-context {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    white-space: normal;
-  }
-}
-
-:root[data-text-scale="x-large"] .fullsheet-probe {
-  display: block;
 }
 :root[data-text-scale="x-large"] .dialog {
   overflow-y: auto;
@@ -285,15 +227,8 @@
   flex: none;
   overflow-y: visible;
 }
-:root[data-text-scale="x-large"] .fullsheet {
-  overflow: auto;
-}
 /* 아주 크게의 동작 칸(DC-41-1, 검증 v1 visual2-4·visual3-5): 값 칸 내용 폭이 행 폭(= 카드 내용 폭)의 50% 밑으로 내려갈 때만 아래 줄
    **끝**으로 간다(값 칸 min-width 50%가 넘치면 감긴다). 1366에서는 칸 옆에 남아 숨긴 [원래 이름으로] 자리가 빈 줄을 만들지 않는다.
-   이름 행(.fieldrow-name)은 DC-41-1 글자 그대로 **입력칸** 폭을 잰다: 행을 크기 컨테이너로 두고 입력칸 최소 50cqi(행 폭의 50%), 값 칸은
-   내용 기준 최소 폭이라 입력칸이 50% 밑이 되는 폭에서만 내린다(값 칸으로 재면 확장자 꼬리만큼 입력칸이 50% 밑에 남았다, MV1 캡처 리뷰 1-1).
-   칸 둘이 든 행(.fieldrow-pair, 구간 시작~끝)은 동작 칸을 늘 자기 줄 끝에 둔다: 값이 안에서 두 줄로 감기면 [구간 지우기]가 첫 줄 옆으로
-   올라가 보이는 순서가 DOM 순서(시작 → 끝 → 단추)와 어긋났다(MV1 캡처 리뷰 1-2).
    감긴 줄과의 간격은 행 row-gap(--gap-label)이고, 라벨 아래 8·도움말 위 4는 그만큼 빼 그대로 둔다 */
 :root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) {
   display: flex;
@@ -314,19 +249,6 @@
   flex: 1 1 0;
   min-width: 50%;
 }
-:root[data-text-scale="x-large"] .fieldrow-pair > .fieldrow-actions {
-  flex-basis: 100%;
-  justify-content: flex-end;
-}
-:root[data-text-scale="x-large"] .fieldrow-name {
-  container-type: inline-size;
-}
-:root[data-text-scale="x-large"] .fieldrow.fieldrow-name > .fieldrow-value {
-  min-width: min(100%, calc(50cqi + var(--gap-sibling) + 3em));
-}
-:root[data-text-scale="x-large"] .fieldrow-name > .fieldrow-value > .field {
-  min-width: 50cqi;
-}
 :root[data-text-scale="x-large"] .fieldrow-actions {
   flex-wrap: wrap;
   margin-top: 0;
@@ -338,32 +260,6 @@
 :root[data-text-scale="x-large"] .card-footer {
   flex-wrap: wrap;
   position: static;
-}
-:root[data-text-scale="x-large"] .urlbar {
-  position: static;
-}
-
-:root[data-text-scale="x-large"] .fullsheet-context {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  white-space: normal;
-}
-
-:root[data-text-scale="x-large"] .editor-controls {
-  grid-template-columns: minmax(0, 1fr) auto;
-  row-gap: var(--space-4);
-}
-:root[data-text-scale="x-large"] .editor-controls .editor-cluster {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-:root[data-text-scale="x-large"] .editor-controls .editor-total {
-  grid-column: 2;
-  grid-row: 1;
 }
 
 /* 대화상자 제목 크기(개정 19, T70.3 h2 ≤ 2줄): 글자 크기가 아주 크게이고 대화상자 내용 폭이 제목 글자 16자를 한 줄에 못 담으면

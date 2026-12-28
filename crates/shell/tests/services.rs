@@ -638,10 +638,8 @@ fn saved_settings(root: &Path) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(root.join("config/settings.json")).unwrap()).unwrap()
 }
 
-/// 화면에도 파일에도 본 영상이 남아 있지 않다.
-fn assert_no_recent(root: &Path, svc: &SettingsService) {
-    let d = svc.get();
-    assert!(d.recent_vods.is_empty() && d.last_url.is_none());
+/// 파일에 본 영상이 남아 있지 않다.
+fn assert_no_recent(root: &Path) {
     let v = saved_settings(root);
     assert_eq!(
         (&v["recentVods"], &v["lastUrl"]),
@@ -684,7 +682,7 @@ fn guide_starts_as_updated_for_existing_settings() {
         assert_eq!((d.guide, d.guide_tip_seen), (GuideState::Updated, false));
         assert_eq!(d.segment_concurrency, 7);
         assert_eq!(d.last_quality_label.as_deref(), Some("720p"));
-        assert_no_recent(t.path(), &svc);
+        assert_no_recent(t.path());
         assert_eq!(saved_settings(t.path())["guide"], "updated");
     }
 }
@@ -876,15 +874,11 @@ fn legacy_candidate_is_offered_once() {
     let svc = open_with_legacy(t.path(), &old);
     let c = svc.legacy_candidate().expect("첫 실행 후보");
     assert_eq!(c.dir, old.to_string_lossy());
-    assert_eq!(
-        c.recent_count, 0,
-        "최근 영상은 옮기지 않으므로 알리지도 않는다"
-    );
     assert!(c.has_cookies);
     assert!(!c.cookies_off);
     // 적용하지 않았다
     let d = svc.get();
-    assert!(d.recent_vods.is_empty() && !d.naver_cookies_saved && d.imported_from.is_none());
+    assert!(!d.naver_cookies_saved && d.imported_from.is_none());
     assert!(!has_cookies(&svc));
     // 같은 실행 안에서는 계속 보인다(웹뷰 새로고침)
     assert!(svc.legacy_candidate().is_some());
@@ -972,7 +966,6 @@ fn applying_candidate_merges_and_swaps_client() {
     svc.record_enqueued("720p").unwrap();
 
     let r = svc.import_legacy(None).unwrap().expect("적용 결과");
-    assert_eq!(r.recent_count, 0);
     assert!(r.has_cookies);
     assert!(r.warnings.iter().any(|w| w.contains("평문 쿠키")));
 
@@ -983,8 +976,7 @@ fn applying_candidate_merges_and_swaps_client() {
         Some(&*old.join("downloads").to_string_lossy())
     );
     assert_eq!(d.last_quality_label.as_deref(), Some("1080p"));
-    assert_eq!(d.last_url, None, "마지막 주소는 옮기지 않는다");
-    assert!(d.recent_vods.is_empty(), "최근 영상은 옮기지 않는다");
+    assert_no_recent(t.path());
     assert_eq!(d.imported_from.as_deref(), Some(&*old.to_string_lossy()));
     assert!(d.use_naver_cookies && d.naver_cookies_saved);
     let c = svc.client().config().cookies.clone().unwrap();
@@ -1011,41 +1003,10 @@ fn import_from_picked_folder() {
         svc.import_legacy(Some(&*empty.to_string_lossy())).unwrap(),
         None
     );
-    let r = svc
-        .import_legacy(Some(&*old.to_string_lossy()))
+    svc.import_legacy(Some(&*old.to_string_lossy()))
         .unwrap()
-        .unwrap();
-    assert_eq!(r.recent_count, 0);
-    assert!(svc.get().recent_vods.is_empty());
-}
-
-/// 최근 영상 지우기(app.md 구현 중 변경 963): 그 주소만 지우고, 없는 주소는 무동작이며 다른 설정은 그대로다.
-#[test]
-fn update_removes_one_recent_vod() {
-    let t = TempDir::new().unwrap();
-    // 새 항목은 더 쓰지 않으므로 파일에 남아 있는 것으로 본다
-    write_settings(
-        t.path(),
-        r#"{"schemaVersion":2,"guide":"done","recentVods":[{"url":"https://chzzk.naver.com/video/1","title":"합성 영상"},{"url":"https://chzzk.naver.com/video/2","title":"합성 영상"}]}"#,
-    );
-    let svc = open(t.path());
-    assert_eq!(svc.get().recent_vods.len(), 2);
-    let d = svc
-        .update(SettingsPatch {
-            remove_recent: Some("https://chzzk.naver.com/video/1".into()),
-            ..patch()
-        })
-        .unwrap();
-    let urls: Vec<_> = d.recent_vods.iter().map(|v| v.url.as_str()).collect();
-    assert_eq!(urls, ["https://chzzk.naver.com/video/2"]);
-    let d = svc
-        .update(SettingsPatch {
-            remove_recent: Some("https://chzzk.naver.com/video/9".into()),
-            ..patch()
-        })
-        .unwrap();
-    assert_eq!(d.recent_vods.len(), 1);
-    assert_eq!(svc.get().recent_vods.len(), 1, "저장에 남는다");
+        .expect("적용 결과");
+    assert_no_recent(t.path());
 }
 
 /// 옛 "성인 컨텐츠"가 꺼져 있으면 후보가 쿠키 꺼짐 표시를 달고, 쿠키가 없으면 달지 않는다.
@@ -1383,7 +1344,7 @@ async fn enqueue_uses_settings_and_records_quality() {
 
     let d = svc.get();
     assert_eq!(d.last_quality_label.as_deref(), Some("1080p"));
-    assert_no_recent(t.path(), &svc);
+    assert_no_recent(t.path());
 
     // 실패한 추가는 마지막 화질을 바꾸지 않는다
     let e = enqueue(&svc, &OwnershipGate::disabled(), &h.mgr, {
@@ -1437,13 +1398,13 @@ async fn enqueue_does_not_record_recent() {
         r.content_date = Some("2026-03-04 05:06:07".into());
         enqueue(&svc, &gate, &h.mgr, r).await.unwrap();
         assert_eq!(svc.get().last_quality_label.as_deref(), Some(label));
-        assert_no_recent(t.path(), &svc);
+        assert_no_recent(t.path());
     }
     let mut live = live_request("l");
     live.quality_label = "144p".into();
     enqueue(&svc, &gate, &h.mgr, live).await.unwrap();
     assert_eq!(svc.get().last_quality_label.as_deref(), Some("480p"));
-    assert_no_recent(t.path(), &svc);
+    assert_no_recent(t.path());
 }
 
 /// 채팅 설정 두 키(core.md 67-1): 패치로 바뀌고 저장되며, 받기 기본값(`job_defaults`)에 자막 형식이 들어간다.

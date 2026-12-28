@@ -342,7 +342,7 @@ describe('Dialog', () => {
         if (sec && /tone: 'danger'/.test(sec[1])) danger.push(/label: t\('([^']+)'/.exec(sec[1])?.[1] ?? '?');
       }
     }
-    expect(danger.sort()).toEqual(['delegated.leave', 'dialog.cancel.confirm', 'dialog.overwrite.confirm', 'rangeEditor.discard.confirm'].sort());
+    expect(danger.sort()).toEqual(['delegated.leave', 'dialog.cancel.confirm', 'dialog.overwrite.confirm'].sort());
     const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
     for (const rel of ['lib/components/app/CloseGuard.svelte', 'lib/components/app/LogoutDialog.svelte', 'lib/components/app/UpdateDialog.svelte']) {
       expect(read(rel)).not.toMatch(/tone: 'danger'/);

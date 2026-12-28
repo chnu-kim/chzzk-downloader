@@ -50,7 +50,7 @@ pub use ownership::{is_own_channel, is_own_content};
 pub use progress::{LiveProgress, Meter, Phase, Progress};
 pub use settings::{
     CRASH_CONSENT_REV, Guide, RateWindow, RecentKind, RecentVod, SettingsStore, TextScale, Theme,
-    UserSettings, add_recent_vod, add_recent_vod_with,
+    UserSettings,
 };
 pub use tokio_util::sync::CancellationToken;
 pub use url::parse_content_url;

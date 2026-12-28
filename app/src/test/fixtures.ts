@@ -101,8 +101,6 @@ export function settingsDto(over: Partial<SettingsDto> = {}): SettingsDto {
     useNaverCookies: false,
     naverCookiesSaved: false,
     lastQualityLabel: null,
-    lastUrl: null,
-    recentVods: [],
     segmentConcurrency: 4,
     maxParallelDownloads: 2,
     autoResumeInterrupted: false,

@@ -80,7 +80,7 @@ test('원천 ref hex가 골든 표와 같고 변환값과 1/255 안이다', () =
     assert.ok(t, `${name}: ref 토큰이 없다`);
     assert.equal(t.value.hex, hex, name);
   }
-  assert.equal(model.tokens.filter((t) => t.file === 'ref').length, 41);
+  assert.equal(model.tokens.filter((t) => t.file === 'ref').length, 39);
 });
 
 test('이름 규칙: ref는 --ref-경로, 그 밖은 잎 키', () => {
@@ -96,8 +96,8 @@ test('이름 규칙: ref는 --ref-경로, 그 밖은 잎 키', () => {
 // ---- 모델 ----
 test('모델: 토큰 수·확장 키·대비 쌍 수', () => {
   const m = loadModel(ROOT);
-  assert.equal(m.contrast.light.length, 54);
-  assert.equal(m.contrast.dark.length, 54);
+  assert.equal(m.contrast.light.length, 51);
+  assert.equal(m.contrast.dark.length, 51);
   assert.equal(m.breakpointNarrow, 600);
   assert.deepEqual(m.textScale, { large: 1.3, 'x-large': 2 });
   assert.equal(m.byName.get('--text-hero').rootless, true);
@@ -129,16 +129,16 @@ test('resolveColor: "바탕+덮개"는 덮개(알파 색)를 바탕 위에 합�
   const m = loadModel(ROOT);
   for (const theme of ['light', 'dark']) {
     const base = resolveColor(m, '--surface-pressed', theme);
-    const dim = resolveColor(m, '--range-dim', theme);
+    const dim = resolveColor(m, '--scrim', theme);
     assert.ok(dim.alpha < 1);
-    const got = resolveColor(m, '--surface-pressed+--range-dim', theme);
+    const got = resolveColor(m, '--surface-pressed+--scrim', theme);
     assert.equal(got.alpha, 1);
     assert.equal(got.hex, composite(dim.hex, dim.alpha, base.hex));
   }
-  assert.equal(resolveColor(m, '--range-dim', 'light').hex, '#FFFFFF');
-  assert.equal(resolveColor(m, '--range-dim', 'light').alpha, 0.6);
-  assert.equal(resolveColor(m, '--range-dim', 'dark').hex, '#000000');
-  assert.equal(resolveColor(m, '--range-dim', 'dark').alpha, 0.45);
+  assert.equal(resolveColor(m, '--scrim', 'light').hex, '#000000');
+  assert.equal(resolveColor(m, '--scrim', 'light').alpha, 0.3);
+  assert.equal(resolveColor(m, '--scrim', 'dark').hex, '#000000');
+  assert.equal(resolveColor(m, '--scrim', 'dark').alpha, 0.5);
   assert.throws(() => resolveColor(m, '--surface-pressed+--space-8', 'light'), /색 토큰/);
   assert.throws(() => resolveColor(m, '--surface-pressed+--surface-2+--scrim', 'light'), /합성/);
 });

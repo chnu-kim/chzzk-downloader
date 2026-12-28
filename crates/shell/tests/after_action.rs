@@ -579,8 +579,6 @@ fn settings_snapshot_has_no_after_action_key() {
         "useNaverCookies",
         "naverCookiesSaved",
         "lastQualityLabel",
-        "lastUrl",
-        "recentVods",
         // 처음 안내(카드에 답했는가·닉네임 말풍선을 봤는가)
         "guide",
         "guideTipSeen",

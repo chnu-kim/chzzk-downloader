@@ -8,8 +8,7 @@ describe('OS 분기(platform.md §20)', () => {
     expect(osFamily('macos')).toBe('mac');
     expect(osFamily('windows')).toBe('other');
     expect(osFamily('linux')).toBe('other');
-    expect(shortcutText('macos', 'paste')).toBe(t('platform.mac.paste'));
-    expect(shortcutText('windows', 'paste')).toBe(t('platform.other.paste'));
+    expect(shortcutText('macos', 'submit')).toBe(t('platform.mac.submit'));
     expect(shortcutText('linux', 'submit')).toBe(t('platform.other.submit'));
     // 쿠키 안내의 `{devtools}`: macOS ⌥⌘I, 그 밖 F12
     expect(shortcutText('macos', 'devtools')).toBe(t('platform.mac.devtools'));

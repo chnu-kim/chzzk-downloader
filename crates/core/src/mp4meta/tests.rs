@@ -953,3 +953,254 @@ fn tags_name_range_end_matches_shared_vectors() {
         assert_eq!(i.range.unwrap().end_ms, row["endMs"].as_u64());
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// read_tags
+
+/// 정해 둔 조각만 들고 나머지는 0으로 보이는 원본. 몇 번, 몇 바이트를 읽었는지 센다.
+struct Holes {
+    len: u64,
+    parts: Vec<(u64, Vec<u8>)>,
+    reads: usize,
+    bytes: u64,
+}
+
+impl Holes {
+    fn new(len: u64, parts: Vec<(u64, Vec<u8>)>) -> Self {
+        Holes {
+            len,
+            parts,
+            reads: 0,
+            bytes: 0,
+        }
+    }
+}
+
+impl Source for Holes {
+    fn len(&self) -> u64 {
+        self.len
+    }
+    fn read_at(&mut self, off: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        let end = off + buf.len() as u64;
+        if end > self.len {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        self.reads += 1;
+        self.bytes += buf.len() as u64;
+        buf.fill(0);
+        for (at, b) in &self.parts {
+            let (from, to) = (off.max(*at), end.min(at + b.len() as u64));
+            if from < to {
+                buf[(from - off) as usize..(to - off) as usize]
+                    .copy_from_slice(&b[(from - at) as usize..(to - at) as usize]);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 크기 칸만 큰 상자의 머리(largesize).
+fn big_head(kind: &[u8; 4], size: u64) -> Vec<u8> {
+    let mut v = 1u32.to_be_bytes().to_vec();
+    v.extend_from_slice(kind);
+    v.extend_from_slice(&size.to_be_bytes());
+    v
+}
+
+fn mvhd_secs(secs: u32) -> Vec<u8> {
+    let mut b = vec![0u8; 100];
+    b[12..16].copy_from_slice(&1000u32.to_be_bytes());
+    b[16..20].copy_from_slice(&(secs * 1000).to_be_bytes());
+    put(b"mvhd", &b)
+}
+
+fn read(b: &[u8]) -> Result<Option<ReadTags>, Fail> {
+    read_tags_in(&mut SliceSrc(b))
+}
+
+/// 우리가 넣은 태그를 종류마다 그대로 읽는다. 클립에는 날짜가 없다. 실제 파일(다시 쓴 PD)에서도 같다.
+#[test]
+fn read_tags_round_trips_every_kind() {
+    let live_id = "000000000000000000000000000000e5";
+    for (kind, content) in [
+        (ContentKind::Video, ContentRef::Video { video_no: 9000002 }),
+        (
+            ContentKind::Clip,
+            ContentRef::Clip {
+                clip_id: "Ab_c-9".into(),
+            },
+        ),
+        (
+            ContentKind::Live,
+            ContentRef::Live {
+                channel_id: live_id.into(),
+            },
+        ),
+    ] {
+        let mut i = input(kind, |m| {
+            m.live_open_date = Some("2026-01-02 12:00:00".into());
+            m.duration_secs = Some(90.0);
+        });
+        i.content = content.clone();
+        if kind == ContentKind::Video {
+            i.range = Some(TimeRange {
+                start_ms: 5_000,
+                end_ms: Some(65_000),
+            });
+        }
+        let udta = build_udta(&i.tags(), Some(&cover())).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("a.mp4");
+        rewrite_to(&mut Cursor::new(PD), PD.len() as u64, &udta, &out, |p| {
+            std::fs::File::create(p)
+        })
+        .unwrap();
+        let t = read_tags(&out).unwrap().unwrap();
+        assert_eq!(t.source, Some(content));
+        let title = if kind == ContentKind::Video {
+            "제목 (0.00.05~0.01.05)"
+        } else {
+            "제목"
+        };
+        assert_eq!(t.title.as_deref(), Some(title));
+        assert_eq!(t.channel_name.as_deref(), Some("채널"));
+        let day = (kind != ContentKind::Clip).then_some("2026-01-02");
+        assert_eq!(t.day.as_deref(), day);
+        assert!(t.duration_secs.unwrap() > 0.0);
+        let shown = format!("{t:?}");
+        assert!(
+            !shown.contains("제목") && !shown.contains("채널"),
+            "{shown}"
+        );
+    }
+}
+
+/// 치지직이 아닌 주소는 주소가 없는 것이다. 나머지 태그는 읽는다.
+#[test]
+fn read_tags_ignores_other_addresses() {
+    let moov = put(b"moov", &[mvhd_secs(3), udta()].concat());
+    let t = read(&moov).unwrap().unwrap();
+    assert_eq!(t.source, None);
+    assert_eq!(t.title.as_deref(), Some("T"));
+    assert_eq!(t.duration_secs, Some(3.0));
+}
+
+/// 큰 `mdat`과 상한(64 MiB)을 넘는 `moov`가 있어도 머리만 읽고 지나간다.
+#[test]
+fn read_tags_skips_a_huge_mdat_and_a_moov_over_64mib() {
+    let (mvhd, udta, ftyp) = (mvhd_secs(7), udta(), ftyp());
+    let trak = 100u64 << 20;
+    let mdat = 5u64 << 30;
+    let moov_len = 8 + mvhd.len() as u64 + trak + udta.len() as u64;
+    let mut moov_head = (moov_len as u32).to_be_bytes().to_vec();
+    moov_head.extend_from_slice(b"moov");
+    moov_head.extend_from_slice(&mvhd);
+    moov_head.extend_from_slice(&(trak as u32).to_be_bytes());
+    moov_head.extend_from_slice(b"trak");
+    let mdat_at = ftyp.len() as u64;
+    let moov_at = mdat_at + mdat;
+    let udta_at = moov_at + moov_len - udta.len() as u64;
+    let mut src = Holes::new(
+        moov_at + moov_len,
+        vec![
+            (0, ftyp),
+            (mdat_at, big_head(b"mdat", mdat)),
+            (moov_at, moov_head),
+            (udta_at, udta),
+        ],
+    );
+    let t = read_tags_in(&mut src).unwrap().unwrap();
+    assert_eq!(t.title.as_deref(), Some("T"));
+    assert_eq!(t.duration_secs, Some(7.0));
+    assert!(src.bytes < 1 << 20, "{}", src.bytes);
+}
+
+/// 다시보기·녹화 파일은 조각마다 상자가 남고 `moov`가 끝에 있다. 상자가 수만 개여도 하나씩 걷지 않는다.
+#[test]
+fn read_tags_finds_the_moov_behind_many_boxes() {
+    let moov = put(b"moov", &[mvhd_secs(9), udta()].concat());
+    let one = [put(b"free", &[0u8; 16]), put(b"mdat", &[1u8; 24])].concat();
+    let mut b = ftyp();
+    for _ in 0..20_000 {
+        b.extend_from_slice(&one);
+    }
+    let at = b.len() as u64;
+    b.extend_from_slice(&moov);
+    let mut src = Holes::new(b.len() as u64, vec![(0, b.clone())]);
+    let t = read_tags_in(&mut src).unwrap().unwrap();
+    assert_eq!(t.duration_secs, Some(9.0));
+    assert!(src.reads < 200, "{}", src.reads);
+    // 끝에 다른 상자가 더 붙었으면 끝까지 걸어서 찾는다
+    b.extend_from_slice(&put(b"free", &[0u8; 4]));
+    let mut src = Holes::new(b.len() as u64, vec![(0, b)]);
+    assert_eq!(read_tags_in(&mut src).unwrap(), Some(t));
+    assert!(at > 0);
+}
+
+/// 깨진 상자에서 패닉하지 않고 오류를 준다.
+#[test]
+fn read_tags_rejects_broken_boxes() {
+    let good = [ftyp(), put(b"moov", &[mvhd_secs(3), udta()].concat())].concat();
+    assert!(read(&good).unwrap().is_some());
+    // 잘린 파일: 어디서 잘려도 오류다
+    for n in 0..good.len() {
+        assert!(read(&good[..n]).is_err(), "{n}");
+    }
+    let at = ftyp().len();
+    // 크기 0, 헤더보다 작은 크기, 파일보다 큰 크기
+    for size in [0u32, 4, 7, u32::MAX] {
+        let mut b = good.clone();
+        b[at..at + 4].copy_from_slice(&size.to_be_bytes());
+        assert!(read(&b).is_err(), "{size}");
+        // 부모보다 큰 자식
+        let mut b = good.clone();
+        b[at + 8..at + 12].copy_from_slice(&size.to_be_bytes());
+        assert!(read(&b).is_err(), "자식 {size}");
+    }
+    // udta 안의 크기를 한 바이트씩 망가뜨려도 패닉하지 않는다
+    for i in at..good.len().min(at + 400) {
+        let mut b = good.clone();
+        b[i] ^= 0xff;
+        let _ = read(&b);
+    }
+    // mp4가 아닌 파일·빈 파일
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.mp4");
+    for body in [&b""[..], b"hello, this is not an mp4 at all"] {
+        std::fs::write(&p, body).unwrap();
+        assert_eq!(
+            super::read_tags(&p).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+    }
+}
+
+/// 태그를 넣지 않은 파일은 `None`이다(정보 넣기를 끈 파일).
+#[test]
+fn read_tags_none_without_udta() {
+    assert_eq!(read(PD).unwrap(), None);
+    let moov = put(b"moov", &mvhd_secs(3));
+    assert_eq!(read(&moov).unwrap(), None);
+}
+
+/// 다른 프로그램이 넣은 긴 글은 4 KiB에서 자르고, 너무 큰 `udta`는 읽지 않는다. 모르는 길이는 없는 것이다.
+#[test]
+fn read_tags_caps_what_it_reads() {
+    let text = |s: &str| {
+        let item = atom(b"\xa9nam", TYPE_UTF8, s.as_bytes());
+        let meta = [vec![0u8; 4], bx(b"ilst", &item)].concat();
+        put(b"moov", &bx(b"udta", &bx(b"meta", &meta)))
+    };
+    let t = read(&text(&"가".repeat(3000))).unwrap().unwrap();
+    assert_eq!(t.title.unwrap().len(), 4095);
+    assert_eq!(t.duration_secs, None);
+    let big = put(b"moov", &put(b"udta", &vec![0u8; (4 << 20) + 1]));
+    assert!(read(&big).is_err());
+    let mut v1 = vec![0u8; 112];
+    v1[0] = 1;
+    v1[20..24].copy_from_slice(&10u32.to_be_bytes());
+    v1[24..32].copy_from_slice(&25u64.to_be_bytes());
+    assert_eq!(mvhd_duration(&v1), Some(2.5));
+    v1[24..32].fill(0xff);
+    assert_eq!(mvhd_duration(&v1), None);
+}

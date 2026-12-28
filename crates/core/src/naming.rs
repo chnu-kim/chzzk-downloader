@@ -370,6 +370,83 @@ fn name_end_ms(r: &TimeRange, duration_secs: Option<f64>) -> Option<u64> {
     Some(if shown <= r.start_ms { end } else { shown })
 }
 
+/// 이름 끝의 구간 접미사([`range_suffix`])를 읽은 결과.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeTail {
+    /// 접미사가 없다
+    Absent,
+    /// 접미사 모양인데 시각이 맞지 않는다(분·초가 60 이상, 끝이 시작보다 늦지 않음)
+    Unreadable,
+    Range(TimeRange),
+}
+
+/// `H.MM.SS` 모양이면 초를 읽는다. 바깥 `None`은 모양이 아님, 안쪽 `None`은 모양은 맞는데 시각이 아님이다.
+fn parse_clock_dots(s: &str) -> Option<Option<u64>> {
+    let mut parts = s.split('.');
+    let (h, m, sec) = (parts.next()?, parts.next()?, parts.next()?);
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    if parts.next().is_some() || ![h, m, sec].into_iter().all(digits) {
+        return None;
+    }
+    let two = |p: &str| p.parse::<u64>().ok().filter(|v| p.len() == 2 && *v < 60);
+    Some((|| {
+        h.parse::<u64>()
+            .ok()?
+            .checked_mul(3600)?
+            .checked_add(two(m)? * 60 + two(sec)?)
+    })())
+}
+
+/// 끝 괄호 ` (…)`의 앞과 안.
+fn last_parens(s: &str) -> Option<(&str, &str)> {
+    let (head, inner) = s.strip_suffix(')')?.rsplit_once(" (")?;
+    Some((head, inner))
+}
+
+/// 이름(확장자 제외)이나 파일 안 제목을 구간 접미사와 그 앞으로 나눈다. 접미사 뒤의 번호(` (2)`)는 함께 뗀다.
+/// 접미사가 없으면 받은 글 그대로다(번호도 떼지 않는다).
+pub fn split_range_suffix(name: &str) -> (&str, RangeTail) {
+    let numbered = last_parens(name)
+        .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .map(|(head, _)| head);
+    let Some((head, inner)) = last_parens(numbered.unwrap_or(name)) else {
+        return (name, RangeTail::Absent);
+    };
+    let Some((start, end)) = inner.split_once('~') else {
+        return (name, RangeTail::Absent);
+    };
+    let Some(start) = parse_clock_dots(start) else {
+        return (name, RangeTail::Absent);
+    };
+    let end = match end {
+        "" => Some(None),
+        e => match parse_clock_dots(e) {
+            None => return (name, RangeTail::Absent),
+            Some(v) => v.map(Some),
+        },
+    };
+    let ms = |s: u64| s.checked_mul(1000);
+    let range = (|| {
+        let r = TimeRange {
+            start_ms: ms(start?)?,
+            end_ms: match end? {
+                None => None,
+                Some(e) => Some(ms(e)?),
+            },
+        };
+        r.end_ms.is_none_or(|e| e > r.start_ms).then_some(r)
+    })();
+    (head, range.map_or(RangeTail::Unreadable, RangeTail::Range))
+}
+
+/// [`range_suffix`]의 역. 접미사가 없거나 시각을 읽을 수 없으면 `None`이다. 이름에는 초까지만 있어 밀리초는 0이다.
+pub fn parse_range_suffix(name: &str) -> Option<TimeRange> {
+    match split_range_suffix(name).1 {
+        RangeTail::Range(r) => Some(r),
+        RangeTail::Absent | RangeTail::Unreadable => None,
+    }
+}
+
 /// 구간 받기 파일 이름(확장자 제외): `{제목}{접미사}`.
 ///
 /// 제목은 `sanitize_filename`을 거치고, `.mp4`까지 `MAX_FILENAME_BYTES`를 넘지 않도록 **제목 쪽을 줄인다**.
@@ -1330,6 +1407,83 @@ mod tests {
 
     fn tr(start_ms: u64, end_ms: Option<u64>) -> TimeRange {
         TimeRange { start_ms, end_ms }
+    }
+
+    /// 초 단위 구간이면 접미사를 만들었다 읽어 같은 구간이 된다. 밀리초는 이름에 없어 0이 된다.
+    #[test]
+    fn parse_range_suffix_is_the_inverse_of_range_suffix() {
+        for r in [
+            tr(0, Some(1_000)),
+            tr(600_000, Some(1_200_000)),
+            tr(5_000, None),
+            tr(0, None),
+            tr(360_000_000, Some(360_059_000)),
+            tr(3_599_000, Some(445_555_000)),
+        ] {
+            let name = format!("제목{}", range_suffix(&r, None));
+            assert_eq!(parse_range_suffix(&name), Some(r), "{name}");
+            assert_eq!(split_range_suffix(&name).0, "제목");
+        }
+        let r = tr(1_234, Some(9_876));
+        let name = format!("제목{}", range_suffix(&r, None));
+        assert_eq!(parse_range_suffix(&name), Some(tr(1_000, Some(9_000))));
+    }
+
+    /// 번호 이름의 ` (2)`는 구간이 아니고, 구간 뒤에 붙은 번호는 건너뛴다.
+    #[test]
+    fn parse_range_suffix_ignores_a_numbered_name() {
+        assert_eq!(
+            split_range_suffix("제목 (2)"),
+            ("제목 (2)", RangeTail::Absent)
+        );
+        assert_eq!(
+            split_range_suffix("제목 (0.10.00~0.20.00) (2)"),
+            ("제목", RangeTail::Range(tr(600_000, Some(1_200_000))))
+        );
+    }
+
+    #[test]
+    fn parse_range_suffix_ignores_titles_with_parentheses() {
+        for name in [
+            "제목",
+            "",
+            "제목 (완결)",
+            "제목 (1~3)",
+            "제목 (1.5~2.5)",
+            "제목 (~)",
+            "제목 (~0.10.00)",
+            "제목(0.10.00~0.20.00)",
+            "제목 (0.10.00~0.20.00) 끝",
+            "제목 (0.10.00~0.20.00~0.30.00)",
+            "제목 (0.10~0.20.00)",
+            "제목 (+0.10.00~0.20.00)",
+        ] {
+            assert_eq!(
+                split_range_suffix(name),
+                (name, RangeTail::Absent),
+                "{name}"
+            );
+        }
+    }
+
+    /// 접미사 모양인데 시각이 아니면 '없음'과 구별한다(전체로 여기지 않는다).
+    #[test]
+    fn split_range_suffix_tells_unreadable_from_absent() {
+        for name in [
+            "제목 (0.99.00~1.00.00)",
+            "제목 (0.1.00~0.20.00)",
+            "제목 (0.20.00~0.10.00)",
+            "제목 (0.10.00~0.10.00)",
+            "제목 (99999999999999999999.00.00~)",
+            "제목 (9999999999999999.00.00~)",
+        ] {
+            assert_eq!(
+                split_range_suffix(name),
+                ("제목", RangeTail::Unreadable),
+                "{name}"
+            );
+            assert_eq!(parse_range_suffix(name), None);
+        }
     }
 
     #[test]

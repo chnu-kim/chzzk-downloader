@@ -7,7 +7,6 @@ import { formatClock } from '../src/lib/format/duration';
 import { t } from './copy';
 import {
   HLS_SRC,
-  axeZoomed,
   blocked,
   button,
   choose,
@@ -339,7 +338,7 @@ test('Ctrl+휠로 커서를 중심으로 확대하면 범위 막대가 나오고
   // 휠(수식 키 없음)은 이동이다
   await app.page.mouse.wheel(0, 200);
   await expect.poll(() => scrollbar(app).getAttribute('aria-valuetext')).not.toBe(text0);
-  await axeZoomed(app, '구간(확대)');
+  await app.axe('구간(확대)', '[role=dialog]');
 
   await expect(async () => {
     await zoomOut(app).click({ timeout: 500 });
@@ -439,7 +438,7 @@ test('화면 밖 손잡이는 DOM에 남아 있고, 누르면 값은 그대로 �
   const start = handle(app, 'start');
   await expect(start).toHaveAttribute('data-placement', 'before');
   await enabled(app);
-  await axeZoomed(app, '구간(화면 밖 손잡이)');
+  await app.axe('구간(화면 밖 손잡이)', '[role=dialog]');
   await start.click();
   await expect(start).toHaveAttribute('data-placement', 'inside');
   await expect(field(app, 'start')).toHaveValue('0:10:00');
@@ -457,7 +456,7 @@ for (const [label, size] of [
     await zoomIn(app);
     await enabled(app);
     expect(await overflowX(app)).toBeLessThanOrEqual(0);
-    await axeZoomed(app, `구간(확대 ${label})`);
+    await app.axe(`구간(확대 ${label})`, '[role=dialog]');
   });
 }
 
@@ -564,6 +563,6 @@ for (const [label, big] of [
     // 폭이 모자라면 앞뒤 5초만 줄어든다(키로 된다). 나머지는 온전하다
     const small = await controls(app).evaluate((el, min) => [...el.querySelectorAll<HTMLElement>('button:not(.download-step)')].filter((b) => b.getBoundingClientRect().width < min - 0.5).map((b) => b.getAttribute('aria-label')), big ? 40 : 28);
     expect(small).toEqual([]);
-    await axeZoomed(app, `구간(조작 줄 ${label})`);
+    await app.axe(`구간(조작 줄 ${label})`, '[role=dialog]');
   });
 }

@@ -113,11 +113,3 @@ export async function zoomIn(app: App) {
   await expect(dialogOf(app).getByRole('scrollbar')).toBeVisible();
   await settle(app.page);
 }
-/** 확대한 창의 axe. 범위 막대는 얇다(8px): 같은 일을 하는 확대·축소 단추가 24px 이상이라 WCAG 2.5.8 '같은 기능' 예외다. 그 전제를 함께 본다 */
-export async function axeZoomed(app: App, label: string) {
-  for (const key of ['download.zoomIn', 'download.zoomOut'] as const) {
-    const b = await rectOf(button(app, t(key)));
-    expect(Math.min(b.width, b.height), t(key)).toBeGreaterThanOrEqual(24);
-  }
-  await app.axe(label, '[role=dialog]', ['target-size: .bar']);
-}

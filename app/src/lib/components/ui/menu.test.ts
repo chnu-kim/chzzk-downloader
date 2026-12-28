@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
@@ -171,6 +171,38 @@ describe('Menu 위치', () => {
     clip = 280;
     await user.click(screen.getByRole('button', { name: '더 보기' }));
     expect(screen.getByRole('menu')).toHaveAttribute('data-placement', 'top');
+    spy.mockRestore();
+    scroller.remove();
+  });
+
+  it('위아래 어느 쪽도 스크롤 영역 안에 다 안 들어오면 창 기준으로 띄우고, 둘레가 스크롤되면 닫는다', async () => {
+    const rect = (top: number, bottom: number) =>
+      ({ top, bottom, height: bottom - top, left: 100, right: 200, width: 100, x: 100, y: top, toJSON: () => ({}) }) as DOMRect;
+    const scroller = document.createElement('div');
+    scroller.style.overflowY = 'auto';
+    document.body.append(scroller);
+    let menuTop = 432;
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this === scroller) return rect(menuTop - 52, menuTop + 28);
+      return this.getAttribute('role') === 'menu' ? rect(menuTop, menuTop + 100) : rect(menuTop - 32, menuTop - 4);
+    });
+    const user = userEvent.setup();
+    render(Menu, { target: scroller, props: { label: '더 보기', items: [{ id: 'a', label: 'a', onclick: () => {} }] } });
+    const btn = screen.getByRole('button', { name: '더 보기' });
+    await user.click(btn);
+    expect(screen.getByRole('menu').style).toMatchObject({ position: 'fixed', top: '432px', right: `${window.innerWidth - 200}px` });
+    await fireEvent.scroll(screen.getByRole('menu'));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    // 단추가 그대로면(열기 전 스크롤의 늦은 이벤트) 닫지 않는다
+    await fireEvent.scroll(scroller);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    menuTop -= 10;
+    await fireEvent.scroll(scroller);
+    expect(screen.queryByRole('menu')).toBeNull();
+    // 창 아래로 나가면 단추 위에 띄운다: 단추 윗변 - 사이 4 - 높이 100
+    menuTop = window.innerHeight - 60;
+    await user.click(btn);
+    expect(screen.getByRole('menu').style.top).toBe(`${window.innerHeight - 60 - 32 - 4 - 100}px`);
     spy.mockRestore();
     scroller.remove();
   });

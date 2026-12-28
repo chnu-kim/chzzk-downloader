@@ -382,7 +382,8 @@ Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 
 ```ts
 interface MenuItem { id: string; label: string; icon?: IconName; tone?: 'neutral' | 'danger'; disabled?: boolean; onclick: () => void;
   checked?: boolean; group?: string; avatar?: string; }
-type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HTMLButtonElement | null; }
+type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HTMLButtonElement | null;
+  onopen?: () => void; }   // 열릴 때 한 번(채널 메뉴가 맡은 채널을 다시 묻는다)
   & { trigger?: 'icon'; icon?: 'ellipsis' | 'settings' };
 ```
 
@@ -457,7 +458,7 @@ interface NoticeAction {
 type NoticeProps = {
   variant?: 'inline' | 'banner' | 'row' | 'toast';   // 기본 inline
   tone?: 'info' | 'success' | 'warning' | 'danger';   // 기본 info. neutral·icon prop은 없다(ADR-0056)
-  glyph?: 'clipboard-paste';                          // tone=info일 때만(타입). 클립보드 제안 하나
+  glyph?: 'folder';                                   // tone=info일 때만(타입). 폴더에서 찾기 제안 하나(ADR-0809)
   title?: string;                                     // 있으면 600 한 줄. 한 문장 안내는 title 없이 children만(C4)
   children: Snippet;                                  // 본문
   actions?: NoticeAction[];                           // ≤ 3, 전부 Button secondary sm(C6·C7 통일)

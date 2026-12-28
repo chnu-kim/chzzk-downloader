@@ -5,7 +5,7 @@ import { resolved } from '../src/test/fixtures';
 import { job } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { t } from './copy';
-import { expect, test, type App } from './fixtures';
+import { expect, openWithJobs, test, type App } from './fixtures';
 
 const A = '받은 영상 하나';
 const B = '받은 영상 둘';
@@ -24,14 +24,17 @@ async function twoToasts(app: App) {
   await page.getByRole('menuitem', { name: t('action.remove') }).click();
 }
 
-test('M9b(개정 13 ①): 토스트가 떠 있어도 열린 메뉴 항목은 토스트에 덮이지 않는다(320×231 아주 크게, 가운데 점이 그 항목)', async ({ app }) => {
+// 320×231에서는 메뉴가 토스트 바로 위에 떠 겹치지 않는다. 겹치는 자리는 720×520이다
+for (const c of [{ width: 320, height: 231, meets: false }, { width: 720, height: 520, meets: true }]) test(`M9b(개정 13 ①): 토스트가 떠 있어도 열린 메뉴 항목은 토스트에 덮이지 않는다(${c.width}×${c.height} 아주 크게, 가운데 점이 그 항목)`, async ({ app }) => {
   const { page } = app;
-  await page.setViewportSize({ width: 320, height: 231 });
-  await app.open({ jobs: [done(1, A), done(2, B), done(3, '받은 영상 셋')], settings: { textScale: 'x-large' } });
+  await page.setViewportSize({ width: c.width, height: c.height });
+  await openWithJobs(app, { jobs: [done(1, A), done(2, B), done(3, '받은 영상 셋')], settings: { textScale: 'x-large' } });
   await page.getByRole('article', { name: jobRowName(A) }).focus();
   await page.keyboard.press('Delete');
   await page.locator('.notice-toast').first().waitFor();
-  await page.getByRole('button', { name: t('a11y.more', { title: '받은 영상 셋' }) }).click();
+  const more = page.getByRole('button', { name: t('a11y.more', { title: '받은 영상 셋' }) });
+  await more.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await more.click();
   const items = page.getByRole('menuitem');
   await expect(items.first()).toBeVisible();
   const covered = await items.evaluateAll((els) =>
@@ -40,9 +43,8 @@ test('M9b(개정 13 ①): 토스트가 떠 있어도 열린 메뉴 항목은 토
         const r = el.getBoundingClientRect();
         const x = (r.left + r.right) / 2;
         const y = (r.top + r.bottom) / 2;
-        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
         const hit = document.elementFromPoint(x, y);
-        return hit && !el.contains(hit) ? (el.textContent ?? '') : null;
+        return !hit || !el.contains(hit) ? (el.textContent ?? '') : null;
       })
       .filter(Boolean),
   );
@@ -53,7 +55,7 @@ test('M9b(개정 13 ①): 토스트가 떠 있어도 열린 메뉴 항목은 토
     const b = document.querySelector('.toast-band')!.getBoundingClientRect();
     return Math.min(m.bottom, b.bottom) - Math.max(m.top, b.top) > 0 && Math.min(m.right, b.right) - Math.max(m.left, b.left) > 0;
   });
-  expect(overlap).toBe(true);
+  expect(overlap).toBe(c.meets);
 });
 
 const geometry = (app: App) =>
@@ -70,7 +72,7 @@ const geometry = (app: App) =>
   });
 
 test('T60.11·T60.12: 두 장은 16±1px 띄워 겹치지 않게 쌓이고(새 것 아래), 바닥 여백 = 묶음 높이', async ({ app }) => {
-  await app.open({ jobs: [done(1, A), done(2, B)] });
+  await openWithJobs(app, { jobs: [done(1, A), done(2, B)] });
   await twoToasts(app);
   const toasts = app.page.locator('.notice-toast');
   await expect(toasts).toHaveCount(2);
@@ -89,7 +91,7 @@ test('T60.11·T60.12: 두 장은 16±1px 띄워 겹치지 않게 쌓이고(새 �
 
 test('T54.3: 지우기 되돌리기는 대화상자 없이, 되돌린 뒤 행이 돌아오고 포커스는 body가 아니다', async ({ app }) => {
   const { page } = app;
-  await app.open({ jobs: [done(1, A), done(2, B)] });
+  await openWithJobs(app, { jobs: [done(1, A), done(2, B)] });
   const row = page.getByRole('article', { name: jobRowName(B) });
   await row.focus();
   await page.keyboard.press('Delete');
@@ -104,7 +106,7 @@ test('T54.3: 지우기 되돌리기는 대화상자 없이, 되돌린 뒤 행이
 test('T60.13: 320×231 아주 크게는 동작·danger 둘 가운데 1장 보이고 1장 보류, 보이는 장을 닫으면 보류 장이 보인다', async ({ app }) => {
   const { page } = app;
   await page.setViewportSize({ width: 320, height: 231 });
-  await app.open({ jobs: [done(1, A), done(2, B)], settings: { textScale: 'x-large' } });
+  await openWithJobs(app, { jobs: [done(1, A), done(2, B)], settings: { textScale: 'x-large' } });
   await twoToasts(app);
   await expect.poll(async () => (await geometry(app)).cards.length).toBe(1);
   // 보이는 것은 새 장(지우기 되돌리기), 복사 실패는 보류(닫힌 것이 아니다)
@@ -167,7 +169,7 @@ test('T60.14: 창 높이 768 → 231 → 768 왕복에서 보이던 장을 숨�
   const { page } = app;
   const C = '받은 영상 셋';
   await page.setViewportSize({ width: 1366, height: 768 });
-  await app.open({ jobs: [done(1, A), done(2, B), done(3, C)] });
+  await openWithJobs(app, { jobs: [done(1, A), done(2, B), done(3, C)] });
   // 세 장: 복사 실패 둘 + 지우기 되돌리기
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('합성 거부')) } });
@@ -199,7 +201,7 @@ test('T60.11(M9 리뷰 D5): 되돌리기 + danger + 정보 세 장 — 정보는
   const { page } = app;
   const C = `합성 긴 제목 ${'가나다라마바사아자차'.repeat(5)}`;
   await page.setViewportSize({ width: 1366, height: 768 });
-  await app.open({ jobs: [done(1, A), done(2, B), job(3, { id: 3, title: C, status: 'running', createdAt: 0 })] });
+  await openWithJobs(app, { jobs: [done(1, A), done(2, B), job(3, { id: 3, title: C, status: 'running', createdAt: 0 })] });
   await twoToasts(app);
   await expect.poll(async () => (await geometry(app)).cards.length).toBe(2);
   // 홈 밖에서 받기가 끝나면 완료(정보 종류) 토스트가 셋째로 쌓인다
@@ -229,7 +231,7 @@ test('T61.3(M9 리뷰 D4): 720×520 카드 바닥 줄이 고정돼 붙어 있으
   const { page } = app;
   const R = resolved();
   await page.setViewportSize({ width: 720, height: 520 });
-  await app.open({ jobs: [done(1, A), done(2, B)], resolve: { [R.url]: R } });
+  await openWithJobs(app, { jobs: [done(1, A), done(2, B)], resolve: { [R.url]: R } });
   await page.getByRole('article', { name: jobRowName(B) }).focus();
   await page.keyboard.press('Delete');
   await page.locator('.notice-toast').first().waitFor();

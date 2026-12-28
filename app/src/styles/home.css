@@ -6,20 +6,117 @@
 .topbar > .col {
   max-width: none;
 }
-/* 위 막대의 한 줄: 앱 이름 | 주소 칸 | 내 파일·계정·설정 */
-.topbar-row {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
+.app .topbar {
+  position: relative;
+  flex: none;
+  min-height: var(--site-header-h);
+  padding-block: var(--space-8);
+}
+/* 한 줄: 앱 이름 | 주소 칸 | 내 파일·계정·설정 */
+.topbar > .col {
   gap: var(--space-16);
+  min-height: var(--control-h-lg);
+}
+/* 마크와 이름은 한 덩이다 */
+.topbar .app-name {
+  flex: none;
+  margin-inline-start: calc(0px - var(--space-8));
+}
+.topbar .icon-btn > .icon,
+.home-tools .icon-btn > .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 .topbar-url {
+  position: relative;
   /* 460 */
   max-width: 28.75rem;
   min-width: 0;
   flex: 1;
   margin-inline: auto;
+}
+.topbar .toolbar-end .btn {
+  min-height: var(--control-h-lg);
+}
+.topbar .menu-text {
+  /* 200 */
+  max-width: 12.5rem;
+}
+.topbar-nav[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: var(--weight-strong);
+}
+/* 주소 칸: 아이콘·칸·단추가 한 상자다. 테두리와 초점 링은 상자가 진다 */
+.topbar .urlbar {
+  position: static;
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: 0;
+  min-height: var(--control-h-lg);
+  margin: 0;
+  padding: 0 0 0 var(--space-12);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-group);
+  background: var(--bg);
+}
+.topbar .urlbar > .icon {
+  color: var(--fg-muted);
+}
+.topbar .urlbar .field {
+  flex: 1;
+  min-width: 0;
+  padding-inline: var(--space-8);
+  border: 0;
+  background: transparent;
+}
+.topbar .urlbar .btn {
+  /* 76 */
+  min-width: 4.75rem;
+  color: var(--accent-ink);
+  font-weight: var(--weight-strong);
+}
+.topbar .urlbar:has(> .field[aria-invalid="true"]) {
+  border-color: var(--danger-ink);
+}
+.topbar .urlbar > .field:focus-visible {
+  outline-color: transparent;
+}
+.topbar .urlbar:has(> .field:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .topbar .urlbar:has(> .field:focus-visible) {
+    outline-color: Highlight;
+  }
+}
+/* 주소 칸 아래 면의 오류: 면이 이미 떠 있어 알림의 면과 여백을 벗긴다 */
+.url-status .notice {
+  padding: 0;
+  background: transparent;
+}
+.url-status .notice-title {
+  color: var(--danger-ink);
+}
+/* 목록 위 띠(저장본·연결 실패·폴더에서 찾기) */
+.app .home-band {
+  margin-block-end: var(--space-16);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.app .home-band > .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-block-start: calc((var(--control-h-sm) - var(--icon-sm)) / 2);
+}
+.home-tools {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-12);
 }
 /* 탭과 거르기. 층은 layer-sticky 클래스 */
 .home-ctl {
@@ -37,4 +134,116 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+/* 아래 막대와 펼친 다운로드 목록. .main 밖의 한 칸이라 펼치면 .main이 줄어든다(카드를 덮지 않는다).
+   z-index를 두지 않는다: 층이 되면 행 메뉴가 그 안에 갇혀 토스트 밑에 깔린다 */
+.download-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  /* 낮은 창에서는 펼친 면이 줄어든다. 막대 줄과 위 막대는 줄지 않는다 */
+  flex: 0 1 auto;
+  min-height: 0;
+  border-block-start: 1px solid var(--separator);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+.bar-row,
+.download-panel {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--content-max);
+  margin-inline: auto;
+}
+.bar-row {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8) var(--space-12);
+  /* 64 */
+  min-height: 4rem;
+  padding: var(--space-8) var(--edge);
+}
+.download-panel {
+  /* 안의 절대 위치 요소(sr-only)가 문서를 늘려 화면이 밀리지 않게 */
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  border-block-end: 1px solid var(--separator);
+  /* 420 */
+  max-height: min(50vh, 26.25rem);
+  padding: var(--space-12) var(--edge) var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bar-room {
+  height: calc(var(--p) + var(--edge));
+}
+.bar-thumb {
+  flex: none;
+  /* 72 */
+  width: 4.5rem;
+}
+.bar-thumb > .thumb {
+  border-radius: var(--radius-badge);
+}
+.bar-text {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.bar-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.bar-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar-title,
+.bar-pct {
+  font-weight: var(--weight-strong);
+}
+.bar-channel {
+  margin-inline-end: var(--space-4);
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-badge);
+  background: var(--surface-2);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-strong);
+}
+.bar-line {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+/* 녹화 중 표시. 뜻은 옆 글이 전한다 */
+.bar-rec {
+  display: inline-block;
+  width: var(--space-8);
+  height: var(--space-8);
+  margin-inline-end: var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+}
+.bar-line.failed {
+  color: var(--danger-ink);
+}
+.bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-8);
 }

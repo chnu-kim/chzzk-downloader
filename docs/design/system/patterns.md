@@ -474,10 +474,10 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 입력줄에 붙여넣기 | 입력칸이 비었거나 전체 선택이면 **곧바로 불러온다** | 같음 |
 | 입력줄 밖 Mod+V | 입력줄에 넣고 곧바로 불러온다. 힌트 `url.pasteHint`("{paste}로 붙여넣으면 바로 불러와요", `{paste}`는 `platform.md` §6) | judgment §2.2-2(B의 힌트) |
 | 드롭 | 창 어디든(툴바 포함). 드래그 중에는 종류(`text/uri-list`·`text/plain`, `Files` 없음)만 보고 `DropOverlay`(`components.md` §2.27, 반투명 막 + 안쪽 점선, ADR-0068)를 띄우고 `drop`에서 추출 | `G-IME-R8`, `app.md` 구현 중 변경 42 |
-| 클립보드 제안 | 창이 **블러 뒤 첫 포커스**를 받을 때 Rust가 클립보드를 읽어 치지직 주소면 입력줄 아래 `Notice variant=inline tone=neutral icon=clipboard-paste`(`url.clipboard.title` + 주소 + [불러오기] secondary sm + [×]). macOS는 `accessBehavior == alwaysAllow`일 때만, 아니면 끔. 같은 값은 한 번만 | README D56, `G-IME-R6` |
+| 클립보드 제안 | 창이 **블러 뒤 첫 포커스**를 받을 때 Rust가 클립보드를 읽어 치지직 주소면 주소 칸 아래 뜨는 면(`UrlStatus`)에 제안을 보인다(`url.clipboard.title` + 주소 + [불러오기] + [×], ADR-0809). macOS는 `accessBehavior == alwaysAllow`일 때만, 아니면 끔. 같은 값은 한 번만 | README D56, `G-IME-R6` |
 | 최근 영상 [다시 열기] | 곧바로 불러온다 | `app.md` §8.10 |
 
-클립보드 제안 띠는 창 포커스가 포인터 누름 동안 생기면 그 누름의 `pointerup`·`click` 처리가 끝난 뒤에 들어간다(누름과 뗌 사이에 끼어 뗀 자리가 바뀌지 않게). 키보드·Alt+Tab 포커스는 곧바로. 자리는 상태 칸 아래·최근 목록 위다(ADR-0023 보충, DC-31).
+클립보드 제안 띠는 창 포커스가 포인터 누름 동안 생기면 그 누름의 `pointerup`·`click` 처리가 끝난 뒤에 뜬다(누름과 뗌 사이에 끼어 뗀 자리가 바뀌지 않게). 키보드·Alt+Tab 포커스는 곧바로. 자리는 상태 칸 아래·최근 목록 위다(ADR-0023 보충, DC-31).
 
 규칙:
 1. **다섯 경로는 한 추출기를 거친다.** 앞뒤 글·줄바꿈·괄호·따옴표·끝 구두점·붙은 조사를 견디고, 판정은 코어 `parse_content_url`이 한다. 추출에 성공하면 입력칸을 정리된 주소로 바꾼다. 실패하면 "글에서 치지직 주소를 찾지 못했어요"(인라인, 입력 보존)(`G-IME-R1`·`G-IME-R2`). 강제: `rust`·`frontend`(같은 골든 JSON `testdata/synthetic/url-extract.json`).
@@ -485,11 +485,11 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 3. 클립보드 읽기는 Rust command 안에서만 하고 웹뷰에 클립보드 글을 보내지 않는다. JS에 클립보드 플러그인 권한을 주지 않는다(같은 문서 R6·R7). 강제: `frontend`(capabilities 검사 "플러그인 권한 0개").
 
 ```
-클립보드 제안(입력줄 아래, `Notice variant=inline tone=neutral`, 높이 `--row-h` 36)
-┌────────────────────────────────────────────────────────────────────────┐
-│ 📋 복사한 주소가 있어요 · https://chzzk.naver.com/video/1234567…  [불러오기] [×] │
-└────────────────────────────────────────────────────────────────────────┘
-  아이콘 `clipboard-paste` 20 muted · 주소 `.selectable` 말줄임 · [불러오기] secondary 24 · [×] 24 (`url.clipboard.title`)
+클립보드 제안(주소 칸 아래 뜨는 면, 폭은 칸과 같다)
+┌──────────────────────────────────────────────┐
+│ 복사한 주소가 있어요                       [×] │
+│ https://chzzk.naver.com/video/1234567…  [불러오기] │
+└──────────────────────────────────────────────┘
 
 드롭 오버레이: `components.md` §2.27(라벨 `url.dropHere` "여기에 놓으면 불러와요")
 ```

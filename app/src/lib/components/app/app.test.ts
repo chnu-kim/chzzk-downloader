@@ -95,6 +95,7 @@ vi.mock('../../api', () => ({
   onCompletionBatch: vi.fn(),
   onCloseRequested: vi.fn(),
   openWebPage: vi.fn(),
+  editorsList: vi.fn(async () => ({})),
   importLegacy: vi.fn(),
   updateCheck: vi.fn(),
   updateAvailable: vi.fn(),
@@ -197,14 +198,24 @@ beforeEach(() => {
 
 afterEach(() => {
   jobs.state = { ...jobs.state };
+  jobs.panelOpen = false;
 });
+
+/** 아래 막대를 눌러 다운로드 목록을 펼친다 */
+async function openJobs(n: number) {
+  await userEvent.click(await screen.findByRole('button', { name: t('bar.jobs', { n }) }));
+}
 
 /** 툴바 오른쪽 칸의 버튼 이름들(왼쪽부터) */
 function endNames(): string[] {
   const end = document.querySelector('.toolbar-end') as HTMLElement;
   return within(end)
     .queryAllByRole('button')
-    .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '');
+    .map((b) => {
+      const seen = b.cloneNode(true) as HTMLElement;
+      for (const e of seen.querySelectorAll('[aria-hidden="true"]')) e.remove();
+      return b.getAttribute('aria-label') ?? seen.textContent?.trim() ?? '';
+    });
 }
 
 // AC-F1-11 마지막 행(DC-F1.4 후보 조건 4): 로그인 화면이 열린 동안 B6는 없고, 로그인하면 본문 열 첫 요소로 나온다
@@ -369,18 +380,19 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
 describe('툴바 구성 표', () => {
   const signedIn = dto({ state: 'signedIn', channelName: '테스트 채널' });
 
-  it('홈: 앱 이름 | 계정 Menu · [⚙]', async () => {
+  it('홈: 앱 이름 | 주소 칸 | [내 파일] · 채널 메뉴 · [⚙]', async () => {
     start(signedIn);
     render(App);
     await screen.findByLabelText(t('url.label'));
     const bar = screen.getByRole('banner');
     expect(within(bar).getByText(t('app.title'))).toBeInTheDocument();
     expect(within(bar).queryByRole('heading', { level: 1 })).toBeNull();
-    expect(endNames()).toEqual(['테스트 채널', t('header.settings')]);
+    expect(bar).toContainElement(screen.getByLabelText(t('url.label')));
+    expect(endNames()).toEqual([t('files.title'), '테스트 채널', t('header.settings')]);
     expect(screen.getByRole('button', { name: t('header.settings') })).not.toHaveAttribute('aria-current');
   });
 
-  it('설정: [←] + h1 "설정" | 같은 자리의 계정 Menu · [⚙](aria-current="page")', async () => {
+  it('설정: [←] + h1 "설정" | 채널 메뉴 · [⚙](aria-current="page"), 주소 칸과 [내 파일] 없음', async () => {
     const user = userEvent.setup();
     start(signedIn);
     render(App);
@@ -390,7 +402,7 @@ describe('툴바 구성 표', () => {
     await within(bar).findByRole('heading', { level: 1, name: t('header.settings') });
     expect(within(bar).getByRole('button', { name: t('header.back') })).toBeInTheDocument();
     expect(within(bar).queryByText(t('app.title'))).toBeNull();
-    // 오른쪽 구성은 홈과 같다(자리가 흔들리지 않는다)
+    expect(screen.queryByLabelText(t('url.label'))).toBeNull();
     expect(endNames()).toEqual(['테스트 채널', t('header.settings')]);
     expect(within(bar).getByRole('button', { name: t('header.settings') })).toHaveAttribute('aria-current', 'page');
     // 눌러도 아무 일이 없다
@@ -415,11 +427,11 @@ describe('툴바 구성 표', () => {
     }
   });
 
-  it('로그인을 쓰지 않는 빌드(disabled): 계정 Menu 없이 [⚙]만', async () => {
+  it('로그인을 쓰지 않는 빌드(disabled): 채널 메뉴 없이 [내 파일] · [⚙]', async () => {
     start(dto({ state: 'disabled' }));
     render(App);
     await screen.findByLabelText(t('url.label'));
-    expect(endNames()).toEqual([t('header.settings')]);
+    expect(endNames()).toEqual([t('files.title'), t('header.settings')]);
   });
 
   it('로그인 화면: 앱 이름뿐(계정·설정 없음)', async () => {
@@ -543,6 +555,7 @@ describe('잠자기 방지 표시(platform.md §15)', () => {
     start(dto({ state: 'disabled' }));
     vi.mocked(api.subscribeJobs).mockResolvedValue([job(1, { status: 'running', progress: prog() })]);
     render(App);
+    await openJobs(1);
     await screen.findByRole('article', { name: jobRowName('영상 1') });
     expect(screen.queryByText(t('power.keepingAwake'))).toBeNull();
     keepAwakeCb(true);
@@ -563,6 +576,7 @@ describe('잠자기 방지 표시(platform.md §15)', () => {
     start(dto({ state: 'disabled' }));
     vi.mocked(api.subscribeJobs).mockResolvedValue([job(1, { status: 'paused', partialBytes: 5 })]);
     render(App);
+    await openJobs(1);
     await screen.findByRole('article', { name: jobRowName('영상 1') });
     keepAwakeCb(true);
     await new Promise((r) => setTimeout(r, 0));
@@ -684,36 +698,27 @@ describe('채널 홈 뼈대(app.md 구현 중 변경 988)', () => {
   it('내 파일에 들어가면 찾기 칸, 나오면 [내 파일], 설정에서 돌아오면 [설정]으로 초점이 간다', async () => {
     start(dto({ state: 'disabled' }));
     render(App);
-    const url = await screen.findByLabelText(t('url.label'));
-    const button = (name: string) => {
-      const b = document.body.appendChild(document.createElement('button'));
-      b.dataset.viewButton = name;
-      b.dataset.viewTrigger = '';
-      return b;
-    };
+    await screen.findByLabelText(t('url.label'));
     const search = document.body.appendChild(document.createElement('input'));
-    const toFiles = button('files');
+    const toFiles = () => screen.getByRole('button', { name: t('files.title') });
     ui.searchTarget = { focus: () => search.focus() };
     try {
-      toFiles.focus();
-      ui.goFiles();
+      await userEvent.click(toFiles());
       await waitFor(() => expect(search).toHaveFocus());
-      expect(url).not.toBeInTheDocument();
+      expect(ui.view).toBe('files');
+      expect(toFiles()).toHaveAttribute('aria-current', 'page');
       search.blur();
       ui.goHome();
-      await waitFor(() => expect(toFiles).toHaveFocus());
-      const toSettings = button('settings');
+      await waitFor(() => expect(toFiles()).toHaveFocus());
       ui.goSettings();
       await screen.findByRole('heading', { name: t('settings.about.title') });
       await tick();
       (document.activeElement as HTMLElement).blur();
       ui.leaveSettings();
-      await waitFor(() => expect(toSettings).toHaveFocus());
-      toSettings.remove();
+      await waitFor(() => expect(screen.getByRole('button', { name: t('header.settings') })).toHaveFocus());
     } finally {
       ui.searchTarget = null;
       search.remove();
-      toFiles.remove();
     }
   });
 });

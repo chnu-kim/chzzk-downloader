@@ -62,8 +62,6 @@ const base = {
   'url.label': '치지직 영상 주소',
   'url.dropHere': '여기에 놓으면 불러와요',
   'url.pasteHint': '{paste}로 붙여넣으면 바로 불러와요',
-  // 빈 주소 칸의 막힌 [불러오기] 이유(DC-13, 문구 C-13-1, #340)
-  'url.loadBlocked': '주소를 넣으면 불러올 수 있어요.',
   'url.clipboard.title': '복사한 주소가 있어요',
 
   'recent.title': '최근 영상',
@@ -665,6 +663,16 @@ const base = {
   'cli.liveUnsupported.body': '생방송은 앱에서 녹화해 주세요.',
 
   // 채널 홈·내 파일·다운로드 창이 함께 쓰는 말
+  'kind.replay': '지난 방송',
+  'kind.upload': '업로드한 영상',
+  'common.kind': '종류',
+  'common.sort': '정렬',
+  'common.channel': '채널',
+  'sort.published': '업로드한 날 순',
+  'sort.finished': '다운로드한 날 순',
+  'library.scan': '폴더에서 찾기…',
+  'file.drive': '{drive} 드라이브가 연결되지 않았어요',
+  'file.notFound': '파일을 찾을 수 없어요',
 } as const;
 
 export const ko = { ...base, ...downloadCopy, ...filesCopy, ...homeCopy, ...liveCopy, ...guideCopy } as const;

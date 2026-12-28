@@ -2,5 +2,7 @@
 // 값은 content.md §15의 굵은 글자 그대로다(design-copy DC10).
 
 export const filesCopy = {
+  'files.title': '내 파일',
   'files.whole': '전체',
+  'file.pick': '파일 고르기…',
 } as const;

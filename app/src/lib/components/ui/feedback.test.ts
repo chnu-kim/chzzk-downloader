@@ -465,10 +465,10 @@ describe('Notice', () => {
     expect(icons[0].innerHTML).toBe(ref.container.querySelector('svg')?.innerHTML);
   });
 
-  it('클립보드 제안 예외(glyph)만 info 톤에서 다른 아이콘을 쓴다', () => {
-    const { container } = render(NoticeHarness, { glyph: 'clipboard-paste' });
+  it('폴더에서 찾기 제안의 예외(glyph)만 info 톤에서 다른 아이콘을 쓴다', () => {
+    const { container } = render(NoticeHarness, { glyph: 'folder' });
     expect(container.querySelector('.notice')).toHaveClass('tone-info');
-    const ref = render(Icon, { name: 'clipboard-paste' });
+    const ref = render(Icon, { name: 'folder' });
     expect(container.querySelector('.notice > svg')?.innerHTML).toBe(ref.container.querySelector('svg')?.innerHTML);
   });
 

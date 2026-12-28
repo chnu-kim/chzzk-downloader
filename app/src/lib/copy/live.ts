@@ -2,4 +2,6 @@
 // 값은 content.md §15의 굵은 글자 그대로다(design-copy DC10).
 
 export const liveCopy = {
+  'live.recorded.count': '녹화한 방송 {n}개',
+  'live.recorded.none': '녹화한 방송이 없어요',
 } as const;

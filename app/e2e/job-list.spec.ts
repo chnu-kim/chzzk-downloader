@@ -2,18 +2,17 @@
 // 파일 없음 → 행 글자·단추·처음부터 다시 받는 길, 잠자기 방지 줄. 데이터는 모두 합성이다(jobFixtures).
 import type { Page } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
-import { resolved } from '../src/test/fixtures';
 import { err, finishedSet, job, jobStateSet, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { revealLabel, t } from './copy';
-import { expect, test } from './fixtures';
+import { expect, openJobs, openWithJobs, test } from './fixtures';
 
 const row = (page: Page, title: string) => page.getByRole('article', { name: jobRowName(title) });
 
 test.describe('작업 목록 jobs-all(DC-51·DC-57·DC-58)', () => {
   test.beforeEach(async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 900 });
-    await app.open({ jobs: jobStateSet(false), keepAwake: true });
+    await openWithJobs(app, { jobs: jobStateSet(false), keepAwake: true });
     await expect(row(app.page, SAME_PREFIX_TITLES[0])).toBeVisible();
   });
 
@@ -65,7 +64,7 @@ test.describe('실패 행 원문 펼침(DC-55 (3), T55.4)', () => {
   for (const width of [1366, 720, 320]) {
     test(`원문은 오류 본문 바로 아래·동작 줄 위, 이름표 + 본문과 같은 들여쓰기(${width})`, async ({ app }) => {
       await app.page.setViewportSize({ width, height: 800 });
-      await app.open({
+      await openWithJobs(app, {
         jobs: [job(1, { title: '원문 있는 실패', status: 'failed', error: err('unsupported', { message: '합성 코어 원문 한 줄' }) })],
       });
       const item = row(app.page, '원문 있는 실패');
@@ -94,7 +93,7 @@ test.describe('실패 행 원문 펼침(DC-55 (3), T55.4)', () => {
 
   test('아주 크게 320: 원문 펼친 행의 동작 단추가 행 안에 든다(M8 리뷰 D5 촬영)', async ({ app }) => {
     await app.page.setViewportSize({ width: 320, height: 640 });
-    await app.open({
+    await openWithJobs(app, {
       jobs: [job(1, { title: '원문 있는 실패', status: 'failed', error: err('unsupported', { message: '합성 코어 원문 한 줄' }) })],
       settings: { textScale: 'x-large' },
     });
@@ -133,7 +132,7 @@ test.describe('동작 줄이 감겨도 줄 끝 단추 글자 끝 = 내용 끝선
     test(`줄 끝 유령 단추는 글자 끝이 끝선에 붙고, 같은 줄 단추 사이는 8px(${c.name})`, async ({ app }) => {
       await app.page.setViewportSize(c.vp);
       if ('forced' in c) await app.page.emulateMedia({ forcedColors: 'active' });
-      await app.open({ jobs, settings: { textScale: c.scale } });
+      await openWithJobs(app, { jobs, settings: { textScale: c.scale } });
       await expect(row(app.page, '받은 영상')).toBeVisible();
       const out = await app.page.locator('.job-actions').evaluateAll((rows, forced) =>
         rows.map((actions) => {
@@ -180,7 +179,7 @@ test.describe('재시작 뒤 멈춘·실패 행의 받은 만큼 막대(UI 개�
   ];
 
   test('진행률이 없어도 막대·퍼센트가 남고, aria-valuenow = .job-pct, 총량을 모르면 막대가 없다', async ({ app }) => {
-    await app.open({ jobs });
+    await openWithJobs(app, { jobs });
     for (const [title, pct] of [
       ['다시 연 뒤 실패한 영상', 25],
       ['다시 연 뒤 일시정지한 영상', 75],
@@ -194,7 +193,7 @@ test.describe('재시작 뒤 멈춘·실패 행의 받은 만큼 막대(UI 개�
   });
 
   test('같은 세션에서 일시정지해도 셸 흉내가 받은 양·총량을 남긴다', async ({ app }) => {
-    await app.open({ jobs: [job(4, { title: '받는 중인 영상', status: 'running', progress: prog({ bytes: GiB, totalBytes: 4 * GiB }) })] });
+    await openWithJobs(app, { jobs: [job(4, { title: '받는 중인 영상', status: 'running', progress: prog({ bytes: GiB, totalBytes: 4 * GiB }) })] });
     await app.ctl((c, g) => c.fail(4, { code: 'network', message: 'network', stage: null, resumable: true, payload: null }, g, 4 * g), GiB);
     const item = row(app.page, '받는 중인 영상');
     await expect(item.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
@@ -206,7 +205,7 @@ test.describe('파일 없음(DC-55 (4), T55.4)', () => {
   const done = job(1, { title: '옮겨진 파일', status: 'completed', finalBytes: 1_048_576, finishedAt: 1_767_322_800 });
 
   test('[파일 열기]가 파일 없음이면 행이 곧바로 "완료 · 파일 없음"과 [폴더에서 보기]만 남는다', async ({ app }) => {
-    await app.open({ jobs: [done], files: { 1: 'gone' } });
+    await openWithJobs(app, { jobs: [done], files: { 1: 'gone' } });
     const item = row(app.page, '옮겨진 파일');
     await item.getByRole('button', { name: t('action.openFile') }).click();
     await expect(item).toContainText(t('job.completedMissing'));
@@ -216,7 +215,7 @@ test.describe('파일 없음(DC-55 (4), T55.4)', () => {
   });
 
   test('T55.6: 파일 없음 표시는 새로고침과 설정 왕복 뒤에도 남는다', async ({ app }) => {
-    await app.open({ jobs: [done], files: { 1: 'gone' } });
+    await openWithJobs(app, { jobs: [done], files: { 1: 'gone' } });
     const item = row(app.page, '옮겨진 파일');
     await item.getByRole('button', { name: t('action.openFile') }).click();
     await expect(item).toContainText(t('job.completedMissing'));
@@ -227,12 +226,13 @@ test.describe('파일 없음(DC-55 (4), T55.4)', () => {
     // 새로고침: 셸은 그대로라 같은 표시가 남는다(파일을 다시 열어 보지 않아도)
     await app.page.reload();
     await app.page.waitForFunction(() => window.__e2e?.subscribed() === true);
+    await openJobs(app);
     await expect(item).toContainText(t('job.completedMissing'));
     await expect(item.getByRole('button', { name: t('action.openFile') })).toHaveCount(0);
   });
 
   test('폴더까지 없으면 [폴더에서 보기]도 실패하고, 행의 [⋯] › 처음부터 다시 받기로 다시 받는다', async ({ app }) => {
-    await app.open({ jobs: [done], files: { 1: 'folderGone' } });
+    await openWithJobs(app, { jobs: [done], files: { 1: 'folderGone' } });
     const item = row(app.page, '옮겨진 파일');
     await item.getByRole('button', { name: revealLabel('linux') }).click();
     await expect(item).toContainText(t('job.completedMissing'));
@@ -245,7 +245,7 @@ test.describe('파일 없음(DC-55 (4), T55.4)', () => {
   });
 
   test('파일을 되돌리면 [폴더에서 보기]가 파일을 보여 주고 행이 다시 완료로 돌아온다', async ({ app }) => {
-    await app.open({ jobs: [{ ...done, missing: true }], files: { 1: 'present' } });
+    await openWithJobs(app, { jobs: [{ ...done, missing: true }], files: { 1: 'present' } });
     const item = row(app.page, '옮겨진 파일');
     await expect(item).toContainText(t('job.completedMissing'));
     await item.getByRole('button', { name: revealLabel('linux') }).click();
@@ -270,7 +270,7 @@ test.describe('해결한 뒤 다시 받는 길(DC-55 (1), M8 리뷰 D1)', () => 
   } satisfies AuthStatusDto;
 
   test('로그인한 뒤 notLoggedIn 행의 [다시 시도]가 그 작업을 다시 줄 세운다', async ({ app }) => {
-    await app.open({ jobs: [job(1, { title: '로그인이 필요했던 작업', status: 'failed', error: err('notLoggedIn') })], auth: signedIn });
+    await openWithJobs(app, { jobs: [job(1, { title: '로그인이 필요했던 작업', status: 'failed', error: err('notLoggedIn') })], auth: signedIn });
     const item = row(app.page, '로그인이 필요했던 작업');
     // 이미 로그인한 동안에만 보이는 행이라 [치지직으로 로그인]은 없다(검증 v3 ux-1, 개정 30 ①). 본문은 원인을 말한다
     await expect(item.getByRole('button', { name: t('auth.login') })).toHaveCount(0);
@@ -281,7 +281,7 @@ test.describe('해결한 뒤 다시 받는 길(DC-55 (1), M8 리뷰 D1)', () => 
   });
 
   test('settings 행은 [설정 폴더 열기] 옆에 [다시 시도]가 있다', async ({ app }) => {
-    await app.open({ jobs: [job(1, { title: '설정 저장 실패', status: 'failed', error: err('settings') })] });
+    await openWithJobs(app, { jobs: [job(1, { title: '설정 저장 실패', status: 'failed', error: err('settings') })] });
     const item = row(app.page, '설정 저장 실패');
     await expect(item.getByRole('button', { name: t('common.openConfigFolder') })).toBeVisible();
     await item.getByRole('button', { name: t('action.retry') }).click();
@@ -290,7 +290,7 @@ test.describe('해결한 뒤 다시 받는 길(DC-55 (1), M8 리뷰 D1)', () => 
 });
 
 test('받는 중 행의 퍼센트 칸은 진행 이벤트를 따라가고 행 이름은 그대로다(DC-57)', async ({ app }) => {
-  await app.open({ jobs: [job(1, { title: '진행 중', status: 'running', progress: prog({ bytes: 0 }) })] });
+  await openWithJobs(app, { jobs: [job(1, { title: '진행 중', status: 'running', progress: prog({ bytes: 0 }) })] });
   const item = row(app.page, '진행 중');
   const before = await item.getAttribute('aria-label');
   await app.ctl((c) => c.progress(1, 63, 100), null);
@@ -303,7 +303,7 @@ test('받는 중 행의 퍼센트 칸은 진행 이벤트를 따라가고 행 �
 test.describe('UI 개편 M17 작업 목록', () => {
   test('T22.1·T53.5 접힌 완료 그룹: 영역 hidden·미리보기 5행만 보임, 펼치면 전부, 숨은 개수는 단추 안 따로', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 900 });
-    await app.open({ jobs: finishedSet(12) });
+    await openWithJobs(app, { jobs: finishedSet(12) });
     const toggle = app.page.getByRole('button', { name: t('list.group.finished', { n: 12 }) });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(toggle.locator('.disclosure-note')).toHaveText(t('list.group.hiddenCount', { n: 7 }));
@@ -319,7 +319,7 @@ test.describe('UI 개편 M17 작업 목록', () => {
 
   test('T19.7 막대: 값을 알면 valuetext 없음, 값 모름은 상태 낱말, 연결 대기·링크 갱신은 확정 active', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 900 });
-    await app.open({ jobs: jobStateSet(false) });
+    await openWithJobs(app, { jobs: jobStateSet(false) });
     for (const title of ['링크를 새로 받는 영상', '연결을 기다리는 영상']) {
       const bar = row(app.page, title).getByRole('progressbar');
       await expect(bar).toHaveAttribute('data-state', 'active');
@@ -333,7 +333,7 @@ test.describe('UI 개편 M17 작업 목록', () => {
 
   test('T52.1·T52.2 실패 행(실제 배치): [목록에서 지우기]는 [⋯] 바로 왼쪽 단추, 메뉴는 구분선 하나 뒤 지우는 동작, 아이콘 0', async ({ app }) => {
     await app.page.setViewportSize({ width: 720, height: 520 });
-    await app.open({ jobs: [job(1, { title: '디스크', status: 'failed', partialBytes: 5, error: err('diskFull') })] });
+    await openWithJobs(app, { jobs: [job(1, { title: '디스크', status: 'failed', partialBytes: 5, error: err('diskFull') })] });
     const r = row(app.page, '디스크');
     const buttons = r.locator('.job-actions button');
     await expect(buttons.nth(-2)).toHaveText(t('action.remove'));
@@ -348,7 +348,7 @@ test.describe('UI 개편 M17 작업 목록', () => {
   test('T56.3 메타 줄: 배지·화질은 제목 아래 줄, 320에서도 제목 칸이 행 폭을 쓴다', async ({ app }) => {
     await app.page.setViewportSize({ width: 320, height: 640 });
     const long = '메타 줄 아래로 배지가 내려간 긴 제목 영상';
-    await app.open({ jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })] });
+    await openWithJobs(app, { jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })] });
     const r = row(app.page, long);
     const title = await r.locator('.job-title').boundingBox();
     const meta = await r.locator('.job-meta').boundingBox();
@@ -424,12 +424,12 @@ test.describe('UI 개편 M17 리뷰', () => {
       }).observe(el, { subtree: true, childList: true, characterData: true });
     });
     await expect(empty.locator(':scope > p')).toHaveText(t('list.empty.scope'));
-    // 같은 화면에 있는 동안 맡은 채널이 생겨도(확인 중 → 로그인됨) 범위 줄은 그대로다(다음 진입 때 바뀜)
+    // 로그인되면 범위 줄의 글자를 바꾸지 않고 채널 화면으로 넘어간다
     await app.ctl(
       (c) =>
         c.setAuth({
           state: 'signedIn',
-          channelId: null,
+          channelId: 'c-mine',
           channelName: '합성 채널',
           reason: null,
           pending: null,
@@ -442,9 +442,8 @@ test.describe('UI 개편 M17 리뷰', () => {
         }),
       null,
     );
-    // auth-changed가 반영될 틈(이벤트 → 스토어 → 렌더)
-    await app.page.waitForTimeout(300);
-    await expect(empty.locator(':scope > p')).toHaveText(t('list.empty.scope'));
+    await expect(app.page.getByRole('heading', { level: 1, name: '합성 채널', exact: true })).toBeVisible();
+    await expect(empty).toHaveCount(0);
     const seen = await app.page.evaluate(() => (window as unknown as { __scope: (string | null)[] }).__scope);
     // 없음 → 범위 줄 한 번뿐(글자가 바뀐 적 0)
     expect(seen.filter((v) => v !== null)).toEqual([t('list.empty.scope')]);
@@ -462,24 +461,21 @@ test.describe('UI 개편 M17 리뷰', () => {
     await expect(app.page.getByLabel(t('url.label'))).toHaveCount(0);
   });
 
-  test('T23.5 붙여넣기 → 카드 → 닫기 왕복: (a) 3단계 → (b) 한 줄 → (a) 3단계', async ({ app }) => {
-    const r = resolved();
+  test('T23.5 작업이 생기면 3단계 안내가 사라지고, 다 지우면 한 줄로 바뀐다', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 768 });
-    await app.open({ resolve: { [r.url]: r } });
     const steps = app.page.locator('.empty > ol.steps');
     const cleared = app.page.locator('.empty-inline', { hasText: t('list.cleared') });
-    await expect(steps).toBeVisible();
-    await expect(cleared).toHaveCount(0);
-    await app.page.getByLabel(t('url.label')).fill(r.url);
-    await app.page.getByRole('button', { name: t('common.load') }).click();
-    const card = app.page.getByRole('region', { name: r.meta.title });
-    await expect(card).toBeVisible();
+    await openWithJobs(app, { jobs: [job(1, { title: '받은 영상', status: 'completed', finalBytes: 1 })] });
     await expect(steps).toHaveCount(0);
+    await expect(cleared).toHaveCount(0);
+    await row(app.page, '받은 영상').focus();
+    await app.page.keyboard.press('Delete');
+    await expect(app.page.locator('.download-bar')).toHaveCount(0);
     await expect(cleared).toBeVisible();
-    await card.getByRole('button', { name: t('common.close') }).first().click();
-    await expect(card).toBeHidden();
-    await expect(steps).toBeVisible();
-    await expect(steps.locator('li')).toHaveCount(3);
+    await expect(steps).toHaveCount(0);
+    // 되돌리면 막대가 접힌 채 돌아오고 안내는 다시 없다
+    await app.page.locator('.notice-toast').getByRole('button', { name: t('action.undo') }).click();
+    await expect(app.page.locator('[aria-controls="download-panel"]')).toHaveAttribute('aria-expanded', 'false');
     await expect(cleared).toHaveCount(0);
   });
 
@@ -491,7 +487,7 @@ test.describe('UI 개편 M17 리뷰', () => {
   ]) {
     test(`T19.4·T19.11 막대 박스: 바깥 = --progress-h, 채움 = 바깥 − 2px, 값 모름도 같다(${c.name})`, async ({ app }) => {
       await app.page.setViewportSize(c.vp);
-      await app.open({ jobs: jobStateSet(false), settings: { textScale: c.scale } });
+      await openWithJobs(app, { jobs: jobStateSet(false), settings: { textScale: c.scale } });
       await expect(row(app.page, '준비 중인 영상')).toBeVisible();
       const boxes = await app.page.locator('article .progress').evaluateAll((els) =>
         els.map((el) => ({
@@ -516,7 +512,7 @@ test.describe('UI 개편 M17 리뷰', () => {
 
   test('값 모름 행도 막대 줄 높이가 같아 준비 중 → 받는 중에 행이 뛰지 않는다', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 768 });
-    await app.open({ jobs: [job(1, { title: '준비하는 영상', status: 'running', progress: prog({ phase: 'resolving', bytes: 0, totalBytes: null }) })] });
+    await openWithJobs(app, { jobs: [job(1, { title: '준비하는 영상', status: 'running', progress: prog({ phase: 'resolving', bytes: 0, totalBytes: null }) })] });
     const item = row(app.page, '준비하는 영상');
     await expect(item.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
     const before = { bar: (await item.locator('.job-bar').boundingBox())!.height, row: (await item.boundingBox())!.height };
@@ -529,7 +525,7 @@ test.describe('UI 개편 M17 리뷰', () => {
   // M17 리뷰 D2(DC-19 ①·⑥): 이어받기는 받은 부분을 이어 쓰므로 바닥이 남아 준비 중 막대도 바닥값 확정이다
   test('받은 부분이 있는 작업을 이어받으면 준비 중에도 막대가 바닥값(값 모름 무늬로 돌아가지 않음)', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 768 });
-    await app.open({ jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
+    await openWithJobs(app, { jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
     const item = row(app.page, '멈춘 영상');
     await expect(item.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75');
     await item.getByRole('button', { name: t('action.resume') }).click();
@@ -545,7 +541,7 @@ test.describe('UI 개편 M17 리뷰', () => {
   // 그 [취소]도 일시정지 행처럼 D2를 거치고, 확인 전에는 지우지 않는다
   test('다시 줄 선 대기 작업(받은 부분 있음)의 [취소]는 D2를 거친다', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 768 });
-    await app.open({ jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
+    await openWithJobs(app, { jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
     const item = row(app.page, '멈춘 영상');
     await item.getByRole('button', { name: t('action.resume') }).click();
     await expect.poll(() => app.ctl((c) => c.job(1)?.status, null)).toBe('queued');
@@ -564,7 +560,7 @@ test.describe('UI 개편 M17 리뷰', () => {
 
   test('처음부터 다시 받기는 바닥을 지워 준비 중 막대가 값 모름이다', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 768 });
-    await app.open({ jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
+    await openWithJobs(app, { jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
     const item = row(app.page, '멈춘 영상');
     await item.getByRole('button', { name: t('a11y.more', { title: '멈춘 영상' }) }).click();
     await app.page.getByRole('menuitem', { name: t('action.restartFresh') }).click();
@@ -577,7 +573,7 @@ test.describe('UI 개편 M17 리뷰', () => {
 
   test('T52.6 받는 중 phase를 바꿔도 동작 줄 높이가 같고, 행에 포인터를 올려도 동작 줄 계산 스타일이 같다', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 768 });
-    await app.open({ jobs: [job(1, { title: '단계가 바뀌는 영상', status: 'running', progress: prog() })] });
+    await openWithJobs(app, { jobs: [job(1, { title: '단계가 바뀌는 영상', status: 'running', progress: prog() })] });
     const item = row(app.page, '단계가 바뀌는 영상');
     await expect(item).toBeVisible();
     const actions = item.locator('.job-actions');
@@ -611,7 +607,7 @@ test.describe('UI 개편 M17 리뷰', () => {
   test('T56.3 제목은 잘렸을 때만 title·[제목 전체 보기], 창 폭이 바뀌면 다시 잰다. 상태 줄은 감긴다', async ({ app }) => {
     const long = '창 폭이 좁아지면 두 줄을 넘어 잘리는 아주 긴 합성 제목입니다 '.repeat(2).trim();
     await app.page.setViewportSize({ width: 1366, height: 768 });
-    await app.open({ jobs: [job(1, { title: long, status: 'failed', partialBytes: 5, error: err('network') })] });
+    await openWithJobs(app, { jobs: [job(1, { title: long, status: 'failed', partialBytes: 5, error: err('network') })] });
     const item = row(app.page, long);
     const title = item.locator('.job-title');
     const more = item.getByRole('button', { name: t('a11y.more', { title: long }) });
@@ -647,7 +643,7 @@ test.describe('UI 개편 M17 리뷰', () => {
   test('T56.3 아주 크게는 제목 줄 제한이 없어 320에서도 잘리지 않는다(title 없음)', async ({ app }) => {
     const long = '창 폭이 좁아지면 두 줄을 넘어 잘리는 아주 긴 합성 제목입니다 '.repeat(2).trim();
     await app.page.setViewportSize({ width: 320, height: 640 });
-    await app.open({ jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })], settings: { textScale: 'x-large' } });
+    await openWithJobs(app, { jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })], settings: { textScale: 'x-large' } });
     const title = row(app.page, long).locator('.job-title');
     await expect(title).toBeVisible();
     const h = await title.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));

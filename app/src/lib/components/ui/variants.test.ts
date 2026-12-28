@@ -53,6 +53,8 @@ const read = (r: string) => readFileSync(join(SRC, r), 'utf8');
 const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/ui/Menu.svelte': [1, '메뉴 트리거(글자 트리거 = 툴바 계정 메뉴, 구현 중 변경 960)'],
   'lib/components/ui/Callout.svelte': [1, '말풍선 단추(처음 안내의 [건너뛰기]·[다음], app.md 구현 중 변경 988)'],
+  'lib/components/app/AppHeader.svelte': [1, '위 막대의 [내 파일](도구 줄, app.md 구현 중 변경 991)'],
+  'lib/components/receive/UrlBar.svelte': [1, '주소 칸 상자 안의 [불러오기]·[취소](한 상자라 단추에 면을 또 두지 않는다, app.md 구현 중 변경 991)'],
   'lib/components/receive/RangeEditor.svelte': [3, '도구 줄 토글 [구간 반복하기](aria-pressed) + 찍기 둘(아이콘 + 글자 ghost, UI 개편 M15 DC-45)'],
   'lib/components/receive/RecentList.svelte': [1, '최근 목록 행 [다시 열기](목록 행 동작, X1)'],
   'lib/components/jobs/JobList.svelte': [1, '작업 목록 머리 [완료 항목 지우기](목록 전체 동작 = 도구 줄, X1)'],
@@ -126,14 +128,14 @@ describe('단추 변형(T14.7)', () => {
     const cookie = openTags(read('lib/components/settings/CookieSection.svelte'), 'Button').find((a) => /\btone="danger"/.test(a));
     expect(cookie).toMatch(/onclick=\{clear\}/);
     const dialogDanger = appSvelte.filter((x) => /secondary=\{\{[^}]*tone: 'danger'/.test(x.src)).map((x) => x.file).sort();
-    expect(dialogDanger).toEqual(['lib/components/app/OverwriteDialog.svelte', 'lib/components/jobs/JobList.svelte', 'lib/components/receive/RangeEditor.svelte', 'lib/components/settings/AccountSection.svelte']);
+    expect(dialogDanger).toEqual(['lib/components/app/OverwriteDialog.svelte', 'lib/components/jobs/JobDialogs.svelte', 'lib/components/receive/RangeEditor.svelte', 'lib/components/settings/AccountSection.svelte']);
     // 초안 버리기 확인의 실행 단추 = 제목 동사(C-48-3), 안전 쪽 = [계속 편집](C-48-4)
     expect(read('lib/components/receive/RangeEditor.svelte')).toContain("secondary={{ id: 'discard', tone: 'danger', label: t('rangeEditor.discard.confirm')");
     expect(read('lib/components/receive/RangeEditor.svelte')).toContain("primary={{ id: 'keep', label: t('rangeEditor.discard.keep')");
     // 그만두기 확인의 실행 단추 = 행 단추와 같은 라벨(공통 확인 키 아님), 안전 쪽 = [편집자 유지]
     expect(read('lib/components/settings/AccountSection.svelte')).toMatch(/secondary=\{\{ id: 'leave', tone: 'danger', label: t\('delegated\.leave'\)/);
-    // JobList의 실행 단추는 D2(취소하고 지우기) 하나다
-    expect(read('lib/components/jobs/JobList.svelte')).toMatch(/secondary=\{\{ id: 'confirm', label: t\('dialog\.cancel\.confirm'\), tone: 'danger'/);
+    // JobDialogs의 실행 단추는 D2(취소하고 지우기) 하나다
+    expect(read('lib/components/jobs/JobDialogs.svelte')).toMatch(/secondary=\{\{ id: 'confirm', label: t\('dialog\.cancel\.confirm'\), tone: 'danger'/);
   });
 
   // UI 개편 DC-42 (4)·T42.8: [구간 지우기](카드·편집 화면)는 카드 세션 값 두 개만 지운다(잃는 사용자 데이터 없음, 개정 4 danger 조건 밖) — neutral 제외 행

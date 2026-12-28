@@ -72,6 +72,23 @@ describe('기록 읽기', () => {
     expect(s.error).toBeNull();
   });
 
+  it('언제 부른 기록인지 셸과 같은 초 단위로 남기고, 못 읽으면 모른다', async () => {
+    vi.setSystemTime(100_900);
+    const s = new LibraryStore();
+    expect(s.readAt).toBe(Infinity);
+    const a = later<LibraryRecordDto[]>();
+    api.listLibrary.mockReturnValueOnce(a.promise);
+    const reading = s.reload();
+    vi.setSystemTime(105_000);
+    a.resolve([]);
+    await reading;
+    // 답이 온 때가 아니라 부른 때다: 그 사이 끝난 다운로드는 들어 있지 않을 수 있다
+    expect(s.readAt).toBe(100);
+    api.listLibrary.mockRejectedValueOnce(appError('settings'));
+    await s.reload();
+    expect(s.readAt).toBe(Infinity);
+  });
+
   it('늦게 온 앞의 답은 버린다', async () => {
     const s = new LibraryStore();
     const a = later<LibraryRecordDto[]>();

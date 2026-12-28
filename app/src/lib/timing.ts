@@ -3,6 +3,8 @@
 
 /** 로딩 표시를 띄우기 전 지연(patterns.md §2.2) */
 export const LOADER_DELAY_MS = 300;
+/** 채널 메뉴를 열 때 맡은 채널을 다시 묻기까지의 시간(초): 이보다 최근에 확인했으면 묻지 않는다 */
+export const DELEGATION_FRESH_SECS = 60;
 /** 로딩 표시가 한 번 뜨면 최소로 유지하는 시간 */
 export const LOADER_MIN_MS = 400;
 /** 정보 토스트 수명이자 [되돌리기] 지연 삭제 창 */
@@ -13,6 +15,10 @@ export const QUIT_FLUSH_MS = 5000;
 export const CARD_TIP_MS = 400;
 /** 받은 기록이 바뀌었다는 알림(`library-changed`)을 묶어 한 번만 다시 읽는 창 */
 export const LIBRARY_RELOAD_MS = 200;
+/** 채널 홈의 탭·거르기·찾는 말이 바뀐 뒤 새로고침용으로 적기까지 */
+export const HOME_SAVE_MS = 250;
+/** 찾기 칸에 치다가 멈춘 뒤 결과를 읽기까지 */
+export const SEARCH_SAY_MS = 500;
 /** 새 항목의 --accent-soft 강조 시간 */
 export const HIGHLIGHT_MS = 1000;
 /** "복사했어요" 라벨이 원래 글자로 돌아오는 시간 */

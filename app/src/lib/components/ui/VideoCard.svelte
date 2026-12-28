@@ -163,7 +163,7 @@
         <button type="button" class="note-line note-button" data-tone={note.tone} onclick={note.onclick}>
           {#if note.icon}<Icon name={note.icon} size="sm" />{/if}
           <span>{note.text}{#if note.hint}<span class="sr-only">, {note.hint}</span>{/if}</span>
-          <Icon name="chevron-right" size="sm" />
+          <span class="note-go"><Icon name="chevron-right" size="sm" /></span>
         </button>
       {:else}
         <p class="note-line" data-tone={note.tone}>
@@ -265,6 +265,11 @@
     font-size: var(--text-body);
     line-height: var(--leading-body);
     text-align: start;
+  }
+  /* 화살표 상자의 빈자리만큼 글에 붙인다 */
+  .note-go {
+    display: flex;
+    margin-inline-start: calc(0px - var(--space-6));
   }
   .note-button:hover {
     background: var(--surface-2);

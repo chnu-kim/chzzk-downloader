@@ -23,6 +23,8 @@ export class LibraryStore {
   /** 최근 것부터. 아직 읽지 않았거나 못 읽었으면 null */
   records: LibraryRecordDto[] | null = $state.raw(null);
   error: AppError | null = $state.raw(null);
+  /** 지금 `records`를 부른 때(unix 초). 이보다 늦게 끝난 다운로드는 아직 들어 있지 않다. 못 읽었으면 무한대 */
+  readAt = $state(Infinity);
 
   #files: ReadonlyMap<number, LibraryFileState> = $state.raw(new Map());
   /** 보고 있는 기록 → 보는 곳의 수(카드와 창이 함께 볼 수 있다) */
@@ -87,16 +89,19 @@ export class LibraryStore {
 
   async reload(): Promise<void> {
     const n = ++this.#loadSeq;
+    const at = Math.floor(Date.now() / 1000); // 셸의 finishedAt도 초 아래를 버린 값이다
     try {
       const records = await api.listLibrary();
       if (n !== this.#loadSeq) return;
       this.#forgetStale(records);
       this.records = records;
+      this.readAt = at;
       this.error = null;
       this.wake();
     } catch (e) {
       if (n !== this.#loadSeq) return;
       this.records = null;
+      this.readAt = Infinity;
       this.error = e as AppError;
     }
   }

@@ -187,7 +187,7 @@ describe("랜딩 구성(2026-12-25: 한 줄 소개 + 받기 버튼 + 앱 화면 
   it("순서: h1 → 한 줄 → 주 버튼 → 최소 버전·무료·다른 운영체제 → 앱 화면 → 기능 셋. 다른 절은 없다", async () => {
     const t = await render(land("windows"));
     const L = COPY.landing;
-    inOrder(mainOf(t), ['<h1 class="jumbo">', L.hero.body, "btn-primary btn-xl", L.free, L.otherOs, 'class="shot shot-stage"', L.features.range.title, L.features.resume.title, L.features.editors.title]);
+    inOrder(mainOf(t), ['<h1 class="jumbo">', L.hero.body, "btn-primary btn-xl", L.free, L.otherOs, 'class="shot shot-stage"', L.shotHome.a11y, L.features.range.title, L.features.resume.title, L.features.editors.title]);
     expect(count(t, /<h1[ >]/g)).toBe(1);
     expect(count(t, /<h2[ >]/g)).toBe(1);
     expect(count(t, /<li class="tile[ "]/g)).toBe(3);

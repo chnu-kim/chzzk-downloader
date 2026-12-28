@@ -36,20 +36,22 @@ export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'tri
  * worker/src/http/shot.ts SHOT_SIZE와 같은 표다(assets.test가 맞춘다)
  */
 export const SHOTS = {
-  'shot-jobs': [704, 730],
-  'shot-range': [704, 668],
-  'shot-settings': [704, 888],
-  'shot-login': [704, 412],
-  'shot-account': [704, 148],
-  // 랜딩 기능 줄 부분 잘라 보기(2026-12-17)
-  'shot-range-card': [680, 208],
-  'shot-jobs-active': [680, 268],
+  // 랜딩 첫 그림: 채널 화면(2026-12-28)
+  'shot-home': [704, 520],
+  'shot-quality': [704, 584],
+  'shot-range': [704, 584],
+  'shot-jobs': [704, 482],
+  'shot-settings': [704, 900],
+  'shot-login': [704, 424],
+  'shot-account': [704, 204],
+  // 랜딩 기능 줄 부분 잘라 보기(2026-12-17). 구간 부분은 다운로드 창 왼쪽 칸의 폭이다
+  'shot-range-card': [412, 258],
+  'shot-jobs-active': [680, 258],
   'shot-editors': [680, 158],
-  // 구간 편집 화면의 재생 줄과 타임라인(/docs/range, 2026-12-25)
-  'shot-mark': [704, 288],
   // 휴대폰 판(599 이하, 2026-12-25): 앱을 좁은 창에서 다시 배치해 찍은 그림. 문서 원천에는 쓰지 않는다(렌더러가 source로 붙인다)
-  'shot-login-narrow': [316, 494],
-  'shot-mark-narrow': [316, 306],
+  'shot-login-narrow': [316, 504],
+  'shot-quality-narrow': [316, 600],
+  'shot-range-card-narrow': [300, 190],
   'shot-editors-narrow': [300, 190],
 };
 /** 휴대폰 판 이름인가. 마크다운 그림 이름으로는 쓸 수 없다 */
@@ -60,12 +62,13 @@ export const SHOT_SCHEMES = ['light', 'dark'];
 /** 그림 합계 예산(바이트). 파일은 SHOT_MAX_FILES개 이하(ADR-0040. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB, 5회차에 배율 2 → 2.5로 1000 KiB.
  * 6회차: 휴대폰 판 셋을 지우고 그 자리에 히어로 720 판·로그인·계정 메뉴 그림. 7회차(2026-12-17): 넓은 판을 빼고 랜딩 잘라 보기 둘,
  * 그림 일곱 × 라이트·다크 = 14파일). 한 페이지가 받는 것은 그 화면 폭·테마의
- * 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다. 2026-12-25(0.22.2): 찍기 버튼 그림과 휴대폰 판 셋을 더해 24파일·1300 KiB */
+ * 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다. 2026-12-25(0.22.2): 찍기 버튼 그림과 휴대폰 판 셋을 더해 24파일·1300 KiB.
+ * 2026-12-28(새 앱 화면): 합계 예산은 그대로 두고 파일만 28개(아래) */
 export const SHOT_BUDGET = 1300 * 1024;
-// 2026-12-17: 히어로 넓은 판 둘을 빼고 랜딩 기능 줄 잘라 보기 넷을 더해 14
-export const SHOT_MAX_FILES = 24;
+// 2026-12-28: 찍기 버튼 그림(넓은·휴대폰)을 빼고 채널 화면, 화질 목록(넓은·휴대폰), 구간 부분의 휴대폰 판을 더해 28
+export const SHOT_MAX_FILES = 28;
 /** 문서의 짧은 영상(소리 없음, ADR-0801): 이름 → CSS 크기. 라이트·다크 두 벌, worker/scripts/app-flow.spec.ts가 찍는다 */
-export const CLIPS = { flow: [704, 668], 'flow-narrow': [316, 620] };
+export const CLIPS = { flow: [704, 584], 'flow-narrow': [316, 620] };
 /** 영상 합계 예산(바이트). 휴대폰 판을 더해 500 → 900 KiB(0.22.2). 한 사람이 받는 것은 한 벌이다 */
 export const CLIP_BUDGET = 900 * 1024;
 const clipFiles = () => Object.keys(CLIPS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.mp4`));

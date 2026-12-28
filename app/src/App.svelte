@@ -378,8 +378,13 @@
      시각 여백은 .toast-room(실제 토스트 높이) + 토스트 아래·위 가장자리 둘이다. 포커스 여백(Tab으로 옮길 때 남기는 자리)은
      잰 토스트 높이(--p, 재기 전·jsdom은 0이라 한 줄 토스트 --row-h가 바닥)와 가장자리 둘(2.4.11, 여러 줄 토스트가 포커스를 통째로 덮었다) */
   .main.has-toast {
-    padding-bottom: calc(2 * var(--edge));
     scroll-padding-bottom: calc(max(var(--row-h), var(--p)) + 2 * var(--edge));
+  }
+  /* 가장자리 둘. 스크롤 영역의 안쪽 여백으로 두면 그만큼은 줄지 못해, 가장 낮은 창에서 아래 막대가 창 밖으로 밀리고 문서가 스크롤됐다 */
+  .main.has-toast::after {
+    content: '';
+    display: block;
+    height: calc(2 * var(--edge));
   }
   .toast-room {
     height: var(--p);

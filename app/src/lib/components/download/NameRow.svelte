@@ -103,7 +103,8 @@
   <div class="edit" bind:this={box} {onfocusout} {onkeydown}>
     <div class="head">
       <label id={`${uid}-name`} for={`${uid}-area`}>{t('filename.label')}</label>
-      {#if value !== original}<Button variant="ghost" size="sm" class="edge-end" onmousedown={(e) => e.preventDefault()} onclick={reset}>{t('filename.reset')}</Button>{/if}
+      <!-- 고치기 전에도 자리는 둔다: 좁은 창·큰 글자에서 단추가 두 줄이 되면 치던 칸이 밀린다(DC-41) -->
+      <span class="reset" aria-hidden={value === original ? 'true' : undefined}><Button variant="ghost" size="sm" class="edge-end" onmousedown={(e) => e.preventDefault()} onclick={reset}>{t('filename.reset')}</Button></span>
     </div>
     <TextArea id={`${uid}-area`} labelledby={`${uid}-name`} rows={2} bind:value bind:el={area} aria-describedby={`${uid}-tail ${BLOCK_REASON_ID.emptyName}`} />
     <p id={`${uid}-tail`} class="note num">{t('download.nameTail', { tail })}</p>
@@ -147,6 +148,9 @@
     justify-content: space-between;
     min-height: var(--control-h-sm);
     color: var(--fg-muted);
+  }
+  .reset[aria-hidden] {
+    visibility: hidden;
   }
   .note,
   .under {

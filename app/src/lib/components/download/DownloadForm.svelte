@@ -15,6 +15,7 @@
   import { SEEK_STEP_SECS } from '../../rangeEdit';
   import { zoomKey } from '../../rangeView';
   import {
+    BLOCK_REASON_ID,
     CHECK_DEBOUNCE_MS,
     CHECK_ERROR_ID,
     DEFAULT_CHOICES,
@@ -349,15 +350,70 @@
   const reason = $derived(
     ready || undecided || !(blocked || checkFailed) ? null : footerReasonText(blocked, { ownership: ownershipTitle, checkError: checkFailed ? (errCopy?.title ?? null) : null }),
   );
+  /** 막은 까닭을 말하는 글의 id */
+  const reasonId = $derived(reason ? (blocked ? BLOCK_REASON_ID[blocked] : CHECK_ERROR_ID) : null);
+  /** 그 글이 지금 다 보인다: 바닥에 겹쳐 적지 않는다. 스크롤에 가려지면 바닥이 말한다 */
+  let reasonSeen = $state(true);
   const status = $derived(
-    footerText({
-      reason,
-      checking,
-      startsAt: when === 'at' && !live ? t('schedule.startsAt', { when: whenText(nextOccurrence(hour, minute, clock.now), clock.now) }) : null,
-      added: download.enqueuedCount > 0 && lastRange ? t('download.addedStatus', { n: download.enqueuedCount, range: lastRange }) : null,
-    }),
+    reason && reasonSeen
+      ? null
+      : footerText({
+          reason,
+          checking,
+          startsAt: when === 'at' && !live ? t('schedule.startsAt', { when: whenText(nextOccurrence(hour, minute, clock.now), clock.now) }) : null,
+          added: download.enqueuedCount > 0 && lastRange ? t('download.addedStatus', { n: download.enqueuedCount, range: lastRange }) : null,
+        }),
   );
   const goLabel = $derived(live ? t('card.live.start') : when === 'at' ? t('card.schedule') : rangeOn ? t('download.startRange') : t('card.download'));
+
+  // ---- 스크롤 ----
+  let sideEl: HTMLElement | null = $state(null);
+  let footEl: HTMLElement | null = $state(null);
+  /** 단추 줄 아래로 내용이 더 있다 */
+  let more = $state(false);
+
+  function look() {
+    if (!sideEl || !footEl) return;
+    const top = Math.max(sideEl.getBoundingClientRect().top, sideEl.parentElement!.getBoundingClientRect().top);
+    const edge = footEl.getBoundingClientRect().top + 1;
+    more = [...sideEl.children].some((el) => el.getBoundingClientRect().bottom > edge);
+    const why = reasonId && document.getElementById(reasonId)?.getBoundingClientRect();
+    reasonSeen = !!why && why.top >= top - 1 && why.bottom <= edge;
+  }
+  $effect(() => {
+    void reasonId;
+    untrack(look);
+  });
+  /** 스크롤·크기·내용이 바뀌면 다시 본다. 두 칸이면 오른쪽 칸이, 한 칸이면 창이 스크롤된다 */
+  function watchScroll(side: HTMLElement) {
+    const root = side.parentElement!;
+    const mutations = new MutationObserver(look);
+    mutations.observe(side, { childList: true, subtree: true, characterData: true });
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(look);
+    sizes?.observe(root);
+    sizes?.observe(side);
+    root.addEventListener('scroll', look, true);
+    return () => {
+      mutations.disconnect();
+      sizes?.disconnect();
+      root.removeEventListener('scroll', look, true);
+    };
+  }
+
+  /** 알림과, 지우는 쪽을 골라 늘어난 글이 보이게 스크롤한다. 초점은 옮기지 않고, 초점이 있는 칸은 화면에 남긴다 */
+  function reveal() {
+    if (!noticesEl?.querySelector('.notice')) return;
+    noticesEl.scrollIntoView?.({ block: 'nearest' });
+    if (choices.existing === 'overwrite' || choices.partialOtherFresh) [...noticesEl.querySelectorAll('.notice-details')].at(-1)?.scrollIntoView?.({ block: 'nearest' });
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at.tabIndex >= 0 && sideEl?.contains(at)) at.scrollIntoView?.({ block: 'nearest' });
+    look();
+  }
+  // 알림이 새로 생겼거나 고른 쪽이 바뀌었다
+  $effect(() => {
+    void [choices.existing, choices.partialOtherFresh];
+    if (shownError || (fresh && check && !locked)) untrack(reveal);
+  });
 
   // ---- 바꾸기 ----
   function pickQuality(id: string) {
@@ -400,11 +456,11 @@
   let overwrite = $state(false);
   /** 형식이 바뀌어 구간을 쓸 수 없게 됐다. 정해 두었던 구간의 글 */
   let changed: { kept: string | null } | null = $state(null);
-  /** 새로 생긴 안내가 보이게 하고 누른 단추로 초점을 돌려준다 */
-  async function halt(byKey: boolean, reveal = true) {
+  /** 안내가 보이게 하고 누른 단추로 초점을 돌려준다 */
+  async function halt(byKey: boolean, show = true) {
     await tick();
     goEl?.focus({ preventScroll: true, focusVisible: byKey } as FocusOptions);
-    if (reveal) noticesEl?.scrollIntoView?.({ block: 'nearest' });
+    if (show) reveal();
   }
 
   /** 치지직이 영상을 다시 만들면 받는 방식과 화질이 바뀐다. 넣기 직전에 다시 확인하고, 달라져 고를 것이 생기면 멈춘다 */
@@ -675,7 +731,7 @@
   {#if rangeOn}<RangePanel bind:this={panel} {player} {marks} hintId={HINT_ID} />{/if}
 </div>
 
-<div class="download-side">
+<div class="download-side" bind:this={sideEl} {@attach watchScroll}>
   {@render head()}
   <HadLines lines={had} />
   {#if ownership === 'adminOverride' || locked}
@@ -740,7 +796,7 @@
     {#if fresh && check && !locked}<ConflictNotice {check} bind:choices onshowinlist={() => check?.duplicateJobId != null && download.close({ job: check.duplicateJobId })} />{/if}
     {#if errCopy && shownError}
       <Notice
-        id={enqueueError ? undefined : CHECK_ERROR_ID}
+        titleId={enqueueError ? undefined : CHECK_ERROR_ID}
         variant="inline"
         tone={errorTone(shownError.code)}
         title={errCopy.title}
@@ -755,7 +811,7 @@
 
 </div>
 
-<div class="download-foot">
+<div class="download-foot" data-more={more ? '' : undefined} bind:this={footEl}>
   <p id={FOOTER_REASON_ID} class="download-status" role="status">{status ?? ''}</p>
   <Button data-keep="close" onclick={onclose}>{download.enqueuedCount > 0 ? t('common.close') : t('common.cancel')}</Button>
   <Button
@@ -763,7 +819,7 @@
     bind:el={goEl}
     loading={busy && !asking}
     aria-disabled={ready || askable || busy ? undefined : 'true'}
-    aria-describedby={undecided ? HINT_ID : status ? FOOTER_REASON_ID : undefined}
+    aria-describedby={undecided ? HINT_ID : reasonId && reasonSeen ? reasonId : status ? FOOTER_REASON_ID : undefined}
     title={shortcutTitle(platform.os, 'submit', goLabel)}
     aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
     onclick={(e) => void go(e.detail === 0)}>{goLabel}</Button

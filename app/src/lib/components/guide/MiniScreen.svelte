@@ -1,5 +1,8 @@
 <script lang="ts">
   // 처음 안내 카드의 그림: 채널 홈을 단순하게 그린 것. 글자는 막대이고 그림 여섯은 지어낸 장면이다(실제 영상이 아니다).
+  import { auth } from '../../stores/auth.svelte';
+  import { channels } from '../../stores/channels.svelte';
+  import { avatarColor } from '../ui/avatar';
   import scene1 from '../../guide/scenes/1.svg';
   import scene2 from '../../guide/scenes/2.svg';
   import scene3 from '../../guide/scenes/3.svg';
@@ -8,11 +11,19 @@
   import scene6 from '../../guide/scenes/6.svg';
 
   const scenes = [scene1, scene2, scene3, scene4, scene5, scene6];
+
+  /** 뒤에 비치는 위 막대의 닉네임 동그라미와 같은 색 */
+  const seed = $derived(channels.current?.channelId ?? auth.status?.channelId ?? '');
+  function tint(node: HTMLElement) {
+    $effect(() => {
+      node.style.backgroundColor = avatarColor(seed);
+    });
+  }
 </script>
 
 <div class="screen" aria-hidden="true">
   <div class="top">
-    <i class="mark"></i><i class="name"></i><span class="address"></span><i class="mark round"></i><i class="name"></i>
+    <i class="mark"></i><i class="name"></i><span class="address"></span><i class="mark round" {@attach tint}></i><i class="name"></i>
   </div>
   <div class="tabs"><i class="on"></i><i></i><i></i></div>
   <div class="grid">
@@ -55,7 +66,6 @@
   }
   .round {
     border-radius: var(--radius-pill);
-    background: var(--fg-muted);
   }
   .name {
     width: 10%;

@@ -328,8 +328,8 @@ export function downloadBlock(a: {
 }
 
 /**
- * 카드 바닥 줄 이유 자리의 id(DC-34): [받기]가 이유 있는 비활성이면 바닥 줄 시작 쪽에 그 이유 한 줄을 두고,
- * 막힌 바닥 줄 단추 모두의 aria-describedby가 이 id를 가리킨다(바닥 줄 이유 요소는 늘 하나 이하). 본문 이유 Notice는 그대로 둔다
+ * 다운로드 창 단추 줄의 글 자리 id. 막힌 까닭이 다른 곳(알림·이름 칸 아래)에 이미 보이면 여기는 비우고
+ * 단추의 aria-describedby도 그 글을 가리킨다(patterns.md §6.6)
  */
 export const FOOTER_REASON_ID = 'card-footer-reason';
 

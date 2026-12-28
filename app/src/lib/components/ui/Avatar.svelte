@@ -1,6 +1,6 @@
 <script lang="ts">
   // 채널 표시(docs/design/system/components.md §2.42): 첫 글자 + 채널 ID로 정한 색. 이름이 늘 옆에 있어 읽지 않는다.
-  import { avatarHue, avatarLetter } from './avatar';
+  import { avatarColor, avatarLetter } from './avatar';
 
   interface Props {
     name: string;
@@ -11,10 +11,9 @@
   }
   let { name, seed, size }: Props = $props();
 
-  /** 채도·밝기는 고정이라 어느 색상에서도 흰 글자가 4.5:1을 넘는다. 색은 자료라 토큰이 아니고 CSSOM으로 넣는다 */
   function tint(node: HTMLElement) {
     $effect(() => {
-      node.style.backgroundColor = `hsl(${avatarHue(seed)} 42% 32%)`;
+      node.style.backgroundColor = avatarColor(seed);
     });
   }
 </script>

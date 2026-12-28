@@ -31,7 +31,7 @@ async function open(app: App, c: Cond, extra: Scenario = {}) {
 async function openDuplicate(app: App, c: Cond) {
   await open(app, c, DUPLICATE);
   await blocked(app);
-  await expect(status(app)).toHaveText(t('conflict.inQueue'));
+  await expect(go(app)).toHaveAccessibleDescription(t('conflict.inQueue'));
   await settle(app.page);
 }
 
@@ -110,7 +110,7 @@ test.describe('막힘이 풀리고 걸려도 바닥 줄 단추는 제자리(M2b 
 });
 
 /** 이유 요소와 조작 상자의 세로 간격(T13.5). 기준을 넘는 자리는 이름으로 적는다(dc-ready2-final R13-2′) */
-const GAP_EXCEPTIONS: [string, string][] = [];
+const GAP_EXCEPTIONS: [string, string][] = [['conflict-in-queue', '까닭이 알림으로 이미 보이면 단추 위에 겹쳐 적지 않는다(patterns.md §6.6). 보이는지는 card.spec T34.4가 본다']];
 
 const reasonGaps = (page: Page) =>
   page.evaluate(() => {

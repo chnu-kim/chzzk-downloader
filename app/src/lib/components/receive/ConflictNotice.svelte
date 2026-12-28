@@ -73,12 +73,11 @@
 
 {#if n.duplicate}
   <Notice
-    id={BLOCK_REASON_ID.duplicate}
     variant="inline"
     tone="warning"
     actions={[{ id: 'show', label: t('common.showInList'), onclick: onshowinlist }]}
   >
-    {t('conflict.inQueue')}
+    <p id={BLOCK_REASON_ID.duplicate} class="line">{t('conflict.inQueue')}</p>
   </Notice>
 {/if}
 

@@ -32,6 +32,8 @@
 
   export type NoticeProps = Passthrough & {
     title?: string;
+    /** 제목 요소의 id. 막힌 단추의 aria-describedby가 이 제목을 가리킬 때만 준다 */
+    titleId?: string;
     /**
      * inline의 낭독 방식(`NOTICE_LIVE`). region(기본) = 글자 요소가 라이브 영역(`role=status`·`alert`). announcer는 예외 하나:
      * 홈의 예전 설정 가져오기 알림(UI 개편 DC-71 71.1)은 LiveAnnouncer가 제목만 한 번 읽으므로 글자 요소에 role이 없다(components.md §2.12)
@@ -63,6 +65,7 @@
     tone = 'info',
     glyph,
     title,
+    titleId: givenTitleId,
     children,
     actions,
     onclose,
@@ -74,7 +77,7 @@
   }: NoticeProps = $props();
 
   const uid = $props.id();
-  const titleId = `${uid}-title`;
+  const titleId = $derived(givenTitleId ?? `${uid}-title`);
   const bodyId = `${uid}-body`;
 
   const iconName = $derived<IconName>(glyph ?? TONE_ICON[tone]);

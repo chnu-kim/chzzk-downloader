@@ -87,7 +87,7 @@ describe('내 영상이 아닐 때', () => {
     show('notOwn');
     const notice = screen.getByText(theirs().title).closest<HTMLElement>('.notice')!;
     expect(notice).toHaveClass('tone-warning');
-    expect(document.getElementById(BLOCK_REASON_ID.ownership)).toHaveTextContent(theirs().body);
+    expect(document.getElementById(BLOCK_REASON_ID.ownership)).toHaveTextContent(theirs().title);
     expect(notice).toHaveTextContent('영상의 채널: ‘다른 채널’');
     expect(notice).toHaveTextContent('로그인한 채널: ‘내 채널’');
     expect(within(notice).getByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeInTheDocument();

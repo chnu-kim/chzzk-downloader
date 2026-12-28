@@ -31,17 +31,24 @@
 
   const uid = $props.id();
   let before = '';
+  /** 칸을 열 때 채운 이름 */
+  let opened = $state('');
   let box: HTMLElement | null = $state(null);
   let row: HTMLButtonElement | null = $state(null);
   let area: HTMLTextAreaElement | null = $state(null);
 
   const empty = $derived(!value.trim());
+  /** 되돌릴 것이 없다. 줄에 보이던 이름으로 열기만 한 것은 고친 것이 아니다 */
+  const untouched = $derived(value === original || (value === opened && before === original));
   /** 꼬리가 길면(구간) 두 줄로 나눈다 */
   const two = $derived(tail.length > ext.length);
   const why = $derived([changes.includes('cleaned') && t('filename.reason.cleaned'), changes.includes('truncated') && t('filename.reason.truncated')].filter(Boolean).join(' '));
 
   async function edit() {
     before = value;
+    // 앱이 바꾼 이름이면 줄에 보이던 그대로 연다
+    if (changes.length > 0) value = base;
+    opened = value;
     open = true;
     await tick();
     area?.focus();
@@ -59,7 +66,8 @@
   /** 저장한다. 이름이 비었으면 칸을 남긴다 */
   export function save(focus = false): boolean {
     if (!open) return true;
-    const next = cleanName(value, ext);
+    // 열어 보기만 했으면 앱이 바꾸기 전의 이름을 남긴다
+    const next = value === opened ? before : cleanName(value, ext);
     value = next;
     if (!next) return false;
     void shut(focus);
@@ -104,7 +112,7 @@
     <div class="head">
       <label id={`${uid}-name`} for={`${uid}-area`}>{t('filename.label')}</label>
       <!-- 고치기 전에도 자리는 둔다: 좁은 창·큰 글자에서 단추가 두 줄이 되면 치던 칸이 밀린다(DC-41) -->
-      <span class="reset" aria-hidden={value === original ? 'true' : undefined}><Button variant="ghost" size="sm" class="edge-end" onmousedown={(e) => e.preventDefault()} onclick={reset}>{t('filename.reset')}</Button></span>
+      <span class="reset" aria-hidden={untouched ? 'true' : undefined}><Button variant="ghost" size="sm" class="edge-end" onmousedown={(e) => e.preventDefault()} onclick={reset}>{t('filename.reset')}</Button></span>
     </div>
     <TextArea id={`${uid}-area`} labelledby={`${uid}-name`} rows={2} bind:value bind:el={area} aria-describedby={`${uid}-tail ${BLOCK_REASON_ID.emptyName}`} />
     <p id={`${uid}-tail`} class="note num">{t('download.nameTail', { tail })}</p>

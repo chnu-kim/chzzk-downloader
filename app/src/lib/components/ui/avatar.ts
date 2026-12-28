@@ -9,6 +9,9 @@ export function avatarHue(seed: string): number {
   return ((h ^ (h >>> 13)) >>> 0) % 360;
 }
 
+/** 채널 표시의 바탕색. 채도·밝기는 고정이라 어느 색상에서도 흰 글자가 4.5:1을 넘는다. 색은 자료라 토큰이 아니고 CSSOM으로 넣는다 */
+export const avatarColor = (seed: string): string => `hsl(${avatarHue(seed)} 42% 32%)`;
+
 /** 이름의 첫 글자(자소 하나). 빈 이름이면 빈 글 */
 export function avatarLetter(name: string): string {
   const [first] = new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(name.trim());

@@ -315,7 +315,7 @@
     min-height: calc(var(--row-h) + var(--space-4));
     padding-block: var(--space-4);
     padding-inline: var(--space-12) calc(var(--space-12) + var(--icon-sm) + var(--space-8));
-    border-color: transparent;
+    border: 0;
     background: transparent;
   }
   /* 낮은 창에서는 36(RowButton과 같다) */

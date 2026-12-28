@@ -12,7 +12,7 @@ import {
   formatSpeed,
   type SizeBase,
 } from './format/bytes';
-import { formatCount, formatElapsed, formatRemaining, formatSpan } from './format/duration';
+import { formatClock, formatCount, formatElapsed, formatRemaining } from './format/duration';
 import type { ProgressState } from './components/ui/vocab';
 import { COMPLETED_FOLD_AT, RECOVERY_SILENT_MS, STALE_DAYS } from './timing';
 import { localOffsetMin, whenText } from './when';
@@ -359,10 +359,10 @@ export function receivedSizeText(job: JobDto, p: ProgressDto | null | undefined,
   return (calibrating ? formatProgressSize(p.bytes, null, base) : sizeParts(job, p, base)).received;
 }
 
-/** 녹화 중 상태 줄: `녹화 중 · 1시간 2분 · 3.4GB`. 길이를 모르므로 총량·속도·남은 시간이 없다(ADR-0025) */
+/** 녹화 중 상태 줄: `녹화 중 · 1:02:05 · 3.4GB`. 길이를 모르므로 총량·속도·남은 시간이 없다(ADR-0025) */
 function liveLine(p: ProgressDto, base: SizeBase): string {
   return t('job.live.running', {
-    span: formatSpan(p.liveRecordedSecs ?? 0),
+    span: formatClock(p.liveRecordedSecs ?? 0),
     received: formatFileSize(p.bytes, base),
   });
 }
@@ -623,6 +623,9 @@ export interface JobButtons {
   /** [⋯] 메뉴, 화면 순서: 보기 → 복사 → (구분선) → 지우는 동작(`MENU_DESTRUCTIVE`). 행 단추에 이미 있는 동작은 없다 */
   menu: JobAction[];
 }
+
+/** 다시 줄 세우는 동작: 셸이 받을 때까지 그 단추가 막힌다(DF-X16) */
+export const REQUEUE_ACTIONS: readonly JobAction[] = ['resume', 'finishRecording', 'retry', 'restartFresh', 'overwrite'];
 
 /** 메뉴의 지우는 동작 집합(DC-52 ⑤): 구분선 하나 뒤에만 온다 */
 export const MENU_DESTRUCTIVE: readonly JobAction[] = ['restartFresh', 'remove'];

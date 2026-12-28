@@ -964,13 +964,13 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
 
   it('상태 줄: 녹화 중 · 길이 · 받은 양. 총량·속도·남은 시간이 없다', () => {
     const j = live();
-    expect(line(j)).toBe(`${t('job.live.running', { span: '1시간 2분', received: '3.39GB' })}`);
+    expect(line(j)).toBe(`${t('job.live.running', { span: '1:02:05', received: '3.39GB' })}`);
     expect(line(j)).not.toMatch(/남음|\/s|%/);
   });
 
   it('놓친 조각이 있으면 상태 줄 끝에 더한다', () => {
     const j = live({ progress: liveProg({ liveGaps: 3 }) });
-    expect(line(j)).toBe(`${t('job.live.running', { span: '1시간 2분', received: '3.39GB' })} · ${t('job.live.gaps', { n: 3 })}`);
+    expect(line(j)).toBe(`${t('job.live.running', { span: '1:02:05', received: '3.39GB' })} · ${t('job.live.gaps', { n: 3 })}`);
   });
 
   it('준비 중·마무리 중·연결 대기·주소를 새로 다운로드 중은 일반 작업과 같은 조각이다', () => {

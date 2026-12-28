@@ -104,9 +104,13 @@ const { jobs } = await import('./lib/stores/jobs.svelte');
 const { auth } = await import('./lib/stores/auth.svelte');
 const api = await import('./lib/api');
 
+/** 아래 막대를 눌러 다운로드 목록을 펼친다 */
+const openJobs = async () => userEvent.click(await screen.findByRole('button', { name: /^다운로드 \d+$/ }));
+
 beforeEach(() => {
   ui.goHome();
   auth.reset();
+  jobs.panelOpen = false;
 });
 
 /** 접근 가능한 이름: aria-label, aria-labelledby, 아니면 글자 */
@@ -122,6 +126,7 @@ describe('접근성', () => {
   it('랜드마크와 목록 구획, 모든 버튼·스위치·진행 막대에 이름이 있다', async () => {
     const user = userEvent.setup();
     render(App);
+    await openJobs();
     await screen.findByRole('article', { name: jobRowName('영상 1') });
     expect(screen.getByRole('banner')).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
@@ -142,7 +147,7 @@ describe('접근성', () => {
     }
   });
 
-  it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 첫 조작 요소(DC-07 ②), 홈은 입력줄', async () => {
+  it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 첫 조작 요소(DC-07 ②), 돌아온 홈은 [설정]', async () => {
     const user = userEvent.setup();
     render(App);
     await user.click(await screen.findByRole('button', { name: '설정' }));
@@ -151,23 +156,23 @@ describe('접근성', () => {
     // [⚙]은 설정 화면에도 남아 현재 쪽임을 알린다
     expect(screen.getByRole('button', { name: '설정' })).toHaveAttribute('aria-current', 'page');
     await user.click(screen.getByRole('button', { name: '뒤로' }));
-    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: '설정' })).toHaveFocus());
     // Esc로 돌아와도
     await user.click(screen.getByRole('button', { name: '설정' }));
     await waitFor(() => expect(firstControl()).toHaveFocus());
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: '설정' })).toHaveFocus());
   });
 
   it('[목록에서 보기] 요청은 한 번만 쓰이고, D2는 뷰를 떠나면 닫힌다', async () => {
     const user = userEvent.setup();
     render(App);
-    await screen.findByRole('article', { name: jobRowName('영상 1') });
+    await screen.findByRole('button', { name: /^다운로드 \d+$/ });
     jobs.reveal(2);
     await waitFor(() => expect(screen.getByRole('article', { name: jobRowName('영상 2') })).toHaveFocus());
     await user.click(screen.getByRole('button', { name: '설정' }));
     await user.click(await screen.findByRole('button', { name: '뒤로' }));
-    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: '설정' })).toHaveFocus());
 
     jobs.confirm = { id: 2, title: '영상 2', bytes: 600 * 1024 * 1024, running: false, live: false, size: '600MB' };
     expect(await screen.findByRole('alertdialog', { name: t('dialog.cancel.title', { title: '영상 2' }) })).toBeInTheDocument();
@@ -180,6 +185,7 @@ describe('접근성', () => {
 
   it('상태는 색만으로 말하지 않는다: 멈춤·완료 항목에 상태 문구가 글자로 있다', async () => {
     render(App);
+    await openJobs();
     // 아이콘·막대 구성은 작업 행 테스트(jobs.test.ts, patterns.md §3.2 표)가 소유한다. 여기서는 글자가 있음을 본다
     const paused = await screen.findByRole('article', { name: jobRowName('영상 2') });
     expect(within(paused).getByText(t('job.status.paused'), { exact: false })).toBeInTheDocument();

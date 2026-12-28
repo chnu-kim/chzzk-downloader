@@ -9,6 +9,7 @@ import { sizeBaseOf } from '../format/bytes';
 import { formatCount } from '../format/duration';
 import { clipGraphemes } from '../format/display';
 import {
+  FOLD_PREVIEW_COUNT,
   groupJobs,
   isClearable,
   isWaitingNetwork,
@@ -97,6 +98,8 @@ export class JobsStore {
    * (동작 버튼이 아니라) `remove_job`을 부르고, [되돌리기]면 다시 보인다.
    */
   hidden = new SvelteSet<JobId>();
+  /** 아래 막대의 다운로드 목록을 펼쳤는가. 화면을 오가도 남는다 */
+  panelOpen = $state(false);
   /** 완료 그룹을 펼쳤는가(`COMPLETED_FOLD_AT`개부터 기본 접힘, README D39) */
   finishedOpen = $state(false);
   /** B1을 이번 실행 동안 닫았는가 */
@@ -135,7 +138,10 @@ export class JobsStore {
    */
   requeuing = new SvelteSet<JobId>();
 
-  groups = $derived(groupJobs([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id)), this.queueOrder));
+  /** 목록에 보이는 작업(지우고 되돌리기를 기다리는 것은 뺀다) */
+  visible = $derived([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id)));
+  visibleCount = $derived(this.visible.length);
+  groups = $derived(groupJobs(this.visible, this.queueOrder));
   /** 화면에 그려진 순서(숨긴 항목과 접힌 완료 항목은 없다). 키보드 이동·포커스 복귀의 기준 */
   order = $derived(visibleOrder(this.groups, this.finishedOpen));
   /**
@@ -381,8 +387,12 @@ export class JobsStore {
     for (const id of [...this.recovered]) this.#clearRecovered(id);
   }
 
-  /** 항목으로 포커스를 옮겨 달라고 목록에 알린다 */
+  /** 목록을 펼쳐 그 항목을 보이고 포커스를 옮긴다 */
   reveal(id: JobId) {
+    if (ui.view === 'settings') ui.goHome();
+    this.panelOpen = true;
+    const folded = this.groups.find((g) => g.foldable)?.jobs.slice(FOLD_PREVIEW_COUNT);
+    if (folded?.some((j) => j.id === id)) this.finishedOpen = true;
     this.focusRequest = { id, n: ++this.#focusN };
   }
 

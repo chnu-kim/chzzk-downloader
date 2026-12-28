@@ -50,4 +50,5 @@ export const homeCopy = {
   'account.channels': '채널 바꾸기',
   'account.delegated': '{name}(편집자)',
   'account.lostChannel': '이제 볼 수 없는 채널이라 내 채널로 돌아왔어요',
+  'bar.jobs': '다운로드 {n}',
 } as const;

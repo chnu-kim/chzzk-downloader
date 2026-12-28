@@ -14,6 +14,7 @@
     jobActionLabel,
     jobActionTone,
     MENU_DESTRUCTIVE,
+    REQUEUE_ACTIONS,
     jobButtons,
     actionGroups,
     isWaitingNetwork,
@@ -164,7 +165,6 @@
   });
   /** 다시 줄 세우는 중(DF-X16): 그 단추는 눌린 채 막힌다 */
   const requeuing = $derived(jobs.requeuing.has(job.id));
-  const REQUEUE: readonly JobAction[] = ['resume', 'finishRecording', 'retry', 'restartFresh', 'overwrite'];
   const cancel = $derived(cancelLabel(job, progress));
   // notOwnContent 제목은 맡은 채널 수로 넓어진다(카드와 같은 규칙, content.md §15.2)
   const err = $derived(
@@ -195,7 +195,7 @@
       label: jobActionLabel(a, platform.os),
       tone: jobActionTone(a),
       separated: MENU_DESTRUCTIVE.includes(a),
-      disabled: REQUEUE.includes(a) && requeuing,
+      disabled: REQUEUE_ACTIONS.includes(a) && requeuing,
       onclick: () =>
         a === 'showTitle' ? (titleOpen = !titleOpen) : a === 'showDetail' ? (detailOpen = !detailOpen) : onaction(a),
     })),
@@ -239,9 +239,10 @@
   <div class="job-head">
     <span class="job-title clamp-2" {@attach measureTitle}>{job.title}</span>
   </div>
-  <!-- 메타 줄: 종류 배지 → 화질(· 구간 또는 오디오만). 모든 상태에서 같은 자리, 좁으면 줄을 바꾼다(말줄임 없음) -->
+  <!-- 메타 줄: 종류 배지 → 채널 이름 → 화질(· 구간 또는 오디오만). 모든 상태에서 같은 자리, 좁으면 줄을 바꾼다(말줄임 없음) -->
   <p class="job-meta">
     <Badge kind={tone} />
+    {#if job.channelName}<span class="job-channel">{job.channelName}{PART_SEP}</span>{/if}
     <!-- 화질·구간은 줄바꿈 없는 덩어리 둘(조각 사이에서만 감긴다). 구분 기호는 앞 덩어리 끝에 붙는다 -->
     {#each qualities as part, i (i)}{#if i > 0}{' '}{/if}<span class="job-quality num">{part}{#if i < qualities.length - 1}{PART_SEP}{/if}</span>{/each}
   </p>
@@ -305,7 +306,7 @@
       size="sm"
       class="edge-end"
       tabindex={innerTab}
-      loading={REQUEUE.includes(a) && requeuing}
+      loading={REQUEUE_ACTIONS.includes(a) && requeuing}
       data-action={a}
       onclick={() => onaction(a)}
     >
@@ -425,6 +426,10 @@
   /* 화질·구간 표기는 한 덩어리 숫자(하네스 ONE_LINE span.num): 메타 줄 안에서 배지 다음 줄로 내려갈 뿐 안에서 감기지 않는다 */
   .job-quality {
     white-space: nowrap;
+  }
+  .job-channel {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   /* 막대 줄 높이는 퍼센트 칸이 비어도(값 모름) 한 줄이다: 비면 칸 높이가 0이 되어 받기 시작할 때 행이 한 줄만큼 뛰었다(M17 리뷰 캡처) */

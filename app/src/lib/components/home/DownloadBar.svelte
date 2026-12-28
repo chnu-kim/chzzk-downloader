@@ -34,7 +34,7 @@
   import CopyLabel from '../app/CopyLabel.svelte';
   import JobList from '../jobs/JobList.svelte';
   import Button from '../ui/Button.svelte';
-  import { firstControl, isImeKey } from '../ui/focus';
+  import { editable, firstControl, isImeKey } from '../ui/focus';
   import Icon from '../ui/Icon.svelte';
   import ProgressBar from '../ui/ProgressBar.svelte';
   import Thumb from '../ui/Thumb.svelte';
@@ -160,7 +160,8 @@
     if (n === 0) jobs.panelOpen = false;
   });
 
-  // 막대가 사라지면서 초점이 body로 떨어지면 본문의 첫 조작 요소로 옮긴다. 설정으로 간 것은 App이 옮긴다
+  // 막대가 사라지면서 초점이 body로 떨어지면 본문의 첫 조작 요소로, 없으면(채널 없는 빈 홈) [불러오기]로 옮긴다. 설정으로 간 것은 App이 옮긴다.
+  // 글을 치는 칸은 건너뛴다: 거기서는 Mod+Z가 방금 지운 항목이 아니라 글을 되돌린다(ADR-0033)
   $effect.pre(() => {
     if (shown) return;
     const inside = untrack(() => root)?.contains(document.activeElement);
@@ -170,7 +171,8 @@
       const a = document.activeElement;
       if (a && a !== document.body) return;
       const main = document.querySelector<HTMLElement>('.main');
-      if (main) firstControl(main)?.focus();
+      const to = (main && firstControl(main, editable)) ?? document.querySelector<HTMLElement>('form.urlbar button');
+      to?.focus();
     });
   });
 </script>

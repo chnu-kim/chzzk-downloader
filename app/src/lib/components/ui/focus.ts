@@ -15,9 +15,9 @@ export function focusables(root: HTMLElement): HTMLElement[] {
 }
 
 /** `root` 안 DOM 순서 첫 조작 요소(꺼진 것 포함, 숨김·`inert` 제외). 뷰 진입 포커스가 "첫 컨트롤이 꺼져 있으면" 판정에 쓴다(DC-07 ②) */
-export function firstControl(root: HTMLElement): HTMLElement | null {
+export function firstControl(root: HTMLElement, skip?: (el: HTMLElement) => boolean): HTMLElement | null {
   const all = root.querySelectorAll<HTMLElement>('a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])');
-  for (const el of all) if (!el.hidden && !el.closest('[inert], [hidden]')) return el;
+  for (const el of all) if (!el.hidden && !el.closest('[inert], [hidden]') && !skip?.(el)) return el;
   return null;
 }
 

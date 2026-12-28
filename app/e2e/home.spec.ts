@@ -408,6 +408,45 @@ test.describe('배치', () => {
     });
   }
 
+  for (const c of [
+    { vp: { width: 960, height: 700 }, scale: 'default' },
+    { vp: { width: 720, height: 520 }, scale: 'default' },
+    { vp: { width: 720, height: 520 }, scale: 'large' },
+    { vp: { width: 720, height: 520 }, scale: 'x-large' },
+    { vp: { width: 600, height: 520 }, scale: 'default' },
+    { vp: { width: 320, height: 520 }, scale: 'default' },
+    { vp: { width: 320, height: 520 }, scale: 'x-large' },
+  ] satisfies { vp: { width: number; height: number }; scale: SettingsDto['textScale'] }[]) {
+    test(`정렬은 찾기 칸 바로 왼쪽에 나오고, 나와도 거르기 단추와 카드는 제자리다(${c.vp.width} ${c.scale})`, async ({ app }) => {
+      const { page } = app;
+      await page.setViewportSize(c.vp);
+      const channelName = '아주 긴 이름을 쓰는 채널도 여기에 들어와요 그리고 더 길게 이어지는 이름';
+      await open(app, { auth: { ...auth, channelName }, settings: { textScale: c.scale } });
+      const y = () => page.evaluate(() => document.querySelector('.main')!.scrollTop);
+      const boxes = async () => {
+        const at = await y();
+        const list = await page.locator('[data-chip], .card-grid').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [Math.round(r.x), Math.round(r.y), Math.round(r.width)]));
+        return list.map(([x, top, w]) => [x, top + at, w]);
+      };
+      const before = await boxes();
+      await chip(page, 'home.filter.full').click();
+      const sort = page.getByRole('combobox', { name: t('common.sort') });
+      await expect(sort).toBeVisible();
+      expect(await boxes()).toEqual(before);
+      const [s, f] = [(await sort.boundingBox())!, (await search(page).boundingBox())!];
+      expect(Math.abs(s.y + s.height / 2 - (f.y + f.height / 2))).toBeLessThanOrEqual(1);
+      expect(f.x - (s.x + s.width)).toBeGreaterThanOrEqual(4);
+      expect(f.x - (s.x + s.width)).toBeLessThanOrEqual(16);
+      expect(f.width).toBeGreaterThanOrEqual(88);
+      expect(await sideScroll(page)).toBe(0);
+      const h1 = page.getByRole('heading', { level: 1 });
+      expect(await h1.evaluate((e) => [getComputedStyle(e).textOverflow, e.getClientRects().length, e.clientHeight < 2 * parseFloat(getComputedStyle(e).lineHeight)])).toEqual(['ellipsis', 1, true]);
+      await chip(page, 'home.filter.all').click();
+      await expect(sort).toHaveCount(0);
+      expect(await boxes()).toEqual(before);
+    });
+  }
+
   test('토스트는 아래 막대를 덮지 않는다(접힘·펼침)', async ({ app }) => {
     const { page } = app;
     await page.setViewportSize({ width: 720, height: 520 });

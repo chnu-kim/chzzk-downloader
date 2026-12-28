@@ -126,6 +126,9 @@
   align-items: center;
   gap: var(--space-12);
 }
+.home-tools > .home-sort {
+  flex: none;
+}
 /* 탭과 거르기. 층은 layer-sticky 클래스 */
 .home-ctl {
   position: sticky;

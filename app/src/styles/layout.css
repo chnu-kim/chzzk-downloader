@@ -131,12 +131,20 @@
     /* 150 */
     max-width: 9.375rem;
   }
+  .home-head {
+    flex-wrap: wrap;
+  }
   .home-tools {
     flex: 1 0 100%;
   }
   .home-tools > .home-search {
-    flex: 1;
+    /* 88. 정렬이 나와도 이만큼은 남는다 */
+    flex: 1 0 5.5rem;
     width: auto;
+  }
+  .home-tools > .home-sort {
+    flex: 0 1 auto;
+    max-width: 50%;
   }
   .bar-thumb {
     display: none;
@@ -367,12 +375,20 @@
   /* 150 */
   max-width: 9.375rem;
 }
+:root[data-text-scale="x-large"] .home-head {
+  flex-wrap: wrap;
+}
 :root[data-text-scale="x-large"] .home-tools {
   flex: 1 0 100%;
 }
 :root[data-text-scale="x-large"] .home-tools > .home-search {
-  flex: 1;
+  /* 88 */
+  flex: 1 0 5.5rem;
   width: auto;
+}
+:root[data-text-scale="x-large"] .home-tools > .home-sort {
+  flex: 0 1 auto;
+  max-width: 50%;
 }
 :root[data-text-scale="x-large"] .bar-thumb {
   display: none;

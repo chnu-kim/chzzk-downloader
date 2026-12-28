@@ -32,7 +32,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::Quitting;
 use crate::after_action::{AfterActionState, handle_event, job_views};
 use crate::auth_io::AuthIoState;
-use crate::show::{ShowGate, elapsed_ms, show_main};
+use crate::show::{ShowGate, apply_theme, elapsed_ms, show_main};
 use crate::sink::{ChannelSink, Notifier};
 use crate::smoke::{EXIT_MARKER, SmokeState, write_marker};
 use crate::status::{StatusState, emit_keep_awake};
@@ -57,8 +57,17 @@ pub async fn get_settings(state: State<'_, App>) -> Res<SettingsDto> {
 }
 
 #[tauri::command]
-pub async fn update_settings(state: State<'_, App>, patch: SettingsPatch) -> Res<SettingsDto> {
-    state.update_settings(patch)
+pub async fn update_settings<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    patch: SettingsPatch,
+) -> Res<SettingsDto> {
+    let theme_changed = patch.theme.is_some();
+    let dto = state.update_settings(patch)?;
+    if theme_changed {
+        apply_theme(&app);
+    }
+    Ok(dto)
 }
 
 /// D10 크래시 보고 동의 결과·설정 스위치 끔(f2 DC-F2.4·F2.5). 설정 두 키와 기록의 송신 상태를 바꾸고, 보내기는 뒤에서

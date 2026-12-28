@@ -158,23 +158,28 @@ test('저장된 글자 크기는 시작하자마자 적용한다(로그인 전 �
   await expect(page.locator('html')).toHaveAttribute('data-text-scale', 'x-large');
 });
 
-test('모양 행은 Linux에만 있고, 고르면 data-theme을 붙인다', async ({ app }) => {
+for (const os of ['macos', 'windows', 'linux'] as const) test(`${os}: 모양을 고르면 바로 바뀌고, 시스템으로 되돌리면 OS를 따른다`, async ({ app }) => {
   const { page } = app;
-  await app.open({ platform: 'linux' });
+  await app.open({ platform: os });
   await page.getByRole('button', { name: t('header.settings') }).click();
   const group = page.getByRole('radiogroup', { name: t('settings.theme') });
   await group.locator('label.choice').filter({ hasText: t('settings.theme.dark') }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  expect(await app.args('update_settings')).toEqual([{ patch: { theme: 'dark' } }]);
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const dark = await bg();
+  await group.locator('label.choice').filter({ hasText: t('settings.theme.system') }).click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme');
+  expect(await bg()).not.toBe(dark);
+  expect(await app.args('update_settings')).toEqual([{ patch: { theme: 'dark' } }, { patch: { theme: 'system' } }]);
 });
 
 for (const os of ['macos', 'windows'] as const) {
-  test(`${os}: 모양 행이 없고, 폴더 보기 버튼 글자가 OS 표기다`, async ({ app }) => {
+  test(`${os}: 모양 행이 있고, 폴더 보기 버튼 글자가 OS 표기다`, async ({ app }) => {
     const { page } = app;
     await app.open({ platform: os });
     await page.getByRole('button', { name: t('header.settings') }).click();
     await expect(page.getByText(t('settings.textScale'), { exact: true })).toBeVisible();
-    await expect(page.getByText(t('settings.theme'), { exact: true })).toHaveCount(0);
+    await expect(page.getByText(t('settings.theme'), { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: revealLabel(os), exact: true })).toBeVisible();
     await app.axe(`설정 ${os}`);
   });

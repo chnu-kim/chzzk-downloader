@@ -1,11 +1,10 @@
 <script lang="ts">
-  // 보기: 글자 크기(모든 OS)와 모양(Linux만). 세그먼트 없이 RadioGroup이다(patterns.md §6.3, platform.md §11).
+  // 보기: 글자 크기와 모양(ADR-0813). 세그먼트 없이 RadioGroup이다(patterns.md §6.3, platform.md §11).
   // OS를 모르는 동안은 모양 행을 그리지 않는다(DC-24 24-3·DC-77: 처음 값 linux로 그렸다가 Windows·macOS에서 사라지지 않게).
   // 값을 바꾸면 `settings.patch`가 저장하고 `<html data-text-scale>`·`data-theme`은 settings store가 붙인다.
   import type { SettingsPatch, TextScale, Theme } from '../../bindings';
   import { t, type CopyKey } from '../../copy/ko';
   import { settings } from '../../stores/settings.svelte';
-  import { platform } from '../../stores/platform.svelte';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import RadioGroup from '../ui/RadioGroup.svelte';
   import SettingsRow from '../ui/SettingsRow.svelte';
@@ -66,26 +65,24 @@
       {/snippet}
     </SettingsRow>
     <SaveFailedNotice row="textScale" />
-    {#if platform.known === 'linux'}
-      <SettingsRow data-save-row="theme" label={t('settings.theme')}>
-        {#snippet control({ labelId })}
-          {#if dto}
-            <RadioGroup
-              variant="inline"
-              name="theme"
-              labelledby={labelId}
-              value={dto.theme}
-              options={themeOptions}
-              onchange={(v) => void save('theme', { theme: v })}
-            />
-          {:else if loading.visible}
-            <Skeleton variant="control">
-              {#snippet ghost()}<RadioGroup variant="inline" name="theme-pending" label={t('settings.theme')} value={'system' as Theme} options={themeOptions} disabled />{/snippet}
-            </Skeleton>
-          {/if}
-        {/snippet}
-      </SettingsRow>
-      <SaveFailedNotice row="theme" />
-    {/if}
+    <SettingsRow data-save-row="theme" label={t('settings.theme')}>
+      {#snippet control({ labelId })}
+        {#if dto}
+          <RadioGroup
+            variant="inline"
+            name="theme"
+            labelledby={labelId}
+            value={dto.theme}
+            options={themeOptions}
+            onchange={(v) => void save('theme', { theme: v })}
+          />
+        {:else if loading.visible}
+          <Skeleton variant="control">
+            {#snippet ghost()}<RadioGroup variant="inline" name="theme-pending" label={t('settings.theme')} value={'system' as Theme} options={themeOptions} disabled />{/snippet}
+          </Skeleton>
+        {/if}
+      {/snippet}
+    </SettingsRow>
+    <SaveFailedNotice row="theme" />
   {/key}
 </SettingsSection>

@@ -79,7 +79,7 @@ pub struct UserSettings {
     /// 앱 안 글자 크기(디자인 시스템 D28, `data-text-scale`). 모르는 값은 기본으로 읽는다.
     #[serde(deserialize_with = "lenient_or_default")]
     pub text_scale: TextScale,
-    /// 모양(디자인 시스템 D7, `data-theme`). 설정 화면은 Linux에서만 보이고 다른 OS에서는 쓰지 않는다.
+    /// 모양(디자인 시스템 D7, `data-theme`). `system`이면 OS를 따른다.
     #[serde(deserialize_with = "lenient_or_default")]
     pub theme: Theme,
     /// 받는 동안 컴퓨터가 잠들지 않게 한다(system/platform.md §10, 기본 켜짐). 없는 키·모르는 값은 켜짐으로 읽는다.

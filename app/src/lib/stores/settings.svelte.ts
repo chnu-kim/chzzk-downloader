@@ -117,7 +117,7 @@ export class SettingsStore {
   /** 글자 크기·모양을 `<html>` 속성으로(appearance.ts). 저장이 실패하면 저장된 값(dto)으로 돌아간다 */
   #apply(a: Pick<SettingsDto, 'textScale' | 'theme'>) {
     if (typeof document === 'undefined') return;
-    applyAppearance(document.documentElement, a, platform.os);
+    applyAppearance(document.documentElement, a);
   }
 
   /**

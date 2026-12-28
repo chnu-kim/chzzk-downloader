@@ -81,19 +81,24 @@ pub fn deadline_should_show(shown: bool, has_app: bool) -> bool {
     !shown && has_app
 }
 
-/// 창 배경색(hex). Linux는 앱 안 테마 설정이 `light`·`dark`면 그 값을 따르고(GTK 다크 감지가 틀릴 수 있다,
-/// platform §2.1), 그 밖에는 창이 보고하는 테마를 따른다. 창 테마를 모르면 라이트다.
-pub fn background_for(
-    os: OsDto,
-    theme_setting: Theme,
-    window_theme: Option<tauri::Theme>,
-) -> &'static str {
-    let dark = match (os, theme_setting) {
-        (OsDto::Linux, Theme::Light) => false,
-        (OsDto::Linux, Theme::Dark) => true,
-        _ => matches!(window_theme, Some(tauri::Theme::Dark)),
+/// 창 배경색(hex). 앱 안 모양 설정이 `light`·`dark`면 그 값을 따르고(platform §2.1), `system`이면 창이 보고하는 테마를
+/// 따른다. 창 테마를 모르면 라이트다.
+pub fn background_for(theme_setting: Theme, window_theme: Option<tauri::Theme>) -> &'static str {
+    let dark = match theme_setting {
+        Theme::Light => false,
+        Theme::Dark => true,
+        Theme::System => matches!(window_theme, Some(tauri::Theme::Dark)),
     };
     if dark { BG_DARK } else { BG_LIGHT }
+}
+
+/// 창 제목 줄에 줄 테마. `None`이면 OS를 따른다. Linux는 제목 줄을 창 관리자가 그리므로 손대지 않는다.
+pub fn window_theme_for(os: OsDto, theme_setting: Theme) -> Option<tauri::Theme> {
+    match (os, theme_setting) {
+        (OsDto::Linux, _) | (_, Theme::System) => None,
+        (_, Theme::Light) => Some(tauri::Theme::Light),
+        (_, Theme::Dark) => Some(tauri::Theme::Dark),
+    }
 }
 
 /// `#RRGGBB`를 불투명 색으로. 모양이 다르면 라이트 배경으로 되돌린다(상수만 넘기므로 닿지 않는다).
@@ -133,13 +138,19 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) -> bool {
     true
 }
 
-/// 설정의 테마와 창 테마로 main 창 배경을 맞춘다(보이기 전에 부른다).
-pub fn apply_background<R: Runtime>(app: &AppHandle<R>) {
+/// 설정의 모양으로 main 창의 제목 줄과 배경을 맞춘다. 보이기 전과 설정에서 모양을 바꾼 뒤에 부른다.
+pub fn apply_theme<R: Runtime>(app: &AppHandle<R>) {
     let (Some(state), Some(w)) = (app.try_state::<App>(), app.get_webview_window("main")) else {
         return;
     };
     let os = OsDto::from(chzzk_core::Platform::current());
-    let hex = background_for(os, state.settings.get().theme, w.theme().ok());
+    let theme = state.settings.get().theme;
+    if os != OsDto::Linux
+        && let Err(e) = w.set_theme(window_theme_for(os, theme))
+    {
+        tracing::warn!(error = %e, "창 제목 줄의 모양을 정하지 못함");
+    }
+    let hex = background_for(theme, w.theme().ok());
     if let Err(e) = w.set_background_color(Some(parse_hex(hex))) {
         tracing::warn!(error = %e, "창 배경색을 정하지 못함");
     }
@@ -171,29 +182,27 @@ mod tests {
     }
 
     #[test]
-    fn background_follows_window_theme_except_linux_setting() {
+    fn background_follows_setting_then_window_theme() {
         use tauri::Theme::{Dark, Light};
-        for os in [OsDto::Macos, OsDto::Windows, OsDto::Linux] {
-            // 설정이 system이면 모든 OS에서 창 테마를 따른다
-            assert_eq!(background_for(os, Theme::System, Some(Dark)), BG_DARK);
-            assert_eq!(background_for(os, Theme::System, Some(Light)), BG_LIGHT);
-            // 창 테마를 모르면 라이트
-            assert_eq!(background_for(os, Theme::System, None), BG_LIGHT);
-        }
-        // 앱 안 테마 설정은 Linux에서만 쓴다(다른 OS에서는 설정 화면에 없다)
-        assert_eq!(
-            background_for(OsDto::Linux, Theme::Light, Some(Dark)),
-            BG_LIGHT
-        );
-        assert_eq!(
-            background_for(OsDto::Linux, Theme::Dark, Some(Light)),
-            BG_DARK
-        );
-        assert_eq!(background_for(OsDto::Linux, Theme::Dark, None), BG_DARK);
+        assert_eq!(background_for(Theme::System, Some(Dark)), BG_DARK);
+        assert_eq!(background_for(Theme::System, Some(Light)), BG_LIGHT);
+        // 창 테마를 모르면 라이트
+        assert_eq!(background_for(Theme::System, None), BG_LIGHT);
+        // 고른 모양은 창 테마보다 앞선다
+        assert_eq!(background_for(Theme::Light, Some(Dark)), BG_LIGHT);
+        assert_eq!(background_for(Theme::Dark, Some(Light)), BG_DARK);
+        assert_eq!(background_for(Theme::Dark, None), BG_DARK);
+    }
+
+    #[test]
+    fn title_bar_follows_setting_except_linux() {
+        use tauri::Theme::{Dark, Light};
         for os in [OsDto::Macos, OsDto::Windows] {
-            assert_eq!(background_for(os, Theme::Dark, Some(Light)), BG_LIGHT);
-            assert_eq!(background_for(os, Theme::Light, Some(Dark)), BG_DARK);
+            assert_eq!(window_theme_for(os, Theme::System), None);
+            assert_eq!(window_theme_for(os, Theme::Light), Some(Light));
+            assert_eq!(window_theme_for(os, Theme::Dark), Some(Dark));
         }
+        assert_eq!(window_theme_for(OsDto::Linux, Theme::Dark), None);
     }
 
     /// tokens.css에서 `--bg` 라이트·다크 hex를 읽는다

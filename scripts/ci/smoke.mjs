@@ -636,6 +636,14 @@ export const MIGRATION_SEED = {
   'session.json': '{"smoke":"session"}',
   'memo.txt': 'user file',
 };
+// 받은 기록·녹화의 썸네일(app.md 구현 중 변경 983): 앱이 만든 이름 둘(그림, 쓰다 만 임시 파일)과 사용자가 둔 파일
+const THUMB = `${'0'.repeat(32)}.img`;
+const THUMB_TEMP = `${THUMB}.Ab12Cd.tmp`;
+const THUMB_USER = 'my-photo.jpg';
+function seedThumbs(dir, files) {
+  mkdirSync(join(dir, 'thumbs'), { recursive: true });
+  for (const n of files) writeFileSync(join(dir, 'thumbs', n), 'thumb');
+}
 
 // 완료 표식 원문과 옛 폴더에 남은 파일 이름 → { ok, why }
 export function checkMigrated(markerText, oldNames, seed = MIGRATION_SEED) {
@@ -675,6 +683,7 @@ function smokeNsisMigration(setup) {
   writeFileSync(join(oldLocal, 'logs', 'smoke-old.log'), 'old log');
   mkdirSync(old, { recursive: true });
   for (const [n, body] of Object.entries(MIGRATION_SEED)) writeFileSync(join(old, n), body);
+  seedThumbs(old, [THUMB]);
 
   sh(resolve(setup), ['/S']);
   const child = spawn(join(dir, exeIn(dir)), [], { stdio: 'ignore' });
@@ -706,6 +715,7 @@ function smokeNsisMigration(setup) {
   const jobs = JSON.parse(readFileSync(join(fresh, 'jobs.json'), 'utf8'));
   if (jobs.nextId !== 77) throw new Error(`NSIS 이전: 앱이 옮긴 작업 목록을 쓰지 않는다(nextId ${jobs.nextId})`);
   if (readFileSync(join(fresh, 'memo.txt'), 'utf8') !== MIGRATION_SEED['memo.txt']) throw new Error('NSIS 이전: memo.txt 내용이 다르다');
+  if (names(join(fresh, 'thumbs')).join() !== THUMB) throw new Error('NSIS 이전: 썸네일이 옮겨지지 않았다');
   if (!existsSync(join(dir, 'logs', 'smoke-old.log'))) throw new Error('NSIS 이전: 옛 로그가 옮겨지지 않았다');
   if (existsSync(oldLocal)) throw new Error(`NSIS 이전: ${oldLocal}이 남았다`);
 
@@ -713,19 +723,22 @@ function smokeNsisMigration(setup) {
   mkdirSync(old, { recursive: true });
   for (const [n, body] of Object.entries(MIGRATION_SEED)) writeFileSync(join(old, n), body);
   writeFileSync(join(fresh, 'jobs.json.backup.zip'), 'user backup');
+  seedThumbs(old, [THUMB]);
+  seedThumbs(fresh, [THUMB, THUMB_TEMP, THUMB_USER]);
   sh(join(dir, 'uninstall.exe'), ['/S', '/CUIDATA=1']);
-  const want = ['jobs.json.backup.zip', 'memo.txt'];
+  const want = ['jobs.json.backup.zip', 'memo.txt', 'thumbs'];
   const u = waitFor(WAIT_GONE_MS, () => {
     const left = names(fresh).sort();
     const oldLeft = names(old);
+    const thumbs = names(join(fresh, 'thumbs'));
     return {
-      ok: !existsSync(dir) && left.join() === want.join() && oldLeft.join() === 'memo.txt',
-      why: `설치 폴더 [${names(dir).join(', ')}], 데이터 폴더 [${left.join(', ')}], 옛 폴더 [${oldLeft.join(', ')}]`,
+      ok: !existsSync(dir) && left.join() === want.join() && thumbs.join() === THUMB_USER && oldLeft.join() === 'memo.txt',
+      why: `설치 폴더 [${names(dir).join(', ')}], 데이터 폴더 [${left.join(', ')}], 썸네일 폴더 [${thumbs.join(', ')}], 옛 폴더 [${oldLeft.join(', ')}]`,
     };
   });
   if (!u.ok) throw new Error(`NSIS 데이터 지우기: ${u.why}`);
   if (!waitSetupIdle(WAIT_GONE_MS)) throw new Error(`NSIS 데이터 지우기: 제거기가 끝나지 않았다(${SETUP_MUTEX})`);
-  for (const n of want) rmSync(join(fresh, n));
+  for (const n of want) rmSync(join(fresh, n), { recursive: true });
   rmdirSync(fresh);
   rmSync(join(old, 'memo.txt'));
   rmdirSync(old);

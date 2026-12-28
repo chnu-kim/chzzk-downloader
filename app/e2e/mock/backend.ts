@@ -324,6 +324,8 @@ export interface E2EController {
   crashSent(): string[];
   /** main 창 포커스를 바꾼다(Rust `window-focus` 이벤트 흉내, `WindowFocusPayload`) */
   windowFocus(focused: boolean): Promise<void>;
+  /** 완료 묶음 창이 아직 열려 있는가. 닫힐 때의 포커스로 갈래가 정해진다 */
+  batchOpen(): boolean;
   /** 그 파일 이름의 다음 check_output 결과를 바꾼다(scenario.outputs와 같은 모양) */
   setOutput(fileName: string, over: Partial<OutputCheck>): void;
   /** 다음 pick_folder 결과를 바꾼다(`null` = 창 취소, scenario.pickFolder와 같은 모양) */
@@ -1503,6 +1505,7 @@ export function install(scenario: Scenario = {}): E2EController {
       failures[cmd] = error;
     },
     crashSent: () => [...crashSent],
+    batchOpen: () => batch !== null,
     windowFocus: (f) => {
       focused = f;
       return emit('window-focus', { focused: f });

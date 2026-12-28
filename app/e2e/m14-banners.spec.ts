@@ -121,6 +121,8 @@ test('T63.5 갈래: 창이 포커스를 잃은 채 끝난 묶음은 앱 안 토�
   await app.ctl((c) => c.windowFocus(false), null);
   await app.ctl((c) => c.complete(1, 10), null);
   await expect.poll(async () => (await app.ctl((c) => c.job(1)?.status, null))).toBe('completed');
+  // 묶음 창이 닫힌 뒤에 돌아온다: 먼저 돌아오면 앱 안 갈래가 맞다
+  await expect.poll(async () => app.ctl((c) => c.batchOpen(), null)).toBe(false);
   await app.ctl((c) => c.windowFocus(true), null);
   await expect(page.locator('.notice-toast')).toHaveCount(0);
 });

@@ -191,6 +191,13 @@
 .bar-room {
   height: calc(var(--p) + var(--edge));
 }
+/* 낮은 창(크게 확대한 화면) */
+@media (max-height: 360px) {
+  /* 큰 글자에서는 막대가 두 줄이 되어 창 밖으로 밀린다. 같은 단추가 펼친 목록에 있다 */
+  :root[data-text-scale="x-large"] .bar-row [data-action] {
+    display: none;
+  }
+}
 .bar-thumb {
   flex: none;
   /* 72 */

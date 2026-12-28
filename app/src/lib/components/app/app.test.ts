@@ -318,6 +318,20 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     return css.slice(at, css.indexOf('}', at));
   };
 
+  it('다운로드 창의 두 단추는 글보다 좁아지지 않고, 큰 글자의 낮은 창에서는 아래 막대에 [다운로드 n]만 남는다', () => {
+    const download = readFileSync(resolve(__dirname, '../../../styles/download.css'), 'utf8');
+    expect(rule(download, '.download-foot > .btn')).toMatch(/min-width:\s*min-content/);
+    const home = readFileSync(resolve(__dirname, '../../../styles/home.css'), 'utf8');
+    const low = home.slice(home.indexOf('@media (max-height: 360px) {'));
+    expect(rule(low, ':root[data-text-scale="x-large"] .bar-row [data-action]')).toMatch(/display:\s*none/);
+  });
+
+  it('420보다 좁은 창에서 위 막대는 [내 파일]의 글과 계정 단추의 화살표를 그리지 않는다(단추끼리 겹쳤다)', () => {
+    const small = layout.slice(layout.indexOf('@media (max-width: 419px) {'));
+    expect(rule(small, '.topbar-nav .btn-label')).toMatch(/width:\s*var\(--icon-sm\)[^}]*overflow:\s*hidden/);
+    expect(rule(small, '[data-account-button] .btn-label > .icon')).toMatch(/display:\s*none/);
+  });
+
   it('툴바는 한 줄: 열·끝 칸이 줄 수 있고 앱 이름은 말줄임, 제목 "설정"은 줄지 않는다', () => {
     expect(rule(ui, '.toolbar > .col')).toMatch(/min-width:\s*0/);
     expect(rule(ui, '.toolbar-end')).toMatch(/min-width:\s*0/);

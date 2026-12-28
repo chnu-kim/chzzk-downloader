@@ -236,7 +236,6 @@ async function inspect(app: App, env: Env, screen: Screen) {
     const targets: [string, Locator, boolean][] = [
       ['auth.intro', page.getByText(t('auth.intro')), false],
       ['notice.short', page.getByText(t('notice.short')), false],
-      ['auth.consent', page.getByText(t('auth.consent')), false],
       ['[로그인]', open(page, t('auth.login')), true],
       ['auth.privacy', page.getByRole('link', { name: t('auth.privacy'), exact: true }), true],
     ];

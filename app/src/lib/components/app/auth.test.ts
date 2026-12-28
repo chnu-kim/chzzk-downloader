@@ -208,7 +208,7 @@ describe('AuthGate 화면', () => {
     expect(api.authLogin).not.toHaveBeenCalled();
   });
 
-  it('처음 로그인 화면은 네 요소(auth.intro·notice.short·auth.consent·auth.privacy)와 전폭 주 버튼을 그리고, 처리방침은 브라우저로 연다', async () => {
+  it('처음 로그인 화면은 세 요소(auth.intro·notice.short·auth.privacy)와 전폭 주 버튼을 그리고, 처리방침은 브라우저로 연다', async () => {
     const user = userEvent.setup();
     start(authDto({ state: 'signedOut' }));
     vi.mocked(api.openWebPage).mockResolvedValue(undefined as never);
@@ -217,12 +217,11 @@ describe('AuthGate 화면', () => {
     const panel = title.closest('section') as HTMLElement;
     expect(within(panel).getByText(t('auth.intro'))).toBeInTheDocument();
     expect(within(panel).getByText(t('notice.short'))).toBeInTheDocument();
-    expect(within(panel).getByText(t('auth.consent'))).toBeInTheDocument();
     const login = within(panel).getByRole('button', { name: t('auth.login') });
     expect(login).toHaveClass('btn-primary');
     // 창에 채움은 하나: 처리방침은 웹 페이지라 링크 요소(DC-15)다. 단추가 아니다
     const privacy = within(panel).getByRole('link', { name: t('auth.privacy') });
-    expect(privacy).toHaveClass('text-link');
+    expect(privacy).toHaveClass('text-link', 'text-link-muted');
     expect(within(panel).queryByRole('button', { name: t('auth.privacy') })).toBeNull();
     expect(panel.querySelectorAll('.btn-primary')).toHaveLength(1);
     // 로그인 화면에는 툴바에 앱 이름뿐(계정·설정 없음)이고 배너 자리도 없다
@@ -233,12 +232,11 @@ describe('AuthGate 화면', () => {
     expect(api.authLogin).not.toHaveBeenCalled();
   });
 
-  it('다른 로그인 화면(거부 등)에는 처음 로그인용 고지·동의·처리방침이 붙지 않는다', async () => {
+  it('다른 로그인 화면(거부 등)에는 처음 로그인용 고지·처리방침이 붙지 않는다', async () => {
     start(authDto({ state: 'denied', channelName: '테스트 채널' }));
     render(App);
     await screen.findByRole('heading', { name: t('auth.denied.title') });
     expect(screen.queryByText(t('notice.short'))).toBeNull();
-    expect(screen.queryByText(t('auth.consent'))).toBeNull();
     expect(screen.queryByRole('link', { name: t('auth.privacy') })).toBeNull();
   });
 
@@ -534,11 +532,11 @@ describe('AuthGate 화면', () => {
     }
   });
 
-  it('DC-84 ⑨: DTO에 cancelled가 와도 첫 화면(signedOut과 같은 고지·동의·처리방침)이다', async () => {
+  it('DC-84 ⑨: DTO에 cancelled가 와도 첫 화면(signedOut과 같은 고지·처리방침)이다', async () => {
     start(authDto({ state: 'cancelled' }));
     render(App);
     await screen.findByRole('heading', { name: t('auth.signedOut.title') });
-    expect(screen.getByText(t('auth.consent'))).toBeInTheDocument();
+    expect(screen.getByText(t('notice.short'))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: t('auth.login') })).toBeInTheDocument();
     expect(screen.queryByText('로그인을 취소했어요')).toBeNull();
   });

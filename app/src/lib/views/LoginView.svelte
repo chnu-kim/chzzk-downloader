@@ -29,7 +29,7 @@
   // 회전 표시가 붙는 제목(대기·확인 중)은 마지막 낱말과 회전 표시를 한 덩어리로 감는다(회전 표시만 홀로 다음 줄에 남지 않게, M11 리뷰 D2)
   const titleCut = $derived(screen ? screen.title.lastIndexOf(' ') + 1 : 0);
   /**
-   * 처음 로그인하는 화면(signedOut): 비공식 고지·동의 문구·처리방침 링크가 함께 보인다(C2·C7).
+   * 처음 로그인하는 화면(signedOut): 비공식 고지와 흐린 처리방침 링크가 함께 보인다(C2, ADR-0901).
    * 브라우저 쪽 취소(cancelled)도 같은 첫 화면이다(DC-84 ⑨)
    */
   const idle = $derived((status?.state === 'signedOut' || status?.state === 'cancelled') && screen?.kind === 'message');
@@ -160,9 +160,8 @@
           </div>
         {/if}
         {#if idle}
-          <!-- 비공식 고지: 받는 것·받지 않는 것: 끊는 길이 스크롤 없이 720×520 안에 든다 -->
+          <!-- 비공식 고지는 스크롤 없이 720×520 안에 든다 -->
           <Notice tone="info">{t('notice.short')}</Notice>
-          <p class="body">{t('auth.consent')}</p>
         {/if}
         {#if screen.otherAccount === 'condition'}
           <!-- 차단: 조건 문장은 단추 묶음 바로 앞이고 채운 단추가 이 문장으로 설명된다(DC-84 ①③) -->
@@ -194,7 +193,7 @@
         {#if screen.buttonsHelp}<p class="help" data-login-buttons-help="">{screen.buttonsHelp}</p>{/if}
         {#if idle}
           <div class="link">
-            <Link variant="web" onclick={openPrivacy} label={t('auth.privacy')} />
+            <Link variant="web" class="text-link-muted" onclick={openPrivacy} label={t('auth.privacy')} />
           </div>
         {/if}
       {/if}

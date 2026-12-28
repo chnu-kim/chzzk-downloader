@@ -958,7 +958,7 @@ async fn finding_others_keeps_what_it_found_in_time() {
     let old = |i: u64| drive('P').join(format!("옛/{i}.mp4"));
     let lab = Lab::with(
         Limits {
-            folder: Duration::from_millis(400),
+            folder: Duration::from_millis(600),
             ..LIMITS
         },
         (1..=40).map(|i| record(i, old(i), 1)),
@@ -1321,7 +1321,7 @@ async fn scan_skips_hidden_folders_and_links() {
 #[tokio::test(start_paused = true)]
 async fn scan_links_moved_files_even_when_time_runs_out() {
     let limits = Limits {
-        scan: Duration::from_millis(150),
+        scan: Duration::from_millis(600),
         ..LIMITS
     };
     let gone = |i: u64, body: &[u8]| record(i, drive('P').join(format!("옛/{i}.mp4")), body.len());

@@ -28,7 +28,7 @@ const { home } = await import('../stores/home.svelte');
 const { jobs } = await import('../stores/jobs.svelte');
 const { emptyJobs, fromSnapshot } = await import('../stores/jobs.apply');
 const { library } = await import('../stores/library.svelte');
-const { LiveStore, live } = await import('../stores/live.svelte');
+const { live } = await import('../stores/live.svelte');
 const { settings } = await import('../stores/settings.svelte');
 const { ui } = await import('../stores/ui.svelte');
 
@@ -51,10 +51,14 @@ const afterDelay = async () => {
   vi.advanceTimersByTime(LOADER_DELAY_MS);
   await tick();
 };
-/** 생방송 탭의 녹화 수. 실제 계산은 생방송 탭이 한다 */
+/** 생방송 탭의 녹화 카드. 무엇을 카드로 보일지는 live/recorded.ts의 시험이 본다 */
 function recordings(count: number, shown = count) {
+  const cards = Array.from({ length: count }, (_, i) => {
+    const record = mine(900 + i, { title: `녹화 ${i + 1}`, origin: 'recorded', content: { kind: 'live', channelId: MINE.channelId } });
+    return { key: `rec:${record.id}`, title: record.title, record, job: null };
+  });
   vi.spyOn(live, 'count', 'get').mockReturnValue(count);
-  vi.spyOn(live, 'shown', 'get').mockReturnValue(Array.from({ length: shown }) as InstanceType<typeof LiveStore>['shown']);
+  vi.spyOn(live, 'shown', 'get').mockReturnValue(cards.slice(0, shown));
 }
 
 let ends: { on: () => void }[] = [];
@@ -158,6 +162,24 @@ describe('머리와 거르기(30 가-4)', () => {
     await fireEvent.click(chip(/^모두/));
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(home.sort).toBe('published');
+  });
+
+  it('생방송 탭에서 다시 불러오면 방송 중인지를 읽는다. 맡은 채널은 녹화한 수', async () => {
+    vi.mocked(api.listChannelVideos).mockResolvedValue(channelVideos([1]));
+    vi.mocked(api.listChannelClips).mockResolvedValue(channelClips([]));
+    vi.mocked(api.channelLiveStatus).mockResolvedValue({ channelId: MINE.channelId, live: null });
+    const say = vi.spyOn(announcer, 'say');
+    home.tab = 'live';
+    show();
+    await fireEvent.click(screen.getByRole('button', { name: t('action.reresolve') }));
+    await waitFor(() => expect(say).toHaveBeenCalledWith(t('live.now.off')));
+    expect(say).toHaveBeenCalledTimes(1);
+
+    channels.current = THEIRS;
+    await tick();
+    say.mockClear();
+    await fireEvent.click(screen.getByRole('button', { name: t('action.reresolve') }));
+    await waitFor(() => expect(say).toHaveBeenCalledWith(t('live.recorded.none')));
   });
 
   it('다시 불러오는 동안 단추가 막히고, 끝나면 머리 한 줄을 읽는다', async () => {

@@ -117,7 +117,10 @@
     await channels.refresh();
     await tick();
     // 그 사이 채널을 바꿨거나 홈을 떠났으면 이 줄은 다른 이야기다
-    if (line && field && channels.current?.channelId === channelId) announcer.say(line);
+    if (!field || channels.current?.channelId !== channelId) return;
+    // 생방송 탭에서 새로 안 것은 방송 상태다. 맡은 채널은 방송 상태를 묻지 않는다
+    if (home.tab === 'live' && channels.current?.own) live.announceNow();
+    else if (line) announcer.say(line);
   }
 </script>
 

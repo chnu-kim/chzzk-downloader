@@ -5,6 +5,7 @@ import * as api from '../api';
 import type { AppError, JobDto, JobId, LibraryRecordDto } from '../bindings';
 import { contentUrl } from '../chzzkUrl';
 import { t } from '../copy/ko';
+import { cleanDisplayText } from '../format/display';
 import { matches } from '../library/search';
 import { isFinishing, isRecordingOf, liveNowState, missedRecording, type LiveNowState } from '../live/nowState';
 import { recordedCards, type RecordedCard } from '../live/recorded';
@@ -137,7 +138,7 @@ export class LiveStore {
   /** 지금 방송 줄을 읽는다. 녹화 상태는 다운로드 목록이 이미 읽는다 */
   announceNow(): void {
     const n = this.now;
-    if (n.kind === 'on' || n.kind === 'full' || n.kind === 'adult') announcer.say(`${t('live.now.on')}, ${n.live.title}`);
+    if (n.kind === 'on' || n.kind === 'full' || n.kind === 'adult') announcer.say([t('live.now.on'), cleanDisplayText(n.live.title)].filter(Boolean).join(', '));
     else if (n.kind === 'off') announcer.say(t('live.now.off'));
     else if (n.kind === 'error') announcer.say(t('live.now.failed'));
   }

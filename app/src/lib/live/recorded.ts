@@ -12,6 +12,9 @@ export type RecordedCard = { key: string; title: string } & ({ record: LibraryRe
 const KST_OFFSET_MIN = 540;
 const DAY_SECS = 86_400;
 
+/** 정리하고 나면 비는 제목은 종류로 부른다(영상 카드·다운로드 창과 같다) */
+const shownTitle = (title: string) => cleanDisplayText(title) || t('kind.live');
+
 /** 받은 부분이 남아 멈췄거나 그것을 마무리하는 녹화인가. 받은 것이 없으면 파일도 기록도 없어 카드가 아니다 */
 function isLeftover(j: JobDto): boolean {
   if (j.status === 'interrupted' || j.status === 'paused' || j.status === 'failed') return (j.partialBytes ?? 0) > 0;
@@ -37,13 +40,13 @@ export function recordedCards(
     if (!isRecordingOf(j, channelId) || !(isLeftover(j) || settling.has(j.id)) || madeBy(j)) continue;
     const key = `job:${j.id}`;
     taken.add(key);
-    cards.push({ key, title: cleanDisplayText(j.title), record: null, job: j });
+    cards.push({ key, title: shownTitle(j.title), record: null, job: j });
   }
   for (const r of recs) {
     const own = `job:${r.jobId}`;
     const key = r.jobId === null || taken.has(own) ? `rec:${r.id}` : own;
     taken.add(key);
-    cards.push({ key, title: cleanDisplayText(r.title), record: r, job: null });
+    cards.push({ key, title: shownTitle(r.title), record: r, job: null });
   }
   return cards.sort((a, b) => broadcastSecs(b) - broadcastSecs(a) || startSecs(b) - startSecs(a) || (a.key < b.key ? 1 : -1));
 }

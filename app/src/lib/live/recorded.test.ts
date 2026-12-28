@@ -138,6 +138,8 @@ describe('recordedCards', () => {
     expect(cards([], [...keep, ...drop]).map((c) => c.job?.id).sort()).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it('제목이 정리하고 나면 비는 끊긴 녹화도 종류로 부른다', () => expect(cards([], [cut(1, { title: ' \u202E\u200B' })])[0].title).toBe(t('kind.live')));
+
   it('기록을 못 읽어도 끊긴 녹화는 남는다', () => expect(cards(null, [cut(1)])).toHaveLength(1));
 });
 

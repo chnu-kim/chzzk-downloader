@@ -318,6 +318,13 @@ describe('녹화한 방송', () => {
     expect(screen.getByRole('heading', { level: 2, name: t('live.recorded.title') })).toBeInTheDocument();
   });
 
+  it('정리하고 나면 빈 제목은 종류로 부른다', () => {
+    library.records = [recorded(1, { title: '\u200B' })];
+    render(LiveTab);
+    expect(cardOf(t('kind.live'))).toBeInTheDocument();
+    expect(button(`${t('kind.live')}, ${revealLabel(platform.os)}`)).toBeInTheDocument();
+  });
+
   it('찾는 말에 맞는 카드가 없으면 줄만 그린다(그 화면은 홈이 그린다)', () => {
     library.records = [recorded(1)];
     home.query = '없는 말';

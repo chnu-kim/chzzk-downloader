@@ -753,6 +753,8 @@ Worker: 없다.
 
 ### 2.31 RangeEditor (기능 컴포넌트, 구간 편집 화면)
 
+> 채널 홈에서는 다운로드 창의 [구간](§2.49)이 이것을 대신한다(ADR-0807). 정리 커밋에서 지운다.
+
 **해부**: 빠른 다시보기·일반 VOD 카드(`ResolveCard`)가 소유하는 창 전체 시트(`receive/RangeEditor.svelte`, 뿌리는 §2.33 Sheet, D67·ADR-0030·range-editor.md). 위에서부터 머리 줄(h1 "구간 편집"(`rangeEditor.title`, `tabindex=-1`·`data-focus-container`) · 부제(`rangeEditor.context.label`, `--fg`, 레이어의 `aria-describedby`) · [닫기] · [구간 적용하기](primary, kbd `submit`)) → 몸통(머리 줄 밑에서 스크롤): 모니터(영상 자리 + 조작 줄) → 타임라인 패널(제목 `rangeEditor.timeline.title` · 타임라인 · 구간 줄(FieldRow + 칸 둘 + 길이 줄 + [구간 지우기] + 오류 Notice)). 타임라인 패널은 RE-4부터 §2.30 EditorTimeline이다(패널 머리: 제목 · 안내 줄 세 문장 · 확대했을 때만 [전체 보기] `scan`. 보이는 범위 `view`와 따라가기 `following`은 이 화면이 갖는다). 조작 줄(RE-5)은 영상 상자 폭의 3칸 격자 `.editor-controls`(`role="group"`, 이름 `rangeEditor.controls.label`)다: 왼쪽 지금 시각(`--accent-ink`, 결합 뒤에만) · 가운데 아이콘 단추 일곱 `IconButton` md([시작 찍기] `flag-triangle-left`, [구간 처음으로 가기] `skip-back`, [5초 뒤로 가기] `rewind`, [영상 보기 ↔ 일시정지] `play`↔`pause`(한 요소에서 아이콘·이름이 바뀐다), [5초 앞으로 가기] `fast-forward`, [구간 끝으로 가기] `skip-forward`, [끝 찍기] `flag-triangle-right`) · 오른쪽 전체 길이(`--fg-muted`). 보이는 시각은 `aria-hidden`이고 숨은 글자가 짝이다. 키가 있는 단추는 툴팁 `{이름}({키})`와 `aria-keyshortcuts`를 단다. 결합 전에는 일곱 모두 `disabled`다. 좁은 레이아웃은 첫 줄 시각 둘, 둘째 줄 단추 일곱(`layout.css`). [구간 반복하기](§2.1 토글 단추)는 패널 머리 오른쪽에 있다.
 
 ```ts
@@ -954,7 +956,7 @@ Worker: 네이티브 `<textarea>`(문의 화면)가 따로 있다.
 
 `label`(왼쪽) · `children`(오른쪽 값) · `icon?`(끝) · `disabled` · `el` · 나머지 단추 속성.
 
-- 값 하나를 보이고 누르면 그 값을 바꾸는 줄(저장 폴더·파일 이름)에 쓴다. hover `--surface-2`, 눌림 `--surface-pressed`. 안에 다른 누르는 것을 두지 않는다: 있으면 카드(§2.48)처럼 제목 단추를 넓힌다.
+- 값 하나를 보이고 누르면 그 값을 바꾸는 줄(저장 폴더·파일 이름)에 쓴다. 높이 40, 창 높이 560 이하면 36(`Select` `row`도 같다). hover `--surface-2`, 눌림 `--surface-pressed`. 안에 다른 누르는 것을 두지 않는다: 있으면 카드(§2.48)처럼 제목 단추를 넓힌다.
 
 Worker: 없음.
 
@@ -991,6 +993,29 @@ Worker: 없음.
 
 Worker: 없음.
 
+### 2.49 다운로드 창 (기능 컴포넌트, `components/download/`, ADR-0807)
+
+기능 컴포넌트라 `ui/` 갤러리 매트릭스의 대상이 아니다. 화면 규칙은 patterns.md §6.6이다.
+
+| 부품 | 맡는 것 |
+|---|---|
+| `DownloadDialog` | `ModalWindow size=wide`를 띄운다. 닫힐 때 초안을 적고 `ui.downloadOpen`을 끈다 |
+| `DownloadBody` | 불러오는 중·실패·다 불러온 폼 가운데 하나. 제목은 셋이 같은 요소라 초점이 남는다 |
+| `DownloadForm` | 검사(`check_output`)·막힘·넣기 전 확인·넣기 |
+| `HadLines` · `SettingRows` · `NameRow` | 받은 것, 설정 네 줄, 이름 고치기 |
+| `Stage` | 그림·재생 단추·영상·조작 줄·시각 배지. [영상 전체]는 브라우저 조작 줄, [구간]은 앱 조작 줄이고 같은 `<video>`를 이어 쓴다 |
+| `RangePanel` | 타임라인·확대·시각 칸·찍기·안내 한 줄 |
+| `EditorTimeline` | 트랙 하나와 손잡이 둘, 지금 위치, 확대한 범위 막대 |
+| `Player`(`player.svelte.ts`) | 시각·지금 위치·반복·확대의 상태. 영상을 여는 일은 `WatchSession`에 맡긴다 |
+
+- **손잡이**는 `role="slider"`이고 보이는 몸통(`--timeline-handle-w`)보다 상자가 넓다(`--hit-min` 이상). 두 손잡이가 붙어도 서로 덮지 않게 바깥쪽으로 더 넓고, 초점 링은 몸통에 그린다. 확대해서 화면 밖에 있으면 가장자리에 흐리게 남고 누르면 그쪽을 보인다.
+- **넣은 구간**(받은 기록과 목록의 작업)은 트랙에 빗금으로 보인다. 장식이라 읽지 않는다: 글은 받은 것 줄에 있다.
+- 시각 칸이 비면 그쪽 끝이고 화면에는 그 시각을 보인다. 틀린 값은 칸을 떠나거나 Enter를 누른 뒤에 말한다.
+- 키는 `EDITOR_KEYS`(재생·5초·찍기·확대)다. 글자 칸에서는 찍기 키가 글자다.
+- 보는 동안 조작 줄은 `CONTROLS_IDLE_MS` 뒤에 흐려지고, 포인터나 초점이 오면 돌아온다.
+
+Worker: 없음.
+
 ## 3. forced-colors · 대비 증가 · 움직임 줄이기 종합표
 
 `foundations.md §2.7`의 매핑을 컴포넌트별로 내린 것이다. 표에 없는 컴포넌트를 더하면 §2.7과 이 표에 행을 더한다(`R9`). 강제: `design-gallery`(`forcedColors: 'active'`·`prefers-contrast: more`·`reduce` 에뮬레이션 axe + 스냅).
@@ -1008,6 +1033,7 @@ Worker: 없음.
 | Select의 펼친 목록(ADR-0804) | 목록 테두리 `2px solid CanvasText`(그림자가 사라진다), 가리키는 항목 `Highlight` 윤곽선, 고른 항목 체크, 꺼진 항목 글자 `GrayText` | 가리키는 항목 윤곽선 | — |
 | 막힌 TextField·Select·꺼진 묶음의 라디오 | 테두리 `GrayText`, 선택 라디오 윤곽·점도 `GrayText`(켜진 것과 경계가 달라야 한다, DC-13 ④) | — | — |
 | 오류 TextField·SecretField·Select(`aria-invalid="true"`) | 굵기로 가른다(DC-18 ①): 오류 `2px solid CanvasText`(늘어난 1px만큼 안쪽 여백 −1px, 글자 자리 ±0.5px) · 보통 1px `CanvasText` · 꺼짐 1px `GrayText`. 그림자·outline을 쓰지 않는다(포커스 링과 겹친다): 포커스된 오류 칸은 2px 테두리와 2px offset 링이 둘 다 보인다. 자리 글은 시스템 관례대로 `GrayText`(꺼진 칸 글자와 같은 색이라 경계 색이 둘을 가른다, DF-M04, `app.md` 구현 중 변경 159) | — | — |
+| 다운로드 창(§2.49) | 트랙·설정 면 `1px solid CanvasText`, 고른 구간 안쪽 `Highlight` + 위아래 선 `CanvasText`, 손잡이 `ButtonFace` 면 + `ButtonText` 2px 테두리·홈, 넣은 구간 빗금 `GrayText`, 위치선 `CanvasText` + `Canvas` 윤곽(ADR-0082의 짝) | — | 손잡이·위치선에는 처음부터 전환이 없다 |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
 | ReportBlock | 글자 `CanvasText`, 상자 없음 | 토큰이 처리 | 움직임 없음 |
 | Spinner·Icon·DropOverlay | `currentColor`, 오버레이 `2px dashed CanvasText` | — | Spinner `animation: none`, 호 유지 |

@@ -55,6 +55,8 @@ const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/ui/Callout.svelte': [1, '말풍선 단추(처음 안내의 [건너뛰기]·[다음], app.md 구현 중 변경 988)'],
   'lib/components/app/AppHeader.svelte': [1, '위 막대의 [내 파일](도구 줄, app.md 구현 중 변경 991)'],
   'lib/components/receive/UrlBar.svelte': [1, '주소 칸 상자 안의 [불러오기]·[취소](한 상자라 단추에 면을 또 두지 않는다, app.md 구현 중 변경 991)'],
+  'lib/components/download/NameRow.svelte': [1, '다운로드 창 이름 칸의 [원래 이름으로](칸 머리 동작, ADR-0807)'],
+  'lib/components/download/RangePanel.svelte': [1, '찍기 단추(시작·끝이 한 조각을 쓴다, ADR-0807)'],
   'lib/components/receive/RangeEditor.svelte': [3, '도구 줄 토글 [구간 반복하기](aria-pressed) + 찍기 둘(아이콘 + 글자 ghost, UI 개편 M15 DC-45)'],
   'lib/components/receive/RecentList.svelte': [1, '최근 목록 행 [다시 열기](목록 행 동작, X1)'],
   'lib/components/jobs/JobList.svelte': [1, '작업 목록 머리 [완료 항목 지우기](목록 전체 동작 = 도구 줄, X1)'],

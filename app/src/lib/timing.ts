@@ -13,6 +13,8 @@ export const TOAST_MS = 6000;
 export const QUIT_FLUSH_MS = 5000;
 /** 카드의 흰 단추 위에 머무르면 이름 말풍선이 뜨기까지의 지연(VideoCard) */
 export const CARD_TIP_MS = 400;
+/** 보는 동안 영상 위 조작 줄이 물러나기까지 움직임이 없는 시간(다운로드 창) */
+export const CONTROLS_IDLE_MS = 2000;
 /** 받은 기록이 바뀌었다는 알림(`library-changed`)을 묶어 한 번만 다시 읽는 창 */
 export const LIBRARY_RELOAD_MS = 200;
 /** 채널 홈의 탭·거르기·찾는 말이 바뀐 뒤 새로고침용으로 적기까지 */

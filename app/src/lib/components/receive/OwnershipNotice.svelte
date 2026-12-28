@@ -9,7 +9,7 @@
   import { BLOCK_REASON_ID } from '../../receive';
   import { auth } from '../../stores/auth.svelte';
   import { clock } from '../../stores/clock.svelte';
-  import { resolver } from '../../stores/resolve.svelte';
+  import { resolver, type ResolveStore } from '../../stores/resolve.svelte';
   import { whenText } from '../../when';
   import Notice from '../ui/Notice.svelte';
 
@@ -26,9 +26,11 @@
     title?: string | null;
     /** [다시 불러오기](recheck)의 판정이 불러올 때와 같다(`same`): 카드는 그대로다. 미리보기 거부로 막힌 카드가 막힘을 푼다(M7 리뷰 D5) */
     onsame?: () => void;
+    /** 다시 불러올 곳. 다운로드 창은 자기 것을 준다 */
+    store?: ResolveStore;
   }
 
-  let { ownership, channelName, channelId = null, live = false, channelKnown = true, title = $bindable(null), onsame }: Props = $props();
+  let { ownership, channelName, channelId = null, live = false, channelKnown = true, title = $bindable(null), onsame, store = resolver }: Props = $props();
 
   const delegatedCount = $derived(auth.status?.delegatedChannels.length ?? 0);
   // 맡은 채널의 생방송(L-D1): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다
@@ -64,8 +66,8 @@
       .filter((a) => a !== 'close')
       .map((a) =>
         a === 'recheck'
-          ? { id: a, label: actionLabel(a), loading: resolver.rechecking, status: recheckStatus(resolver.recheckFailure), onclick: () => void resolver.recheck().then((r) => r === 'same' && onsame?.()) }
-          : { id: a, label: actionLabel(a), onclick: () => void resolver.reload() },
+          ? { id: a, label: actionLabel(a), loading: store.rechecking, status: recheckStatus(store.recheckFailure), onclick: () => void store.recheck().then((r) => r === 'same' && onsame?.()) }
+          : { id: a, label: actionLabel(a), onclick: () => void store.reload() },
       ),
   );
 </script>

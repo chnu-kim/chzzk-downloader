@@ -38,6 +38,12 @@
     line-height: var(--leading-body);
     text-align: start;
   }
+  /* 낮은 창에서는 36 */
+  @media (max-height: 560px) {
+    .rowbutton {
+      min-height: var(--row-h);
+    }
+  }
   .rowbutton:not([disabled]):hover {
     background: var(--surface-2);
   }

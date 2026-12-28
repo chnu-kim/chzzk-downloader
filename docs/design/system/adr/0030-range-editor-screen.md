@@ -1,6 +1,6 @@
 # 0030 구간 편집 화면: 창 전체 레이어, 상태 셋(확정·초안·열림), 공용 모달 층
 
-상태: 채택(잠정)   날짜: 2026-10-22   관련: D67, D66, D65, D64, ADR-0005, ADR-0027, ADR-0028, ADR-0029, `docs/design/features/range-editor.md` RE1~RE21, components.md §2.29·§2.31~§2.33, patterns.md §6.5·§8, app.md 124
+상태: 폐기(→ 0807)   날짜: 2026-10-22   관련: D67, D66, D65, D64, ADR-0005, ADR-0027, ADR-0028, ADR-0029, `docs/design/features/range-editor.md` RE1~RE21, components.md §2.29·§2.31~§2.33, patterns.md §6.5·§8, app.md 124
 
 ## 맥락
 

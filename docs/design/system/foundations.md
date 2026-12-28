@@ -951,6 +951,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `QUIT_FLUSH_MS` | 5000 | [잠정] | `timing.ts` | D1 [닫기]가 남은 토스트의 지연 삭제 요청(작업 `remove_job`·편집자 `editors_remove`)을 기다리는 상한. 넘기면 기다리지 않고 종료한다(D70, ADR-0033) | 근거 없음. Worker 요청이 멈춰도 종료가 묶이지 않게. ADR-0009 묶음 |
 | `HIGHLIGHT_MS` | 1000 | [취향] | `timing.ts` | 새 항목 `--accent-soft` 강조(`patterns.md` §1.2) | app.md §8.10 |
 | `CARD_TIP_MS` | 400 | [취향] | `timing.ts` | 카드 위 흰 단추의 말풍선이 뜨기까지(components.md §2.48) | 시안 값, 근거 없음 |
+| `CONTROLS_IDLE_MS` | 2000 | [취향] | `timing.ts` | 보는 동안 다운로드 창의 영상 위 조작 줄이 물러나기까지 움직임이 없는 시간(patterns.md §6.6) | 시안 값, 근거 없음 |
 | `LIBRARY_RELOAD_MS` | 200 | [제안] | `timing.ts` | 받은 기록 알림(`library-changed`)을 묶어 다시 읽는 창 | 근거 없음. 여러 파일을 한 번에 이을 때 목록을 되풀이해 읽지 않게 |
 | `HOME_SAVE_MS` | 250 | [제안] | `timing.ts` | 채널 홈의 탭·거르기·찾는 말이 바뀐 뒤 새로고침용으로 적기까지(ADR-0809) | 근거 없음. 글자마다 적지 않게 |
 | `DELEGATION_FRESH_SECS` | 60 | [제안] | `timing.ts` | 초. 채널 메뉴를 열 때 맡은 채널을 다시 묻지 않는 시간(ADR-0809) | 근거 없음. 메뉴를 여닫을 때마다 묻지 않게 |

@@ -352,7 +352,7 @@ describe('WatchSession', () => {
     // 공개 이름은 허용 목록과 정확히 같다(새 공개 필드는 이 시험을 고쳐야 들어온다)
     const proto = Object.getOwnPropertyNames(Object.getPrototypeOf(s)).filter((k) => k !== 'constructor');
     expect([...proto].sort()).toEqual(
-      ['collapse', 'destroy', 'expand', 'gateError', 'phase', 'src', 'start', 'targetDuration', 'controllable', 'videoFailed'].sort(),
+      ['collapse', 'destroy', 'expand', 'gateError', 'phase', 'src', 'start', 'targetDuration', 'controllable', 'videoFailed', 'scrub'].sort(),
     );
     // 읽기 값(getter)을 문자열로 만들어도 src 밖에는 세션 ID가 없다
     for (const k of ['phase', 'gateError', 'controllable', 'targetDuration']) {
@@ -360,7 +360,7 @@ describe('WatchSession', () => {
     }
     // 타입 수준: 공개 키 집합 고정
     expectTypeOf<keyof InstanceType<typeof WatchSession>>().toEqualTypeOf<
-      'phase' | 'src' | 'gateError' | 'controllable' | 'targetDuration' | 'start' | 'expand' | 'collapse' | 'videoFailed' | 'destroy'
+      'phase' | 'src' | 'gateError' | 'controllable' | 'targetDuration' | 'start' | 'expand' | 'collapse' | 'videoFailed' | 'scrub' | 'destroy'
     >();
   });
 });

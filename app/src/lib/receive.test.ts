@@ -744,9 +744,10 @@ describe('f5 묻기 함수', () => {
     await expect(askFolderBeforeDownload({ start: undefined, cardFolder: '/c', before: base, choices: DEFAULT_CHOICES, pick, recheck: vi.fn() })).rejects.toThrow('창 실패');
   });
 
-  // AC-F5-05 [grep]: 묻기 함수는 정의 하나 + 호출처는 [받기](ResolveCard)뿐이다(예약 등록 f7 F7-M3가 같은 함수를 부른다).
-  // 묻기 제목으로 폴더 창을 여는 곳도 그 카드 하나다(행 [이어받기]·[다시 시작]·모아 받기는 묻지 않는다, DC-F5.4)
-  it('AC-F5-05 묻기 함수 호출처: 정의 1 + ResolveCard 1, 묻기 창 제목은 ResolveCard에만', () => {
+  // AC-F5-05 [grep]: 묻기 함수는 정의 하나 + 호출처는 [다운로드] 둘(다운로드 창과 옛 카드)뿐이다(예약도 같은 함수를 부른다).
+  // 묻기 제목으로 폴더 창을 여는 곳도 그 둘이다. 옛 카드는 채널 홈의 정리 커밋에서 빠진다(행 [이어받기]·[다시 시작]·모아 받기는 묻지 않는다, DC-F5.4)
+  it('AC-F5-05 묻기 함수 호출처: 정의 1 + 다운로드 창 1 + 옛 카드 1, 묻기 창 제목도 그 둘에만', () => {
+    const asks = ['components/download/DownloadForm.svelte', 'components/receive/ResolveCard.svelte'];
     const root = fileURLToPath(new globalThis.URL('.', import.meta.url).href);
     const files: string[] = [];
     const walk = (d: string) => {
@@ -758,9 +759,9 @@ describe('f5 묻기 함수', () => {
     };
     walk(root);
     const hits = (re: RegExp) =>
-      files.flatMap((p) => [...readFileSync(p, 'utf8').matchAll(re)].map(() => p.replace(root, '').replaceAll('\\', '/')));
+      files.flatMap((p) => [...readFileSync(p, 'utf8').matchAll(re)].map(() => p.replace(root, '').replaceAll('\\', '/'))).sort();
     expect(hits(/export async function askFolderBeforeDownload\(/g)).toEqual(['receive.ts']);
-    expect(hits(/(?<!function )askFolderBeforeDownload\(/g)).toEqual(['components/receive/ResolveCard.svelte']);
-    expect(hits(/t\('pickFolder\.askTitle'/g)).toEqual(['components/receive/ResolveCard.svelte']);
+    expect(hits(/(?<!function )askFolderBeforeDownload\(/g)).toEqual(asks);
+    expect(hits(/t\('pickFolder\.askTitle'/g)).toEqual(asks);
   });
 });

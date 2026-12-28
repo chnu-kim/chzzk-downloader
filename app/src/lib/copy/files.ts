@@ -5,4 +5,5 @@ export const filesCopy = {
   'files.title': '내 파일',
   'files.whole': '전체',
   'file.pick': '파일 고르기…',
+  'file.driveGone': '드라이브가 연결되지 않았어요',
 } as const;

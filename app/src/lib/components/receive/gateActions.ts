@@ -5,15 +5,15 @@
 // (게이트가 다시 판정한다. 아무 반응 없이 끝나지 않게, 리뷰 M3 D8)
 import { actionLabel, recheckStatus, type ErrorCopy } from '../../copy/errors';
 import { auth } from '../../stores/auth.svelte';
-import { resolver } from '../../stores/resolve.svelte';
+import { resolver, type ResolveStore } from '../../stores/resolve.svelte';
 import type { NoticeAction } from '../ui/vocab';
 
-export function gateActions(copy: ErrorCopy, retry: () => void): NoticeAction[] {
+export function gateActions(copy: ErrorCopy, retry: () => void, store: ResolveStore = resolver): NoticeAction[] {
   return copy.actions
     .filter((a) => a !== 'close')
     .map((a): NoticeAction => {
       if (a === 'recheck')
-        return { id: a, label: actionLabel(a), loading: resolver.rechecking, status: recheckStatus(resolver.recheckFailure), onclick: () => void resolver.recheck().then((r) => r === 'same' && retry()) };
+        return { id: a, label: actionLabel(a), loading: store.rechecking, status: recheckStatus(store.recheckFailure), onclick: () => void store.recheck().then((r) => r === 'same' && retry()) };
       if (a === 'login') return { id: a, label: actionLabel(a), onclick: () => void auth.login() };
       return { id: a, label: actionLabel(a), onclick: retry };
     });

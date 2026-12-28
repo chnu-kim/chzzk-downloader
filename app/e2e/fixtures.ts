@@ -1,6 +1,6 @@
 // 공용 fixture: 시나리오로 앱을 열고, 페이지 오류를 실패로 삼고, axe로 접근성 위반 0을 확인한다.
 import { createRequire } from 'node:module';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import type { E2EController, Scenario } from './mock/backend';
 import { MOCK_BUNDLE } from './global-setup';
 
@@ -65,12 +65,13 @@ export const test = base.extend<{ app: App }>({
   },
 });
 
-/**
- * 주소로 다운로드 창(지금은 영상 카드)을 연다. 여는 길이 바뀌면 여기만 고친다(계약 00 §5, 레인 D가 창을 기다리는 줄을 더한다)
- */
-export async function openDownload(app: App, url: string): Promise<void> {
+/** 주소로 다운로드 창을 열고, 영상을 다 불러온 창을 돌려준다. 여는 길이 바뀌면 여기만 고친다 */
+export async function openDownload(app: App, url: string): Promise<Locator> {
   await app.page.locator('#url-input').fill(url);
   await app.page.locator('#url-input').press('Enter');
+  const dialog = app.page.getByRole('dialog').filter({ has: app.page.locator('.download') });
+  await expect(dialog.locator('.download-status')).toBeAttached();
+  return dialog;
 }
 
 /** 다운로드 목록을 보이게 한다: 창 아래 막대의 [다운로드 n]을 누른다. 이미 펼쳐져 있으면 그대로 둔다 */

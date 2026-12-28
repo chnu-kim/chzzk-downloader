@@ -427,7 +427,9 @@
   .job-quality {
     white-space: nowrap;
   }
+  /* 뒤의 구분 기호와 화질 사이는 띄어쓰기 한 칸만큼만 */
   .job-channel {
+    margin-inline-end: calc(0px - var(--space-4));
     min-width: 0;
     overflow-wrap: anywhere;
   }

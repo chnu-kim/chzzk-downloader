@@ -124,7 +124,7 @@
     <h1 class="name">{name}</h1>
     <p class="line num">{line}</p>
   </div>
-  <div class="tools">
+  <div class="home-tools">
     <SearchField class="home-search" label={t(TABS.find((x) => x.id === home.tab)!.search)} bind:value={home.query} bind:el={field} onchange={onquery} />
     <IconButton
       icon="rotate-cw"
@@ -172,12 +172,6 @@
     color: var(--fg-muted);
     font-size: var(--text-caption);
     line-height: var(--leading-caption);
-  }
-  .tools {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: var(--space-12);
   }
   .home-ctl {
     display: flex;

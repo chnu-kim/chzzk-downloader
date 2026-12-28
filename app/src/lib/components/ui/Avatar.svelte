@@ -26,9 +26,9 @@
     display: inline-grid;
     flex: none;
     place-items: center;
-    /* 아주 크게에서는 글자 줄이 원보다 높아진다: 원도 함께 커진다 */
-    width: max(var(--space-24), var(--leading-caption));
-    height: max(var(--space-24), var(--leading-caption));
+    /* 보통 크기에서 24와 44다. 글자가 커지면 원도 같은 비율로 커진다 */
+    width: calc(1.5 * var(--leading-caption));
+    height: calc(1.5 * var(--leading-caption));
     overflow: hidden;
     border-radius: var(--radius-pill);
     color: var(--on-stage);
@@ -37,8 +37,8 @@
     font-weight: var(--weight-strong);
   }
   .avatar[data-size='44'] {
-    width: calc(var(--space-40) + var(--space-4));
-    height: calc(var(--space-40) + var(--space-4));
+    width: calc(2 * var(--leading-display));
+    height: calc(2 * var(--leading-display));
     font-size: var(--text-display);
     line-height: var(--leading-display);
   }

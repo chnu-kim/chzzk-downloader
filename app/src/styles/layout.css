@@ -91,6 +91,27 @@
     flex: 1 0 100%;
     max-width: none;
   }
+  .topbar .toolbar-end {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+  .topbar .menu-text {
+    /* 150 */
+    max-width: 9.375rem;
+  }
+  .home-tools {
+    flex: 1 0 100%;
+  }
+  .home-tools > .home-search {
+    flex: 1;
+    width: auto;
+  }
+  .bar-thumb {
+    display: none;
+  }
+  .bar-text {
+    flex-basis: 100%;
+  }
   .home-ctl {
     position: static;
   }
@@ -390,6 +411,27 @@
   order: 1;
   flex: 1 0 100%;
   max-width: none;
+}
+:root[data-text-scale="x-large"] .topbar .toolbar-end {
+  flex: 1 1 0;
+  justify-content: flex-end;
+}
+:root[data-text-scale="x-large"] .topbar .menu-text {
+  /* 150 */
+  max-width: 9.375rem;
+}
+:root[data-text-scale="x-large"] .home-tools {
+  flex: 1 0 100%;
+}
+:root[data-text-scale="x-large"] .home-tools > .home-search {
+  flex: 1;
+  width: auto;
+}
+:root[data-text-scale="x-large"] .bar-thumb {
+  display: none;
+}
+:root[data-text-scale="x-large"] .bar-text {
+  flex-basis: 100%;
 }
 :root[data-text-scale="x-large"] .home-ctl {
   position: static;

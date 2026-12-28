@@ -16,8 +16,15 @@
   gap: var(--space-16);
   min-height: var(--control-h-lg);
 }
+/* 마크와 이름은 한 덩이다 */
 .topbar .app-name {
   flex: none;
+  margin-inline-start: calc(0px - var(--space-8));
+}
+.topbar .icon-btn > .icon,
+.home-tools .icon-btn > .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 .topbar-url {
   position: relative;
@@ -92,8 +99,23 @@
   color: var(--danger-ink);
 }
 /* 목록 위 띠(저장본·연결 실패·폴더에서 찾기) */
-.home-band {
+.app .home-band {
   margin-block-end: var(--space-16);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.app .home-band > .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-block-start: calc((var(--control-h-sm) - var(--icon-sm)) / 2);
+}
+.home-tools {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-12);
 }
 /* 탭과 거르기. 층은 layer-sticky 클래스 */
 .home-ctl {
@@ -138,6 +160,7 @@
   padding: var(--space-8) var(--edge);
 }
 .download-panel {
+  border-block-end: 1px solid var(--separator);
   /* 420 */
   max-height: min(50vh, 26.25rem);
   padding: var(--space-12) var(--edge) var(--space-4);
@@ -191,6 +214,15 @@
   color: var(--fg-muted);
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
+}
+/* 녹화 중 표시. 뜻은 옆 글이 전한다 */
+.bar-rec {
+  display: inline-block;
+  width: var(--space-8);
+  height: var(--space-8);
+  margin-inline-end: var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--danger);
 }
 .bar-line.failed {
   color: var(--danger-ink);

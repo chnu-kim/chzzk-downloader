@@ -71,7 +71,7 @@
 
 | 자리 | 문장 수 | 근거 |
 |---|---|---|
-| 토스트 | 제목 한 문장. 할 일이 있으면 본문이 아니라 **버튼**으로. 외부 문자열은 `clipGraphemes`(§13) | brief §6.10-3(토스트는 제목만 보인다), Carbon 3줄 이하(`E-KO-31`) |
+| 토스트 | 제목 한 문장. 할 일이 있으면 본문이 아니라 **버튼**으로. 외부 문자열은 `clipGraphemes`(§13). 예외 하나: 폴더에서 찾기의 결과(`files.scan.*`)는 더하지 못한 파일이나 다 살펴보지 못한 것이 있을 때 `. `로 이어 세 문장까지 말한다. 마지막 마침표는 뗀다(ADR-0808) | brief §6.10-3(토스트는 제목만 보인다), Carbon 3줄 이하(`E-KO-31`) |
 | 배너 | 본문 1~2문장 + 버튼 하나. 예외 하나: B6(비정상 종료 안내)만 조건부 둘째 단추까지([×] 포함 3 이하, AF-03, `app.md` 구현 중 변경 170). 접는 줄 안의 목록은 문장 수에 세지 않는다(D69) | GOV.UK(`E-KO-32`). 버튼 수 근거는 문장 수뿐이고 InfoBar는 동작 단추 수를 하나로 묶지 않는다(rb-C-45) |
 | 대화상자 | 제목 = 질문 한 문장(대상 이름은 §5.3 규칙대로: 길이 상한이 없는 값은 제목이 아니라 본문 첫 블록), 본문 = 결과 1~2문장, 버튼 = 결과 동사(§5.3) | brief §6.9-8, NN/g 확인 대화상자(`E-KO-30`) |
 | 행 본문 | 한 문장. 둘째 문장은 "자세히"로 | §9 |
@@ -823,6 +823,7 @@
 | `sort.published` **업로드한 날 순** |
 | `sort.finished` **다운로드한 날 순** |
 | `library.scan` **폴더에서 찾기…** |
+| `library.scan.help` **예전에 다운로드한 mp4를 찾아 기록에 더해요.** |
 | `file.drive` **{drive} 드라이브가 연결되지 않았어요** |
 | `file.notFound` **파일을 찾을 수 없어요** |
 
@@ -866,9 +867,50 @@
 | 새 키·문구 |
 |---|
 | `files.title` **내 파일** |
+| `files.summary` **{n}개 · {size}** |
+| `files.count` **{n}개** |
+| `files.group` **{day} {n}개 · {size}** |
+| `files.groupCount` **{day} {n}개** |
+| `files.today` **오늘** |
+| `files.yesterday` **어제** |
+| `files.search` **제목, 채널, 파일 이름** |
+| `files.allChannels` **모든 채널** |
+| `files.allKinds` **모든 종류** |
+| `files.sort.broadcast` **방송한 날 순** |
+| `files.sort.size` **큰 파일 순** |
 | `files.whole` **전체** |
-| `file.pick` **파일 고르기…** |
+| `files.recording` **녹화** |
+| `files.drive` **{drive} 드라이브** |
+| `files.day.downloaded` **{day} 다운로드** |
+| `files.day.recorded` **{day} 녹화** |
+| `files.found` **파일 {n}개를 찾았어요** |
+| `files.empty.title` **찾는 파일이 없어요** |
+| `files.empty.note` **이 PC에 남은 기록에서만 찾았어요** |
+| `files.empty.action` **모든 채널과 종류에서 찾기** |
+| `files.loadFailed` **내 파일을 불러오지 못했어요** |
+| `files.scan.pickTitle` **예전에 다운로드한 파일이 있는 폴더 고르기** |
+| `files.scan.running` **폴더에서 찾는 중** |
+| `files.scan.done` **파일 {n}개를 기록에 더했어요** |
+| `files.scan.none` **새로 더할 파일을 찾지 못했어요** |
+| `files.scan.noAddress` **영상 주소가 없는 파일 {n}개는 더하지 않았어요.** |
+| `files.scan.truncated` **파일이 많아 일부만 살펴봤어요. 더 안쪽 폴더를 골라 주세요.** |
 | `file.driveGone` **드라이브가 연결되지 않았어요** |
+| `file.missing` **이 위치에서 찾을 수 없어요** |
+| `file.different` **이 위치에 다른 영상 파일이 있어요** |
+| `file.dialog.title` **다운로드한 파일** |
+| `file.dialog.recording` **녹화한 파일** |
+| `file.pick` **파일 고르기…** |
+| `file.pickTitle` **옮긴 파일 고르기** |
+| `file.pick.help` **옮긴 파일을 고르면 새 위치를 기억해요. 그 폴더에 있는 다른 영상도 함께 찾아요.** |
+| `file.again` **다시 다운로드** |
+| `file.forget` **다운로드 기록 지우기** |
+| `file.forget.recording` **녹화 기록 지우기** |
+| `file.linked` **새 위치를 기억했어요** |
+| `file.linkedMore` **다른 파일 {n}개도 함께 찾았어요** |
+| `file.otherVideo` **다른 영상의 파일이에요. 이 영상의 파일을 골라 주세요.** |
+| `file.taken` **이미 다른 기록에 이어진 파일이에요.** |
+| `a11y.file.reveal` **‘{title}’ {what}, {action}** |
+| `files.saveFailed` **기록을 저장하지 못했어요** |
 
 ### 15.8 `home.ts`(채널 홈·막대)
 

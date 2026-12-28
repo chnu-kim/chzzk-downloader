@@ -102,6 +102,10 @@
   .file-thumb {
     width: calc(var(--space-64) + var(--space-8));
   }
+  .file-state {
+    flex-basis: 100%;
+    order: 1;
+  }
   .topbar-name {
     position: absolute;
     clip-path: inset(50%);
@@ -423,6 +427,10 @@
 }
 :root[data-text-scale="x-large"] .file-thumb {
   width: calc(var(--space-64) + var(--space-8));
+}
+:root[data-text-scale="x-large"] .file-state {
+  flex-basis: 100%;
+  order: 1;
 }
 :root[data-text-scale="x-large"] .topbar-name {
   position: absolute;

@@ -9,6 +9,7 @@ import type { AuthStatusDto, ChannelRefDto, CrashNoticeDto, Os, SettingsDto } fr
 import { t } from '../../copy/ko';
 import { job, prog } from '../../../test/jobFixtures';
 import { jobRowName } from '../../../test/jobRow';
+import { libraryRecord } from '../../../test/fixtures';
 
 class FakeChannel {
   onmessage: (e: unknown) => void = () => {};
@@ -696,18 +697,17 @@ describe('채널 홈 뼈대(app.md 구현 중 변경 988)', () => {
   });
 
   it('내 파일에 들어가면 찾기 칸, 나오면 [내 파일], 설정에서 돌아오면 [설정]으로 초점이 간다', async () => {
+    vi.mocked(api.listLibrary).mockResolvedValue([libraryRecord(1)]);
     start(dto({ state: 'disabled' }));
     render(App);
     await screen.findByLabelText(t('url.label'));
-    const search = document.body.appendChild(document.createElement('input'));
     const toFiles = () => screen.getByRole('button', { name: t('files.title') });
-    ui.searchTarget = { focus: () => search.focus() };
     try {
       await userEvent.click(toFiles());
-      await waitFor(() => expect(search).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole('searchbox', { name: t('files.search') })).toHaveFocus());
       expect(ui.view).toBe('files');
       expect(toFiles()).toHaveAttribute('aria-current', 'page');
-      search.blur();
+      (document.activeElement as HTMLElement).blur();
       ui.goHome();
       await waitFor(() => expect(toFiles()).toHaveFocus());
       ui.goSettings();
@@ -717,8 +717,7 @@ describe('채널 홈 뼈대(app.md 구현 중 변경 988)', () => {
       ui.leaveSettings();
       await waitFor(() => expect(screen.getByRole('button', { name: t('header.settings') })).toHaveFocus());
     } finally {
-      ui.searchTarget = null;
-      search.remove();
+      vi.mocked(api.listLibrary).mockResolvedValue([]);
     }
   });
 });

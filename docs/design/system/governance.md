@@ -222,7 +222,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DI1 | `icons.ts`의 모든 항목에 `{ set: 'lucide', name, version }` 메타가 있고 `set`은 `lucide` 하나, `version`은 모든 항목이 같다. Worker `icons.generated.ts`는 같은 원천에서 생성되어 path가 같다(`--check`) | D31, foundations §9 |
 | DI2 | 고지 파일(`licenses/lucide.txt`·Worker `/licenses` 페이지 소스)의 세트 이름·버전이 DI1의 값과 같고 ISC 본문과 Feather MIT 단락이 있다 | D31(고지는 "즉시"), `G-ICON-1` |
 | DI3 | path에 `fill="`·`stroke-width="`가 없고 색 지정이 없다(`currentColor`·굵기는 CSS `.icon path { stroke-width: var(--icon-stroke) }`가 넣는다). 모든 path에 `vector-effect="non-scaling-stroke"`가 있다(화면 px 고정, `size/24` 비례 금지). 앱 `Icon.svelte`와 Worker `icon.ts` 둘 다 | D32, foundations §9, 검토 P1-9 |
-| DI4 | 은유 유일성: `app/src/**/*.svelte`·Worker 템플릿에서 `<Icon name="x">`·`icon="x"`·`icon('x')`가 쓰인 **동작**(가장 가까운 Button의 copy 키 또는 `aria-label` 키)을 모아, 같은 아이콘이 서로 다른 동작 둘 이상에 쓰이면 실패. 예외는 `copy`(주소 복사·정보 복사) 하나. 거부 상태는 앱·웹 모두 `circle-x` | foundations §9.1 |
+| DI4 | 은유 유일성: `app/src/**/*.svelte`·Worker 템플릿에서 `<Icon name="x">`·`icon="x"`·`icon('x')`가 쓰인 **동작**(가장 가까운 Button의 copy 키 또는 `aria-label` 키)을 모아, 같은 아이콘이 서로 다른 동작 둘 이상에 쓰이면 실패. 예외는 `copy`(주소 복사·정보 복사) 하나. 접근 이름의 틀(`a11y.*` 값에 `{action}`이 있는 것)은 동작 이름이 아니라 세지 않는다. 거부 상태는 앱·웹 모두 `circle-x` | foundations §9.1 |
 | DI5 | 크기 prop 값은 `sm`·`md` 둘(16·20). `lg`·숫자 금지 | D32 |
 | DI6 | `SF Symbols`·`MDL2`·`Segoe Fluent`·`Material Icons` 문자열이 소스에 없다 | foundations §9(brief §2.7: 글꼴 아이콘 사용 불가) |
 | DI7 | `IconButton icon=` 허용 목록(`ICON_BUTTON_ICONS` 10개, foundations §9 표. DP5와 같은 검사, 여기서도 센다) | foundations §9 |

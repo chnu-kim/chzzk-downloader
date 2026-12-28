@@ -2,8 +2,9 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Harness from './test/ModalWindowHarness.svelte';
+import Scroll from './test/ModalWindowScroll.svelte';
 import { modalLayerDepth } from './modalLayer';
 import type { ModalWindowSize } from './vocab';
 
@@ -76,5 +77,43 @@ describe('ModalWindow', () => {
     await user.keyboard('{Escape}');
     await tick();
     expect(screen.getByRole('dialog', { name: '창 제목' })).toBeInTheDocument();
+  });
+});
+
+describe('넘치는 본문', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  /** 본문이 `content` 높이이고 칸은 100이다 */
+  function sized(content: number) {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(content);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly run: () => void) {}
+        observe() {
+          this.run();
+        }
+        disconnect() {}
+      },
+    );
+  }
+
+  it('안에 초점을 둘 것이 없으면 본문이 초점을 받아 키보드로 스크롤된다', () => {
+    sized(300);
+    render(Scroll);
+    expect(screen.getByRole('group', { name: '긴 창' })).toHaveAttribute('tabindex', '0');
+  });
+
+  it.each([
+    ['단추가 있으면', 300, true],
+    ['넘치지 않으면', 100, false],
+  ])('%s 본문은 탭 차례에 들지 않는다', (_why, content, control) => {
+    sized(content);
+    render(Scroll, { control });
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.getByRole('dialog', { name: '긴 창' }).querySelector('[tabindex="0"]')).toBeNull();
   });
 });

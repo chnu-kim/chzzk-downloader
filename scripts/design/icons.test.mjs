@@ -217,6 +217,16 @@ test('DI4: IconButton의 icon 속성과 aria-label도 동작으로 센다', () =
   assert.ok(has(v, 'DI4', 'eye'));
 });
 
+test('DI4: 이름의 틀(‘제목’ {action})은 동작 이름이 아니라 세지 않는다. 틀이 아닌 a11y 키는 센다', () => {
+  const files = (value) => ({
+    'app/src/lib/copy/files.ts': `export const filesCopy = { 'a11y.file.reveal': '${value}' } as const;\n`,
+    'app/src/lib/components/a/A.svelte': '<IconButton icon="folder" label={t(\'a11y.file.reveal\', { title, action: revealLabel(os) })} />\n',
+    'app/src/lib/components/a/B.svelte': BTN('folder', 'common.close'),
+  });
+  assert.ok(!has(run(files('‘{title}’ {action}')), 'DI4'));
+  assert.ok(has(run(files('폴더 열기')), 'DI4', 'folder'));
+});
+
 // DI5 -----------------------------------------------------------------------
 
 test('DI5: <Icon size>는 sm·md만, 숫자·lg는 위반', () => {

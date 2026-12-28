@@ -337,6 +337,8 @@ function di4(root, files, v) {
       const action = actionOf(f, u);
       if (action === null) continue;
       const label = values.get(action) ?? action;
+      // 접근 이름의 틀이다: 동작은 끼워 넣는 말이라 여기서 알 수 없다(revealLabel을 바로 쓴 자리와 같다)
+      if (action.startsWith('a11y.') && label.includes('{action}')) continue;
       if (!byIcon.has(u.icon)) byIcon.set(u.icon, { first: u, actions: new Map() });
       const rec = byIcon.get(u.icon);
       if (!rec.actions.has(label)) rec.actions.set(label, `${u.file}:${u.line}`);

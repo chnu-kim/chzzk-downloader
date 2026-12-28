@@ -152,6 +152,12 @@ describe('EmptyState', () => {
     expect(screen.getByRole('heading', { level: 3, name: '제목' })).toBeInTheDocument();
   });
 
+  it('동작 자리에 단추를 직접 그릴 수 있다(누른 뒤 모습이 바뀌는 단추)', () => {
+    const { container } = render(EmptyState, { title: '제목', control: text('단추 자리') });
+    expect(container.querySelector('.empty')).toHaveTextContent('단추 자리');
+    expect(container.querySelector('.empty > .btn')).toBeNull();
+  });
+
   it('본문이 없으면 문단을 그리지 않는다', () => {
     const { container } = render(EmptyState, { title: '제목', steps: ['하나'] });
     expect(container.querySelector('.empty > p')).toBeNull();

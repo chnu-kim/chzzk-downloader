@@ -1,13 +1,14 @@
 // 화면 갤러리가 여는 화면과 환경의 표(screens.spec.ts가 검사하고 shots.spec.ts가 찍는다). 이 파일은 Playwright가 Node에서 읽는다:
 // 화면 글자는 모두 e2e/copy.ts(copy deck)에서 오고, 데이터는 합성이다(실제 채널·영상 값 아님).
 import type { Page, Locator } from '@playwright/test';
-import type { AuthStatusDto, ChannelRefDto, Os, RecentVodDto, UpdateInfoDto } from '../src/lib/bindings';
-import { check as outputCheck, resolved, vodResolved, worstCaseResolved, WORST_TITLE } from '../src/test/fixtures';
+import type { AuthStatusDto, ChannelRefDto, LibraryRecordDto, Os, RecentVodDto, UpdateInfoDto } from '../src/lib/bindings';
+import { check as outputCheck, libraryRecord, resolved, vodResolved, worstCaseResolved, WORST_TITLE } from '../src/test/fixtures';
 import { finishedSet, job, jobStateSet, liveProg, MY_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, revealLabel, t } from './copy';
 import { expect, type App } from './fixtures';
 import type { Scenario } from './mock/backend';
 import { jobRowName } from '../src/test/jobRow';
+import { pick } from './select';
 
 export type { App };
 
@@ -882,7 +883,58 @@ export const SCREENS: Screen[] = [
     ready: (p) => p.getByRole('alertdialog', { name: t('crash.consent.title') }),
     dialog: true,
   },
+  // 내 파일(app.md 구현 중 변경 990): 줄 상태 다섯, 찾은 것 없음, 파일 창
+  {
+    id: '내 파일',
+    slug: 'files',
+    scenario: (_env, now) => filesScenario(now),
+    drive: openFiles,
+    ready: (p) => p.getByRole('heading', { name: t('files.title'), level: 1 }),
+  },
+  {
+    id: '내 파일: 찾은 것 없음',
+    slug: 'files-none',
+    scenario: (_env, now) => filesScenario(now),
+    drive: async (app) => {
+      await openFiles(app);
+      await pick(app.page.getByRole('combobox', { name: t('common.kind') }), t('kind.clip'));
+      await app.page.getByRole('searchbox', { name: t('files.search') }).fill('없는 말');
+    },
+    ready: (p) => p.getByRole('heading', { name: t('files.empty.title') }),
+  },
+  {
+    id: '파일 창: 파일 없음',
+    slug: 'files-window',
+    scenario: (_env, now) => filesScenario(now),
+    drive: async (app) => {
+      await openFiles(app);
+      const lost = app.page.getByRole('button', { name: t('file.notFound') });
+      // 화면에 들어온 줄만 확인한다
+      await app.page.locator('[data-file="4"]').scrollIntoViewIfNeeded();
+      await lost.click();
+    },
+    ready: (p) => p.getByRole('dialog', { name: t('file.dialog.title') }),
+  },
 ];
+
+function filesScenario(now: number): Scenario {
+  const rec = (id: number, title: string, over: Partial<LibraryRecordDto> = {}) =>
+    libraryRecord(id, { title, channelName: '테스트 채널', channelId: MY_CHANNEL_ID, drive: 'E:', finishedAt: now + id, broadcastAt: '2025-12-20 20:00:00', ...over });
+  return {
+    auth: SIGNED_IN,
+    library: [
+      rec(5, WORST_TITLE, { range: { startMs: 60_000, endMs: 120_000 } }),
+      rec(4, '옮긴 파일'),
+      rec(3, '다른 영상으로 바뀐 파일'),
+      rec(2, '드라이브를 뺀 파일'),
+      rec(1, '녹화한 방송', { origin: 'recorded', playbackKind: 'live', content: { kind: 'live', channelId: MY_CHANNEL_ID } }),
+    ],
+    libraryFiles: { 4: 'missing', 3: 'different', 2: 'driveMissing' },
+  };
+}
+async function openFiles(app: App): Promise<void> {
+  await app.page.locator('[data-view-button="files"]').click();
+}
 
 
 export function scenarioFor(screen: Screen, env: Env, now = Math.floor(Date.now() / 1000)): Scenario {

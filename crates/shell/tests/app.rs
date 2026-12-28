@@ -594,6 +594,44 @@ async fn removed_library_record_does_not_come_back() {
     assert!(file.is_file());
 }
 
+/// 기록을 지우다 작업 목록이나 받은 기록을 저장하지 못하면 지우지 않는다: 오류를 돌려주고 기록이 다시 보이며, 다시 켜도
+/// 그대로다. 저장할 수 있게 되면 지워지고 되살아나지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_is_removed_only_when_both_files_are_saved() {
+    use chzzk_shell::dto::LibraryRemoveStage::{Commit, Hold};
+    for blocked in ["jobs.json", "library.json"] {
+        let t = TempDir::new().unwrap();
+        let server = MockServer::start().await;
+        let file = t.path().join("완료.mp4");
+        std::fs::write(&file, b"x").unwrap();
+        let app = open_with_completed(t.path(), &server, &file);
+        app.manager.flush();
+        let path = t.path().join("data").join(blocked);
+        let before = std::fs::read(&path).unwrap();
+        let id = app.list_library().unwrap()[0].id;
+        // 같은 이름의 폴더가 있으면 그 파일을 쓰지 못한다
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(path.join("x")).unwrap();
+        app.library_remove(id, Hold).await.unwrap();
+        assert!(app.list_library().unwrap().is_empty());
+        app.library_remove(id, Commit).await.unwrap_err();
+        assert_eq!(app.list_library().unwrap().len(), 1, "{blocked}");
+        app.manager.flush();
+        drop(app);
+
+        std::fs::remove_dir(path.join("x")).unwrap();
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, before).unwrap();
+        let app = open(t.path(), &server);
+        assert_eq!(app.list_library().unwrap().len(), 1, "{blocked}");
+        app.remove_library_record(id).await.unwrap();
+        drop(app);
+        let app = open(t.path(), &server);
+        assert!(app.list_library().unwrap().is_empty(), "{blocked}");
+        assert!(file.is_file());
+    }
+}
+
 /// 받은 기록 command의 앱 몸통: 목록 모양, 없는 번호, 파일 확인 상한, 열 대상.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn library_commands_read_the_record() {

@@ -471,23 +471,40 @@ impl Library {
         self.lock().held.iter().copied().collect()
     }
 
-    /// 기록을 지운다(파일은 그대로 둔다). 이어진 완료 작업이 목록에 남아 있으면 다음 시작의 `fill`이 되살리므로
-    /// `App::remove_library_record`로 부른다.
-    pub(crate) fn remove(&self, ids: &[u64]) {
-        let changed = {
+    /// 기록을 지운다(파일은 그대로 둔다). 저장까지 기다리고, 저장하지 못하면 기록을 되돌리고 오류를 돌려준다. 막는 호출이다.
+    /// 이어진 완료 작업이 목록에 남아 있으면 다음 시작의 `fill`이 되살리므로 `App::remove_library_record`로 부른다.
+    pub(crate) fn remove(&self, ids: &[u64]) -> Result<(), AppError> {
+        let removed = {
             let mut st = self.lock();
-            let before = st.records.len();
-            st.records.retain(|r| !ids.contains(&r.id));
-            st.held.retain(|id| !ids.contains(id));
-            let changed = st.records.len() != before;
-            if changed {
+            let (removed, kept): (Records, Records) =
+                st.records.drain(..).partition(|r| ids.contains(&r.id));
+            st.records = kept;
+            if !removed.is_empty() {
                 self.submit(&st);
             }
-            changed
+            removed
         };
-        if changed {
-            self.notify();
+        if removed.is_empty() {
+            return Ok(());
         }
+        let saved = self.inner.writer.flusher().flush_checked();
+        {
+            let mut st = self.lock();
+            if saved.is_err() {
+                for mut r in removed {
+                    // 그 사이 같은 자리에 새로 받은 영상이 있으면 그 파일은 새 기록의 것이다
+                    if !r.replaced && st.owned(&r.output, None) {
+                        Arc::make_mut(&mut r).replaced = true;
+                    }
+                    st.records.push(r);
+                }
+                st.records.sort_by_key(|r| r.id);
+                self.submit(&st);
+            }
+            st.held.retain(|id| !ids.contains(id));
+        }
+        self.notify();
+        saved
     }
 
     /// 기록의 파일 자리를 바꾸고 폴더에서 찾은 기록을 더한다. 저장과 알림은 모두 합쳐 한 번이다.

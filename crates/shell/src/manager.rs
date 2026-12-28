@@ -741,6 +741,27 @@ impl<B: Backend> DownloadManager<B> {
         self.inner.writer.flusher().flush();
     }
 
+    /// 목록을 다시 쓰고 그것이 디스크에 닿았는지 돌려준다. 앞서 목록에서 빠진 완료가 받은 기록에 저장되지 못해
+    /// `jobs.json`에 남았어도 오류다. 막는 호출이다.
+    pub(crate) fn save_checked(&self) -> Result<(), AppError> {
+        let waiting = {
+            let st = self.inner.lock();
+            self.inner.save(&st);
+            self.inner.unrecorded.lock().clone()
+        };
+        self.inner.writer.flusher().flush_checked()?;
+        let left = self.inner.unrecorded.lock();
+        if left
+            .iter()
+            .any(|j| waiting.iter().any(|w| same_completion(w, j)))
+        {
+            return Err(AppError::library_unavailable(
+                "받은 기록을 저장하지 못했습니다",
+            ));
+        }
+        Ok(())
+    }
+
     /// 받은 기록(없이 연 매니저는 `None`).
     pub fn library(&self) -> Option<&Library> {
         self.inner.library.as_ref()

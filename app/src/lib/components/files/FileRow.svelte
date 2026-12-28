@@ -5,7 +5,7 @@
   import { t } from '../../copy/ko';
   import { formatFileSize, sizeBaseOf } from '../../format/bytes';
   import type { Wall } from '../../format/date';
-  import { keepSepWithPrev } from '../../format/display';
+  import { cleanDisplayText, keepSepWithPrev } from '../../format/display';
   import { statusLine } from '../../jobs';
   import { kindOf } from '../../library/group';
   import { revealLabel } from '../../platform';
@@ -37,7 +37,9 @@
   const title = $derived(titleOf(record));
   const what = $derived(whatText(record));
   const detail = $derived(statusLine([what, qualityOf(record)].filter((p) => p !== null)));
-  const meta = $derived(statusLine(rowMeta(record, now, { state: file, day })));
+  // 채널 이름 밖의 조각은 가운데에서 줄이 갈리지 않게 한다('F:' / '드라이브')
+  const channel = $derived(cleanDisplayText(record.channelName));
+  const meta = $derived(statusLine(rowMeta(record, now, { state: file, day }).map((p) => (p === channel ? p : p.replace(/ /g, '\u00a0')))));
   const lost = $derived(file === 'missing' || file === 'different');
   let openEl: HTMLButtonElement | null = $state(null);
 

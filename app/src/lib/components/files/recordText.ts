@@ -61,7 +61,8 @@ export function rowMeta(r: LibraryRecordDto, now: Wall, { state = null, day = fa
 export function windowLine(r: LibraryRecordDto, now: Wall, offsetMin: number = localOffsetMin()): string {
   const what = kindOf(r) === 'recording' ? t('kind.live') : whatText(r);
   const day = finishedText(r, formatShortDate(wallOf(r.finishedAt, offsetMin), now));
-  return statusLine([what, qualityOf(r), day].filter((p) => p !== null));
+  // 줄이 바뀌면 날짜 조각이 통째로 내려간다
+  return statusLine([what, qualityOf(r), day.replace(/ /g, '\u00a0')].filter((p) => p !== null));
 }
 
 /** 녹화한 파일의 설명: 빠진 곳, 끝난 까닭 */

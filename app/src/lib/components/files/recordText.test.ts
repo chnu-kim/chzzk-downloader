@@ -52,8 +52,8 @@ describe('rowMeta', () => {
 describe('파일 창의 글', () => {
   it('무엇 · 화질 · 날. 녹화한 파일은 생방송이라고 적는다', () => {
     const at = { finishedAt: Date.UTC(2026, 11, 23, 3) / 1000 };
-    expect(windowLine(rec(1, at), now, 540)).toBe(`${t('files.whole')} · 1080p · ${t('files.day.downloaded', { day: '12. 23.' })}`);
-    expect(windowLine(live(at), now, 540)).toBe(`${t('kind.live')} · 1080p · ${t('files.day.recorded', { day: '12. 23.' })}`);
+    expect(windowLine(rec(1, at), now, 540)).toBe(`${t('files.whole')} · 1080p · ${t('files.day.downloaded', { day: '12. 23.' }).replace(/ /g, '\u00a0')}`);
+    expect(windowLine(live(at), now, 540)).toBe(`${t('kind.live')} · 1080p · ${t('files.day.recorded', { day: '12. 23.' }).replace(/ /g, '\u00a0')}`);
   });
   it('녹화 설명: 빠진 곳과 끝난 까닭', () => {
     const end = (reason: 'ended' | 'stopped' | 'restarted' | 'other', gaps: number | null) => live({ live: { liveId: 1, startedAt: null, end: { reason, gaps } } });

@@ -182,9 +182,14 @@ describe('파일 고르기', () => {
     await userEvent.click(pick);
     expect(api.relinkLibraryFile).toHaveBeenCalledTimes(1);
     expect(api.relinkLibraryFile).toHaveBeenCalledWith(1, t('file.pickTitle'));
-    expect(within(dialog()).getAllByRole('button').every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
+    const others = within(dialog()).getAllByRole('button').filter((b) => b !== pick);
+    expect(others).toHaveLength(3);
+    for (const b of others) {
+      expect(b).toHaveAttribute('aria-disabled', 'true');
+      expect(b).toHaveAccessibleDescription(t('file.pick'));
+    }
     done(null);
-    await waitFor(() => expect(pick).not.toHaveAttribute('aria-disabled'));
+    await waitFor(() => expect(others[0]).not.toHaveAttribute('aria-disabled'));
     expect(pick).toHaveFocus();
     expect(within(dialog()).getByRole('status')).toHaveTextContent(/^$/);
   });

@@ -72,12 +72,14 @@
   const look = (primary: boolean) => (primary ? { variant: 'primary' as const } : { variant: 'secondary' as const });
 
   // ---- 동작 ----
-  let busy = $state(false);
+  /** 하고 있는 동작의 단추 id */
+  let busy: string | null = $state(null);
   let ok = $state('');
   let problem: { title: string; body: string } | null = $state.raw(null);
   let closeEl: HTMLButtonElement | null = $state(null);
   let box: HTMLElement | null = $state(null);
-  const blocked = $derived(busy ? ('true' as const) : undefined);
+  /** 다른 동작을 하는 동안 막힌다. 까닭은 하고 있는 단추다 */
+  const block = (id: string) => (busy !== null && busy !== id ? { 'aria-disabled': 'true' as const, 'aria-describedby': busy } : {});
 
   const close = () => (files.dialog = null);
   $effect(() => library.watch(target.ids));
@@ -88,9 +90,9 @@
   $effect(() => untrack(() => closeEl?.focus()));
 
   /** 한 번에 하나만. 하는 동안 다른 단추는 막힌다 */
-  async function run(job: () => Promise<void>) {
-    if (busy) return;
-    busy = true;
+  async function run(id: string, job: () => Promise<void>) {
+    if (busy !== null) return;
+    busy = id;
     ok = '';
     problem = null;
     try {
@@ -98,12 +100,12 @@
     } catch (e) {
       problem = fileErrorCopy(e);
     } finally {
-      busy = false;
+      busy = null;
     }
   }
 
-  const go = (r: LibraryRecordDto, call: (id: number) => Promise<void>) =>
-    run(async () => {
+  const go = (id: string, r: LibraryRecordDto, call: (id: number) => Promise<void>) =>
+    run(id, async () => {
       try {
         await call(r.id);
       } catch (e) {
@@ -114,8 +116,8 @@
       }
     });
 
-  const pick = (r: LibraryRecordDto) =>
-    run(async () => {
+  const pick = (id: string, r: LibraryRecordDto) =>
+    run(id, async () => {
       const res = await api.relinkLibraryFile(r.id, t('file.pickTitle'));
       if (!res) return;
       if (res.kind !== 'linked') {
@@ -130,8 +132,8 @@
       closeEl?.focus();
     });
 
-  const forget = (r: LibraryRecordDto) =>
-    run(async () => {
+  const forget = (id: string, r: LibraryRecordDto) =>
+    run(id, async () => {
       const at = records.indexOf(r);
       await library.forget(r);
       await tick();
@@ -160,21 +162,28 @@
 </script>
 
 {#snippet pickButton(r: LibraryRecordDto, main: boolean)}
+  {@const id = `${uid}-pick-${r.id}`}
   <Button
     {...look(main)}
-    id="{uid}-pick-{r.id}"
-    aria-labelledby={main ? undefined : `${uid}-pick-${r.id} ${uid}-line-${r.id}`}
-    aria-disabled={blocked}
-    onclick={() => void pick(r)}>{t('file.pick')}</Button
+    {id}
+    aria-labelledby={main ? undefined : `${id} ${uid}-line-${r.id}`}
+    {...block(id)}
+    onclick={() => void pick(id, r)}>{t('file.pick')}</Button
   >
 {/snippet}
 {#snippet forgetButton(r: LibraryRecordDto, main: boolean)}
+  {@const id = `${uid}-forget-${r.id}`}
   <Button
-    id="{uid}-forget-{r.id}"
-    aria-labelledby={main ? undefined : `${uid}-forget-${r.id} ${uid}-line-${r.id}`}
-    aria-disabled={blocked}
-    onclick={() => void forget(r)}>{t(isRecording(r) ? 'file.forget.recording' : 'file.forget')}</Button
+    {id}
+    aria-labelledby={main ? undefined : `${id} ${uid}-line-${r.id}`}
+    {...block(id)}
+    onclick={() => void forget(id, r)}>{t(isRecording(r) ? 'file.forget.recording' : 'file.forget')}</Button
   >
+{/snippet}
+
+{#snippet rowButton(name: string, r: LibraryRecordDto, label: string, call: (id: number) => Promise<void>)}
+  {@const id = `${uid}-${name}-${r.id}`}
+  <Button {id} aria-labelledby="{id} {uid}-line-{r.id}" {...block(id)} onclick={() => void go(id, r, call)}>{label}</Button>
 {/snippet}
 
 <ModalWindow labelledby="{uid}-title" size="normal" opener={target.opener} returnFocus={() => target.returnTo?.()?.focus()} onclose={close} {footer}>
@@ -206,8 +215,8 @@
             {#if !lone}<div class="actions">{@render forgetButton(r, false)}{@render pickButton(r, false)}</div>{/if}
           {:else if file !== 'driveMissing'}
             <div class="actions">
-              <Button id="{uid}-open-{r.id}" aria-labelledby="{uid}-open-{r.id} {uid}-line-{r.id}" aria-disabled={blocked} onclick={() => void go(r, api.openLibraryFile)}>{t('action.openFile')}</Button>
-              <Button id="{uid}-reveal-{r.id}" aria-labelledby="{uid}-reveal-{r.id} {uid}-line-{r.id}" aria-disabled={blocked} onclick={() => void go(r, api.revealLibraryFile)}>{revealLabel(platform.os)}</Button>
+              {@render rowButton('open', r, t('action.openFile'), api.openLibraryFile)}
+              {@render rowButton('reveal', r, revealLabel(platform.os), api.revealLibraryFile)}
             </div>
           {/if}
         </li>
@@ -220,10 +229,10 @@
 </ModalWindow>
 
 {#snippet footer()}
-  <div class="footer">
+  <div class="footer file-window-foot">
     {#if lone}<div class="start">{@render forgetButton(lone, true)}</div>{/if}
-    {#if again}{@const r = again}<Button aria-disabled={blocked} onclick={() => downloadAgain(r)}>{t('file.again')}</Button>{/if}
-    <Button {...look(!lone)} aria-disabled={blocked} bind:el={closeEl} onclick={close}>{t('common.close')}</Button>
+    {#if again}{@const r = again}<Button {...block('')} onclick={() => downloadAgain(r)}>{t('file.again')}</Button>{/if}
+    <Button {...look(!lone)} {...block('')} bind:el={closeEl} onclick={close}>{t('common.close')}</Button>
     {#if lone}{@render pickButton(lone, true)}{/if}
   </div>
 {/snippet}

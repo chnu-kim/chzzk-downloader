@@ -4,7 +4,7 @@
   // card만 대화상자 대기열에 선다(까닭은 dialogQueue.svelte.ts).
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { acquire, release, type DialogSlot } from './dialogQueue.svelte';
-  import { enterMotion, isImeKey, trapTab } from './focus';
+  import { enterMotion, focusables, isImeKey, trapTab } from './focus';
   import { modalLayer } from './modalLayer';
   import type { ModalWindowSize } from './vocab';
 
@@ -57,6 +57,23 @@
     };
   }
 
+  /** 넘치는데 안에 초점을 둘 것이 없으면 칸 자체에 초점을 줄 수 있게 한다: 키보드로 스크롤할 길(WCAG 2.1.1) */
+  function scrollByKey(el: HTMLElement) {
+    if (typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const alone = el.scrollHeight > el.clientHeight + 1 && focusables(el).length === 0;
+      if (alone) {
+        el.tabIndex = 0;
+        el.setAttribute('role', 'group');
+        el.setAttribute('aria-labelledby', labelledby);
+      } else if (document.activeElement !== el) for (const name of ['tabindex', 'role', 'aria-labelledby']) el.removeAttribute(name);
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    for (const child of el.children) ro.observe(child);
+    return () => ro.disconnect();
+  }
+
   /** 퇴장: 막과 함께 흐려진다. 시간은 ui.css의 .scrim 전환을 그대로 읽는다(없거나 움직임 줄이기면 0) */
   function leave(node: HTMLElement) {
     const secs = parseFloat(getComputedStyle(node).transitionDuration) || 0;
@@ -96,7 +113,7 @@
       {onkeydown}
     >
       {#if media}<div class="media">{@render media()}</div>{/if}
-      <div class="body">{@render children()}</div>
+      <div class="body" {@attach scrollByKey}>{@render children()}</div>
       {#if footer}<div class="foot">{@render footer()}</div>{/if}
     </div>
   </div>
@@ -140,6 +157,16 @@
   }
   .foot {
     flex: none;
+  }
+  /* 아주 낮은 창(400% 확대): 바닥 줄까지 함께 스크롤한다. 아니면 내용이 볼 자리 없이 눌린다 */
+  @media (max-height: 25rem) {
+    .window[data-size='normal'] {
+      overflow-y: auto;
+    }
+    .window[data-size='normal'] > .body {
+      flex: none;
+      overflow-y: visible;
+    }
   }
   @media (forced-colors: active) {
     .window {

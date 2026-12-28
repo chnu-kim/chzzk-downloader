@@ -8,6 +8,7 @@
   import Notice from '../components/ui/Notice.svelte';
   import SearchField from '../components/ui/SearchField.svelte';
   import Select from '../components/ui/Select.svelte';
+  import Spinner from '../components/ui/Spinner.svelte';
   import Surface from '../components/ui/Surface.svelte';
   import { t } from '../copy/ko';
   import { formatFileSize, sizeBaseOf } from '../format/bytes';
@@ -19,6 +20,7 @@
   import { library } from '../stores/library.svelte';
   import { platform } from '../stores/platform.svelte';
   import { ui } from '../stores/ui.svelte';
+  import { useDelayedLoading } from '../useDelayedLoading.svelte';
   import { localOffsetMin } from '../when';
 
   /** 거르기가 멈춘 뒤 결과를 읽기까지 */
@@ -38,6 +40,8 @@
     { value: 'size', label: t('files.sort.size') },
   ];
 
+  const uid = $props.id();
+  const spin = useDelayedLoading(() => files.scanning);
   let searchEl: HTMLInputElement | null = $state(null);
   let headingEl: HTMLElement | null = $state(null);
   const entry = () => (searchEl?.isConnected ? searchEl : headingEl);
@@ -109,8 +113,17 @@
 </script>
 
 {#snippet scanButton()}
-  <Button variant="ghost" icon="folder" loading={files.scanning} onclick={() => void files.scan()}>
-    {t(files.scanning ? 'files.scan.running' : 'library.scan')}
+  <!-- loading을 쓰지 않는다: 글을 가리고 스피너만 남긴다. 막힌 까닭은 단추의 글이다 -->
+  <Button
+    id="{uid}-scan"
+    variant="ghost"
+    class="edge-end"
+    icon={spin.visible ? undefined : 'folder'}
+    aria-disabled={files.scanning ? 'true' : undefined}
+    aria-describedby={files.scanning ? `${uid}-scan` : undefined}
+    onclick={() => void files.scan()}
+  >
+    {#if spin.visible}<Spinner size="sm" />{/if}{t(files.scanning ? 'files.scan.running' : 'library.scan')}
   </Button>
 {/snippet}
 
@@ -149,7 +162,7 @@
     {#if shown.length > 0}
       <FileList records={shown} grouped={files.sort === 'finished'} {now} listKey={JSON.stringify([files.query, files.channel, files.kind, files.sort])} fallback={entry} />
     {:else}
-      <div class="none">
+      <div class="none file-none">
         <h2>{t('files.empty.title')}</h2>
         <p>{t('files.empty.note')}</p>
         {#if filtered}<Button onclick={showAll}>{t('files.empty.action')}</Button>{/if}

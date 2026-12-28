@@ -1,0 +1,275 @@
+// 내 파일(app.md 구현 중 변경 990): 찾기·거르기, 파일 창, 폴더에서 찾기.
+import type { Locator } from '@playwright/test';
+import type { LibraryRecordDto } from '../src/lib/bindings';
+import { formatFileSize, revealLabel, sizeBaseOf, t } from './copy';
+import { pick } from './select';
+import { expect, test, type App } from './fixtures';
+import type { Scenario } from './mock/backend';
+
+const day = (d: number, h = 12) => Date.UTC(2026, 11, d, h - 9) / 1000;
+const NOW = new Date(Date.UTC(2026, 11, 28, 6));
+const DRIVE = 'E:';
+const rec = (id: number, title: string, over: Partial<LibraryRecordDto> = {}): LibraryRecordDto => ({
+  id,
+  jobId: 1000 + id,
+  content: { kind: 'video', videoNo: 5000 + id },
+  channelId: 'a',
+  channelName: '별마루',
+  title,
+  origin: 'downloaded',
+  playbackKind: 'liveRewindHls',
+  qualityLabel: '1080p',
+  audioOnly: false,
+  range: null,
+  rangeUnknown: false,
+  output: `/v/${id}.mp4`,
+  drive: DRIVE,
+  bytes: 2 ** 30,
+  finishedAt: day(28) + id,
+  broadcastAt: '2026-12-20 20:00:00',
+  publishedAt: null,
+  durationSecs: 3600,
+  live: null,
+  replaced: false,
+  thumb: null,
+  linkedVideo: null,
+  ...over,
+});
+/** 위에서부터 셋째 줄이 '산책하며' */
+const FEW = [
+  rec(4, '금요일 신작'),
+  rec(3, '모래성 쌓기', { channelId: 'b', channelName: '달빛라디오' }),
+  rec(2, '산책하며 이야기하기'),
+  rec(1, '첫 소절', { content: { kind: 'clip', clipId: 'c1' }, finishedAt: day(27) }),
+];
+const MANY = Array.from({ length: 40 }, (_, i) => rec(100 - i, `긴 목록 ${i + 1}`));
+
+const search = (app: App) => app.page.getByRole('searchbox', { name: t('files.search') });
+const tab = (app: App) => app.page.locator('[data-view-button="files"]');
+const row = (app: App, id: number) => app.page.locator(`[data-file="${id}"]`);
+const rows = (app: App) => app.page.locator('[data-file]');
+const lost = (app: App, id: number) => row(app, id).getByRole('button', { name: t('file.notFound') });
+const windowOf = (app: App) => app.page.getByRole('dialog');
+const scrollTop = (app: App) => app.page.locator('.main').evaluate((el) => el.scrollTop);
+const noSideScroll = (root: Locator) => root.evaluate((el) => el.scrollWidth - el.clientWidth);
+
+/** 내 파일로 들어간다 */
+async function open(app: App, scenario: Scenario) {
+  await app.page.clock.setFixedTime(NOW);
+  await app.open(scenario);
+  await tab(app).click();
+  await expect(app.page.getByRole('heading', { name: t('files.title'), level: 1 })).toBeVisible();
+}
+
+test('들어가면 찾기 칸, 뒤로 가면 [내 파일]. 다시 들어가면 맨 위에서 연다', async ({ app }) => {
+  await open(app, { library: MANY });
+  await expect(search(app)).toBeFocused();
+  await row(app, 70).scrollIntoViewIfNeeded();
+  expect(await scrollTop(app)).toBeGreaterThan(0);
+  await app.page.getByRole('button', { name: t('header.back') }).click();
+  await expect(tab(app)).toBeFocused();
+  await tab(app).click();
+  await expect(search(app)).toBeFocused();
+  expect(await scrollTop(app)).toBe(0);
+});
+
+test('설정에 다녀오면 보던 자리에서 이어진다', async ({ app }) => {
+  await open(app, { library: MANY });
+  await row(app, 70).scrollIntoViewIfNeeded();
+  const at = await scrollTop(app);
+  await app.page.getByRole('button', { name: t('header.settings') }).click();
+  await app.page.getByRole('button', { name: t('header.back') }).click();
+  await expect(rows(app).first()).toBeAttached();
+  expect(Math.abs((await scrollTop(app)) - at)).toBeLessThanOrEqual(1);
+});
+
+test('거르기는 다녀와도 남고, 새로고침하면 처음으로 돌아간다', async ({ app }) => {
+  await open(app, { library: FEW });
+  await expect(rows(app)).toHaveCount(4);
+  await search(app).fill('ㅅㅊ');
+  await expect(rows(app)).toHaveCount(1);
+  await search(app).fill('1220');
+  await expect(rows(app)).toHaveCount(4);
+  await pick(app.page.getByRole('combobox', { name: t('common.channel') }), '별마루');
+  await pick(app.page.getByRole('combobox', { name: t('common.sort') }), t('files.sort.size'));
+  await expect(rows(app)).toHaveCount(3);
+  await expect(app.page.getByRole('heading', { level: 2 })).toHaveCount(0);
+  await app.page.getByRole('button', { name: t('header.back') }).click();
+  await tab(app).click();
+  await expect(search(app)).toHaveValue('1220');
+  await expect(rows(app)).toHaveCount(3);
+  await app.page.reload();
+  await tab(app).click();
+  await expect(search(app)).toHaveValue('');
+  await expect(rows(app)).toHaveCount(4);
+});
+
+test('찾은 것이 없으면 거르기를 풀고 이어서 찾는다', async ({ app }) => {
+  await open(app, { library: FEW });
+  await pick(app.page.getByRole('combobox', { name: t('common.kind') }), t('kind.clip'));
+  await search(app).fill('산책');
+  await expect(app.page.getByRole('heading', { name: t('files.empty.title') })).toBeVisible();
+  await expect(app.page.locator('[data-live-announcer]')).toContainText(t('files.empty.title'));
+  await app.page.getByRole('button', { name: t('files.empty.action') }).click();
+  await expect(rows(app)).toHaveCount(1);
+  await expect(search(app)).toBeFocused();
+  await expect(search(app)).toHaveValue('산책');
+});
+
+test('옮긴 파일을 고르면 보통 줄이 되고, 닫으면 초점이 그 줄의 폴더 단추로 간다', async ({ app }) => {
+  await open(app, { library: FEW, libraryFiles: { 2: 'missing', 1: 'missing' }, relink: { kind: 'linked', others: 1 } });
+  await lost(app, 2).click();
+  const dialog = windowOf(app);
+  await expect(dialog.getByRole('button', { name: t('common.close') })).toBeFocused();
+  await dialog.getByRole('button', { name: t('file.pick') }).click();
+  await expect(dialog.getByRole('status')).toHaveText(t('file.linkedMore', { n: 1 }));
+  await expect(dialog.getByRole('button', { name: t('common.close') })).toBeFocused();
+  expect(await app.args('relink_library_file')).toEqual([{ id: 2, title: t('file.pickTitle') }]);
+  await app.page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(lost(app, 1)).toHaveCount(0);
+  await expect(row(app, 2).getByRole('button')).toBeFocused();
+  await app.page.keyboard.press('Enter');
+  await expect.poll(() => app.args('reveal_library_file')).toEqual([{ id: 2 }]);
+});
+
+test('기록을 지우고 되돌린다', async ({ app }) => {
+  await open(app, { library: FEW, libraryFiles: { 2: 'missing' } });
+  await lost(app, 2).click();
+  await windowOf(app).getByRole('button', { name: t('file.forget') }).click();
+  await expect(windowOf(app)).toHaveCount(0);
+  await expect(row(app, 2)).toHaveCount(0);
+  // 다음 줄의 단추
+  await expect(row(app, 1).getByRole('button')).toBeFocused();
+  await expect(app.page.getByText(t('toast.removed', { title: '산책하며 이야기하기' })).first()).toBeVisible();
+  await app.page.getByRole('button', { name: t('action.undo') }).click();
+  await expect(lost(app, 2)).toBeVisible();
+  expect((await app.args('remove_library_record')).map((a) => (a as { stage: string }).stage)).toEqual(['hold', 'undo']);
+});
+
+test('지우고 되돌리기가 떠 있는 동안 새로고침해도 돌아오지 않는다', async ({ app }) => {
+  await open(app, { library: FEW, libraryFiles: { 2: 'missing' } });
+  await lost(app, 2).click();
+  await windowOf(app).getByRole('button', { name: t('file.forget') }).click();
+  await expect(row(app, 2)).toHaveCount(0);
+  await app.page.reload();
+  await tab(app).click();
+  await expect(rows(app)).toHaveCount(3);
+  await expect(row(app, 2)).toHaveCount(0);
+});
+
+test('드라이브가 없으면 누를 것이 없고, 다시 꽂고 돌아오면 보통 줄이 된다', async ({ app }) => {
+  await open(app, { library: FEW, libraryFiles: { 2: 'driveMissing' } });
+  await expect(row(app, 2)).toContainText(t('file.driveGone'));
+  await expect(row(app, 2)).toContainText(t('files.drive', { drive: DRIVE }).replace(' ', '\u00a0'));
+  await expect(row(app, 2).getByRole('button')).toHaveCount(0);
+  await app.ctl((c) => c.windowFocus(false), null);
+  await app.ctl((c) => c.setLibraryFiles({ 2: 'present' }), null);
+  await app.ctl((c) => c.windowFocus(true), null);
+  await expect(row(app, 2).getByRole('button')).toBeVisible();
+  await expect(row(app, 2)).not.toContainText(t('file.driveGone'));
+});
+
+test.describe('폴더에서 찾기', () => {
+  const button = (app: App) => app.page.getByRole('button', { name: t('library.scan') });
+
+  test('찾은 파일을 목록에 더하고 알린다', async ({ app }) => {
+    await open(app, { library: [], scan: { linked: 2, already: 0, noAddress: 1, truncated: false, records: FEW.slice(0, 2) } });
+    await expect(app.page.getByRole('heading', { name: t('files.title'), level: 1 })).toBeFocused();
+    await button(app).click();
+    await expect(rows(app)).toHaveCount(2);
+    await expect(search(app)).toBeFocused();
+    const said = `${t('files.scan.done', { n: 2 })}. ${t('files.scan.noAddress', { n: 1 }).replace(/\.$/, '')}`;
+    await expect(app.page.getByText(said, { exact: true }).first()).toBeVisible();
+  });
+
+  test('새로 더할 것이 없거나 다 못 봤으면 그렇게 말한다', async ({ app }) => {
+    await open(app, { library: FEW, scan: { linked: 0, already: 4, noAddress: 0, truncated: true } });
+    await button(app).click();
+    await expect(app.page.getByText(`${t('files.scan.none')}. ${t('files.scan.truncated').replace(/\.$/, '')}`, { exact: true }).first()).toBeVisible();
+    await expect(button(app)).toBeFocused();
+  });
+
+  test('취소하면 아무 말이 없고, 실패하면 오류를 알린다', async ({ app }) => {
+    await open(app, { library: FEW });
+    await button(app).click();
+    await expect.poll(() => app.args('scan_library_folder')).toEqual([{ title: t('files.scan.pickTitle') }]);
+    await expect(app.page.locator('.toaster .notice')).toHaveCount(0);
+    await app.ctl((c) => c.failNext('scan_library_folder', { code: 'settings', message: 'x', stage: null, resumable: false, payload: null }), null);
+    await button(app).click();
+    await expect(app.page.getByText(t('files.saveFailed'), { exact: true }).first()).toBeVisible();
+  });
+});
+
+test('기록을 읽지 못하면 다시 시도한다', async ({ app }) => {
+  await open(app, { library: FEW, fail: { list_library: { code: 'settings', message: 'x', stage: null, resumable: false, payload: null } } });
+  await expect(app.page.getByRole('alert')).toContainText(t('files.loadFailed'));
+  await app.page.getByRole('button', { name: t('action.retry') }).click();
+  await expect(rows(app)).toHaveCount(4);
+  await expect(search(app)).toBeFocused();
+});
+
+test('키보드만으로 찾고, 파일 창을 열고, 닫고, 홈으로 간다', async ({ app }) => {
+  await open(app, { library: FEW, libraryFiles: { 2: 'missing' } });
+  const kb = app.page.keyboard;
+  await expect(search(app)).toBeFocused();
+  await kb.type('산책');
+  await expect(rows(app)).toHaveCount(1);
+  for (const name of ['common.channel', 'common.kind', 'common.sort'] as const) {
+    await kb.press('Tab');
+    await expect(app.page.getByRole('combobox', { name: t(name) })).toBeFocused();
+  }
+  await kb.press('Tab');
+  await expect(lost(app, 2)).toBeFocused();
+  await kb.press('Enter');
+  await expect(windowOf(app).getByRole('button', { name: t('common.close') })).toBeFocused();
+  await kb.press('Escape');
+  await expect(windowOf(app)).toHaveCount(0);
+  await expect(lost(app, 2)).toBeFocused();
+  await kb.press('Escape');
+  await expect(search(app)).toHaveValue('');
+  await expect(rows(app)).toHaveCount(4);
+  await kb.press('Escape');
+  await expect(tab(app)).toBeFocused();
+});
+
+const MIXED: Scenario = {
+  library: [
+    rec(4, '아주 긴 제목이 이어지는 영상 '.repeat(4), { channelName: '이름이아주긴채널'.repeat(3), range: { startMs: 60_000, endMs: 120_000 } }),
+    ...FEW.slice(1),
+  ],
+  libraryFiles: { 3: 'different', 2: 'missing', 1: 'driveMissing' },
+};
+
+for (const mode of ['light', 'dark', 'forced'] as const) {
+  test(`접근성 위반이 없다(${mode})`, async ({ app }) => {
+    await app.page.emulateMedia(mode === 'forced' ? { forcedColors: 'active' } : { colorScheme: mode });
+    await open(app, MIXED);
+    await expect(lost(app, 2)).toBeVisible();
+    await app.axe('내 파일');
+    await lost(app, 2).click();
+    await expect(windowOf(app)).toBeVisible();
+    await app.axe('파일 창');
+  });
+}
+
+test('폭 320과 아주 큰 글자에서도 가로로 넘치지 않는다', async ({ app }) => {
+  await app.page.setViewportSize({ width: 320, height: 700 });
+  await open(app, { ...MIXED, settings: { textScale: 'x-large' } });
+  // 화면에 들어온 줄만 확인한다
+  await row(app, 2).scrollIntoViewIfNeeded();
+  await expect(lost(app, 2)).toBeVisible();
+  expect(await noSideScroll(app.page.locator('.main'))).toBeLessThanOrEqual(0);
+  await lost(app, 2).click();
+  expect(await noSideScroll(windowOf(app))).toBeLessThanOrEqual(0);
+  await expect(windowOf(app).getByRole('button', { name: t('file.pick') })).toBeInViewport();
+});
+
+test('줄에는 무엇을 언제 받았는지와 크기가 있다', async ({ app }) => {
+  await open(app, { platform: 'windows', library: FEW });
+  const size = formatFileSize(2 ** 30, sizeBaseOf('windows'));
+  await expect(row(app, 4)).toContainText(size);
+  await expect(row(app, 4).getByRole('button')).toHaveAccessibleName(t('a11y.file.reveal', { title: '금요일 신작', what: t('files.whole'), action: revealLabel('windows') }));
+  const total = formatFileSize(3 * 2 ** 30, sizeBaseOf('windows'));
+  await expect(app.page.getByRole('heading', { name: t('files.group', { day: t('files.today'), n: 3, size: total }) })).toBeVisible();
+});

@@ -166,28 +166,27 @@ export function termsEffective(now: number): string {
   return formatDate({ y: Number(m[1]), mo: Number(m[2]), d: Number(m[3]), h: 0, mi: 0 });
 }
 
-/** 로그인 전 고지 네 줄(받는 정보·쓰는 곳·받지 않는 정보·끊는 길) + 처리방침 링크. 내 기기·초대·앱 로그인 확인이 같이 쓴다 */
-export function consentBlock(now: number, use: string = COPY.landing.consent.use, revoke: string = COPY.landing.consent.revoke): SafeHtml {
-  const c = COPY.landing.consent;
-  // 로그인 직전에 약관 동의와 두 문서를 함께 보인다(이용약관 제3조 ②, 처리방침 제3조·제7조). 약관 시행일을 적어 약관이 바뀌면 다음 로그인 화면이 알린다(제4조 ③)
-  // 동의 문장 바로 아래가 주 버튼이다(사이트 개편 3회차: 문서 링크 묶음이 문장과 버튼 사이에 끼어 버튼이 묻혔다). 약관은 문장 안 링크, 처리방침은 버튼 아래 보조 줄(consentAfter)
-  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${revoke}</li></ul>${termsState(now).gate !== null ? "" : html`<p>${linkWords(c.terms(termsEffective(now)), [[COPY.termsTitle, "/terms"]])}</p>`}`;
-}
+/**
+ * 로그인 버튼 바로 위 약관 한 줄(이용약관 제3조 ②: 시행일과 약관 링크). 동의 화면이 켜지면 빈 값이다(ADR-0802).
+ * 개인정보 안내 목록은 두지 않는다: 버튼 아래 처리방침 링크가 맡는다(ADR-0901). 내 계정·초대·앱 로그인 확인이 같이 쓴다
+ */
+export const loginTerms = (now: number): SafeHtml | "" =>
+  termsState(now).gate !== null ? "" : html`<p>${linkWords(COPY.loginTerms(termsEffective(now)), [[COPY.termsTitle, "/terms"]])}</p>`;
 
-/** 동의 블록의 버튼 아래 보조 줄: 처리방침 링크(동의 문장의 약관 링크와 짝) */
-export const consentAfter = (): SafeHtml => html`<p class="meta"><a href="/privacy">${COPY.privacyTitle}</a></p>`;
+/** 버튼 아래 처리방침 링크. 로그인 버튼이 돋보이게 흐린 글자색이다(밑줄은 둔다, ADR-0901) */
+export const privacyLink = (): SafeHtml => html`<p class="meta privacy-link"><a href="/privacy">${COPY.privacyTitle}</a></p>`;
 
 /**
- * 앱 로그인 확인(S12): 제목 → 무슨 일이 이어지는지 단계 셋 → 경고(정적, 라이브 영역 아님) → 고지 → [계속].
+ * 앱 로그인 확인(S12): 제목 → 무슨 일이 이어지는지 단계 셋 → 경고(정적, 라이브 영역 아님) → 약관 한 줄(시행 전) → [계속] → 처리방침 링크.
  * 폼에 action 속성이 없어(현재 주소로 POST) handle이 본문에 나오지 않는다. [계속]이 이 페이지의 유일한 채움 버튼이다
  */
 export function loginConfirmPage(config: Config, now: number): Response {
   const s = COPY.loginSteps;
   const head = html`<h1>${COPY.loginTitle}</h1>`;
   // 흐름 화면은 다른 곳으로 새는 링크를 두지 않는다(머리글도 도움말 하나, spec-ia §2.1): 링크 묶음 없이 문의 줄만
-  const body = html`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>${notice({ tone: "warning", body: COPY.loginWarning, role: "none" })}${consentBlock(now)}`;
+  const body = html`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>${notice({ tone: "warning", body: COPY.loginWarning, role: "none" })}${loginTerms(now)}`;
   const actions = html`<form method="post"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginContinue}</button></form>`;
-  return htmlPage(config, 200, COPY.loginTitle, statusCard({ head, body, actions, after: consentAfter(), home: false }), {
+  return htmlPage(config, 200, COPY.loginTitle, statusCard({ head, body, actions, after: privacyLink(), home: false }), {
     shell: "status",
     nav: { kind: "auth" },
     loopbackFormAction: true,
@@ -198,7 +197,7 @@ export function loginConfirmPage(config: Config, now: number): Response {
 export const TERMS_PATH = "/auth/terms";
 
 /**
- * 이용약관 동의(ADR-0802): 제목 → 채널 한 줄(다시 동의면 바뀐 요지, 초대면 한 줄) → [필수] 체크 둘(나이·약관과 ‘보기’) → 중요한 내용 한 줄 → 버튼 둘.
+ * 이용약관 동의(ADR-0802): 제목 → 채널 한 줄(다시 동의면 바뀐 요지, 초대면 한 줄) → [필수] 체크 둘(나이·약관과 ‘보기’) → 중요한 내용 한 줄 → 버튼 둘 → 처리방침 링크.
  * 체크는 required라 브라우저가 먼저 막고, 빠진 채 온 답은 서버가 오류 요약과 함께 다시 보인다(missing). [동의하지 않음]은 검사하지 않는다(formnovalidate)
  * 숨은 칸 flow·version은 이 화면이 보인 흐름과 판이다. 앱 흐름의 답은 루프백으로 가므로 폼 주소에 루프백을 허용한다(앱 로그인 확인과 같다)
  */
@@ -223,7 +222,7 @@ export function termsPage(config: Config, v: TermsView, now: number, answered?: 
           c.erase.title,
           html`<p>${c.erase.body}</p>${eraseCodeSummary(v.erase.code)}${mailDraftAction(md.eraseButton, mailDraftHref(md.eraseSubject, [[md.channelName, v.channelName], [COPY.channelIdLabel, v.erase.channelId], [COPY.meDelete.codeLabel, v.erase.code.code]]))}`,
         );
-  return htmlPage(config, missing.length === 0 ? 200 : 400, title, statusCard({ head: html`${missing.length === 0 ? "" : errorSummary(missing)}<h1>${title}</h1>`, body: html`${body}${form}`, ...(erase === undefined ? {} : { after: erase }), home: false }), {
+  return htmlPage(config, missing.length === 0 ? 200 : 400, title, statusCard({ head: html`${missing.length === 0 ? "" : errorSummary(missing)}<h1>${title}</h1>`, body: html`${body}${form}`, after: html`${privacyLink()}${erase ?? ""}`, home: false }), {
     shell: "status",
     nav: { kind: "auth" },
     loopbackFormAction: true,

@@ -1494,6 +1494,9 @@ td .cell-who {
   font-size: var(--text-sub);
   line-height: var(--leading-sub);
 }
+.privacy-link a:not(.btn) {
+  color: var(--fg-muted);
+}
 .status-aside {
   padding-top: var(--space-16);
   border-top: 1px solid var(--separator);
@@ -2013,15 +2016,6 @@ form > * + * {
   font-family: var(--font-mono);
 }
 
-.cta > h2 {
-  font-size: var(--text-title);
-  line-height: var(--leading-title);
-}
-.cta > ul {
-  color: var(--fg-muted);
-  font-size: var(--text-small);
-  line-height: var(--leading-small);
-}
 .cta > * + * {
   margin-top: var(--space-12);
 }
@@ -2867,4 +2861,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "7565c3116e9f933d";
+export const SITE_CSS_HASH = "4dfcc069ec6a5de9";

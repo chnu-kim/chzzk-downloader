@@ -185,7 +185,7 @@ for (const vp of VIEWPORTS) {
 
           // 랜딩의 비공식 고지는 첫 화면(뷰포트) 안에 있어야 한다
           if (p.name.startsWith("landing-")) {
-            // 비공식 고지는 머리글의 ‘비공식 도구’ 배지다(전문은 모든 화면의 바닥글, ADR-0801)
+            // 비공식 고지는 머리글의 ‘비공식 도구’ 배지다(한 문장은 모든 화면의 바닥글, ADR-0801·0901)
             const box = await page.locator(".site-header .badge", { hasText: COPY.pill }).first().boundingBox({ timeout: 5000 });
             expect.soft(box, "랜딩 고지 알림이 있다").not.toBeNull();
             if (box !== null) {

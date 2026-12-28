@@ -25,6 +25,8 @@ trak = "trak"
 trun = "trun"
 # `trun` 상자 여러 개(defrag 테스트의 필드·변수 이름)
 truns = "truns"
+# WebP 알파 청크 FourCC 'ALPH'(RIFF 청크 이름, public-scan.mjs의 WebP 문지기·시험)
+alph = "alph"
 # MP4 메타데이터 '©nam'(제목) 상자 흉내
 nam = "nam"
 # HTMLMediaElement 사건 이름 `seeked`(HTML 표준, 미리보기 구간 편집 preview-ux.md §6.3)

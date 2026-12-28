@@ -27,6 +27,7 @@ import {
   pngParts,
   scanBuffer,
   scanText,
+  webpZeroed,
 } from './public-scan.mjs';
 import { gitEnv, gitRun } from './test-git.mjs';
 
@@ -650,6 +651,231 @@ test('PNG: 풀린 크기가 상한(8 MiB)을 넘는 압축 메타데이터는 �
   const fat = Buffer.concat([PNG_SIG, IHDR, chunk('IDAT', big(MAX + 1)), IEND]);
   assert.equal(zeroedOf(fat), null);
   assert.ok(!rules(fat).includes('unscannable'));
+});
+
+// ---- WebP(이슈 #303) ----
+// RIFF 조립: 청크마다 FourCC·길이(LE)·데이터·홀수면 패딩 0
+const u32le = (n) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n);
+  return b;
+};
+const u24le = (n) => Buffer.from([n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff]);
+const rc = (type, data) => Buffer.concat([Buffer.from(type, 'latin1'), u32le(data.length), data, data.length & 1 ? NUL : Buffer.alloc(0)]);
+const riff = (...chunks) => {
+  const body = Buffer.concat([Buffer.from('WEBP'), ...chunks]);
+  return Buffer.concat([Buffer.from('RIFF'), u32le(body.length), body]);
+};
+// 'VP8 ' 키 프레임: 프레임 태그(키 프레임·판 0·보이는 프레임·첫 파티션 크기) + 시작 코드 + 너비·높이 + 몸통
+const vp8 = (w, h, body = Buffer.alloc(6, 0xa5), { tag } = {}) => {
+  const t = tag ?? ((1 << 4) | (body.length << 5));
+  const hdr = Buffer.from([t & 0xff, (t >> 8) & 0xff, (t >> 16) & 0xff, 0x9d, 0x01, 0x2a, 0, 0, 0, 0]);
+  hdr.writeUInt16LE(w, 6);
+  hdr.writeUInt16LE(h, 8);
+  return rc('VP8 ', Buffer.concat([hdr, body]));
+};
+const vp8l = (w, h, body = Buffer.alloc(5, 0x5a), version = 0) =>
+  rc('VP8L', Buffer.concat([Buffer.from([0x2f]), u32le(((w - 1) | ((h - 1) << 14) | (version << 29)) >>> 0), body]));
+const alph = (body = Buffer.alloc(4, 0x33), hdr = 0x01) => rc('ALPH', Buffer.concat([Buffer.from([hdr]), body]));
+const vp8x = (w, h, flags = 0x20) => rc('VP8X', Buffer.concat([Buffer.from([flags, 0, 0, 0]), u24le(w - 1), u24le(h - 1)]));
+const anim = () => rc('ANIM', Buffer.from([0, 0, 0, 0, 0, 0]));
+const anmf = (x, y, w, h, ...inner) => rc('ANMF', Buffer.concat([u24le(x / 2), u24le(y / 2), u24le(w - 1), u24le(h - 1), u24le(100), Buffer.from([0]), ...inner]));
+const ICCP = rc('ICCP', Buffer.from('\0\0\x02\x10lcms\x04\x30\0\0mntrRGB XYZ '));
+// 실제 그림처럼 VP8X + ICCP + 'VP8 '. 비트스트림 몸통에 글자가 그대로 든다(압축 바이트가 우연히 글자 모양이 된 오탐을 흉내 낸다)
+const shotText = 'nam 가짜스트리머 ' + PLANTED['signed-token'];
+const webpShot = (body = Buffer.from(shotText)) => riff(vp8x(16, 9), ICCP, vp8(16, 9, body));
+
+test('WebP: 문지기를 통과하면 그림 비트스트림 데이터 바이트만 0으로 바꾼 사본을 검사한다(#303 VP8 오탐)', () => {
+  const deny = sel('가짜스트리머');
+  const shot = webpShot();
+  assert.deepEqual(scanBuffer(shot, deny), []);
+  // 사본은 길이가 같고 'VP8 ' 데이터 자리만 0이다(RIFF 머리·VP8X·ICCP·청크 머리는 그대로)
+  const z = webpZeroed(shot);
+  assert.ok(z);
+  assert.equal(z.length, shot.length);
+  const at = shot.indexOf('VP8 ', 12, 'latin1') + 8;
+  const end = at + shot.readUInt32LE(at - 4);
+  for (let i = 0; i < shot.length; i++) assert.equal(z[i], i >= at && i < end ? 0 : shot[i], `바이트 ${i}`);
+  // 단순 형식(VP8·VP8L 하나), ALPH + VP8, 애니메이션 프레임(ALPH + VP8, VP8L)의 비트스트림도 지운다
+  const t = Buffer.from(shotText);
+  const ok = {
+    '단순 VP8': riff(vp8(4, 4, t)),
+    '단순 VP8L': riff(vp8l(4, 4, t)),
+    'ALPH + VP8': riff(vp8x(4, 4, 0x10), alph(t), vp8(4, 4, t)),
+    '홀수 길이(패딩)': riff(vp8x(4, 4), vp8(4, 4, Buffer.concat([t, Buffer.from('x')]))),
+    '애니메이션': riff(vp8x(8, 8, 0x12), anim(), anmf(0, 0, 8, 8, alph(t), vp8(8, 8, t)), anmf(2, 4, 4, 4, vp8l(4, 4, t))),
+  };
+  for (const [name, buf] of Object.entries(ok)) {
+    assert.ok(webpZeroed(buf), name);
+    assert.ok(scanBuffer(buf, deny).every((f) => f.rule !== 'denylist' && f.rule !== 'signed-token'), name);
+  }
+  // 애니메이션 프레임 머리(16바이트)는 지우지 않는다
+  const a = ok['애니메이션'];
+  const f = a.indexOf('ANMF', 12, 'latin1') + 8;
+  assert.ok(webpZeroed(a).subarray(f, f + 16).equals(a.subarray(f, f + 16)));
+  // 내용 전체 해시(denylist-blob)는 원본 바이트에 건다
+  assert.deepEqual(scanBuffer(shot, new Set([hashBlob(shot)])).map((r) => r.rule), ['denylist-blob']);
+});
+
+test('WebP: 메타데이터(ICCP·EXIF·XMP)·모르는 청크·청크 머리는 그대로 검사한다', () => {
+  const deny = sel('가짜스트리머');
+  const img = vp8(16, 9);
+  const meta = {
+    ICCP: rc('ICCP', Buffer.from('desc 채널 가짜스트리머 방송')),
+    EXIF: rc('EXIF', Buffer.from('MM\0*\0\0\0\x08 artist ' + PLANTED['signed-token'])),
+    XMP: rc('XMP ', Buffer.from('<x:xmpmeta><dc:creator>가짜스트리머</dc:creator></x:xmpmeta>')),
+    'XMP UTF-16': rc('XMP ', le16('<dc:creator>가짜스트리머</dc:creator>')),
+    '모르는 청크': rc('prVt', Buffer.from(PLANTED['naver-cookie'])),
+  };
+  for (const [name, c] of Object.entries(meta)) {
+    const buf = riff(vp8x(16, 9, 0x2c), c, img);
+    assert.ok(webpZeroed(buf), name);
+    const rules = scanBuffer(buf, deny).map((r) => r.rule);
+    assert.ok(rules.includes('denylist') || rules.includes('signed-token') || rules.includes('naver-cookie'), `${name}: ${rules}`);
+  }
+  // 애니메이션 프레임 안의 모르는 청크도 지우지 않는다
+  const inner = riff(vp8x(4, 4, 0x02), anim(), anmf(0, 0, 4, 4, rc('prVt', Buffer.from(' 가짜스트리머 ')), vp8(4, 4)));
+  assert.ok(webpZeroed(inner));
+  assert.ok(scanBuffer(inner, deny).some((r) => r.rule === 'denylist'), 'ANMF 안 모르는 청크');
+});
+
+test('WebP: 문지기를 통과하지 못하면 원본 그대로 예전처럼 검사한다(면제 없음)', () => {
+  const deny = sel('가짜스트리머');
+  const t = Buffer.from(' nam 가짜스트리머 방송 ');
+  const hit = (buf) => scanBuffer(buf, deny).some((f) => f.rule === 'denylist');
+  const fallback = (buf, name) => {
+    assert.equal(webpZeroed(buf), null, name);
+    assert.ok(hit(buf), name);
+  };
+  const good = riff(vp8x(16, 9), ICCP, vp8(16, 9, t));
+  assert.ok(webpZeroed(good));
+  assert.equal(hit(good), false);
+  // RIFF 틀: 크기, 'WEBP', 남는 바이트(크기를 맞춰도 청크가 못 됨), 청크 길이가 끝을 넘음, FourCC, 패딩
+  const size = Buffer.from(good);
+  size.writeUInt32LE(good.length - 6, 4);
+  fallback(size, 'RIFF 크기');
+  const form = Buffer.from(good);
+  form.write('WEBQ', 8, 'latin1');
+  fallback(form, 'WEBP 아님');
+  const tail = Buffer.concat([good, Buffer.from('가짜')]);
+  tail.writeUInt32LE(tail.length - 8, 4);
+  fallback(tail, '남는 바이트');
+  const tailChunk = Buffer.concat([good, Buffer.from('x\0\0\0\0\0\0\0')]);
+  tailChunk.writeUInt32LE(tailChunk.length - 8, 4);
+  fallback(tailChunk, '남는 청크 FourCC');
+  const over = Buffer.from(good);
+  over.writeUInt32LE(0x7fffffff, over.indexOf('VP8 ', 12, 'latin1') + 4);
+  fallback(over, '청크 길이');
+  const four = Buffer.from(good);
+  four.write('VP8@', four.indexOf('VP8 ', 12, 'latin1'), 'latin1');
+  fallback(four, 'FourCC');
+  const oddBody = t.length % 2 ? t : Buffer.concat([t, Buffer.from('x')]);
+  const odd = riff(vp8x(16, 9), vp8(16, 9, oddBody));
+  assert.equal(odd.readUInt32LE(odd.length - 1 - oddBody.length - 14) % 2, 1, '홀수 길이');
+  assert.ok(webpZeroed(odd));
+  const pad = Buffer.from(odd);
+  pad[pad.length - 1] = 0x41;
+  fallback(pad, '패딩이 0이 아님');
+  // VP8 머리: 시작 코드, 키 프레임이 아님, 보이지 않는 프레임, 첫 파티션이 청크 밖, 크기 0
+  const vp8Bad = (patch, name) => {
+    const b = Buffer.from(good);
+    patch(b, b.indexOf('VP8 ', 12, 'latin1') + 8);
+    fallback(b, name);
+  };
+  vp8Bad((b, d) => (b[d + 3] = 0x9e), '시작 코드');
+  vp8Bad((b, d) => (b[d] |= 1), '키 프레임 아님');
+  vp8Bad((b, d) => (b[d] &= ~0x10), '보이지 않는 프레임');
+  vp8Bad((b, d) => (b[d + 2] = 0xff), '첫 파티션 크기');
+  vp8Bad((b, d) => b.writeUInt16LE(0, d + 6), '너비 0');
+  // VP8L 머리: 서명, 판
+  const l = riff(vp8l(4, 4, t));
+  assert.ok(webpZeroed(l));
+  const lsig = Buffer.from(l);
+  lsig[20] = 0x2e;
+  fallback(lsig, 'VP8L 서명');
+  fallback(riff(vp8l(4, 4, t, 1)), 'VP8L 판');
+  // 그림 구성: 크기가 캔버스와 다름, 비트스트림 둘, ALPH 뒤 순서·무압축·VP8L과 함께, 단순 형식에 다른 청크
+  fallback(riff(vp8x(16, 8), vp8(16, 9, t)), '캔버스 크기');
+  fallback(riff(vp8x(16, 9), vp8(16, 9, t), vp8(16, 9)), 'VP8 둘');
+  fallback(riff(vp8x(4, 4), vp8l(4, 4, t), vp8(4, 4)), 'VP8L + VP8');
+  fallback(riff(vp8x(4, 4), vp8(4, 4, t), alph()), 'ALPH가 뒤');
+  fallback(riff(vp8x(4, 4), alph(t, 0x00), vp8(4, 4)), 'ALPH 무압축');
+  fallback(riff(vp8x(4, 4), alph(t, 0x41), vp8(4, 4)), 'ALPH 예약 비트');
+  fallback(riff(vp8x(4, 4), alph(), vp8l(4, 4, t)), 'ALPH + VP8L');
+  fallback(riff(vp8(4, 4, t), rc('EXIF', Buffer.from('x'))), '단순 형식 + 다른 청크');
+  assert.equal(webpZeroed(riff(vp8x(4, 4), ICCP)), null, '비트스트림 없음');
+  // VP8X: 길이, 예약 비트, 둘
+  fallback(riff(rc('VP8X', Buffer.alloc(9)), vp8(1, 1, t)), 'VP8X 길이');
+  fallback(riff(vp8x(4, 4, 0x80), vp8(4, 4, t)), 'VP8X 예약 비트');
+  fallback(riff(vp8x(4, 4), vp8x(4, 4), vp8(4, 4, t)), 'VP8X 둘');
+  // 애니메이션: 정지 그림에 ANMF, 최상위 비트스트림, ANIM 없음, 프레임이 캔버스 밖, 프레임 크기, 프레임 안 남는 바이트
+  const frame = (...inner) => anmf(0, 0, 4, 4, ...inner);
+  fallback(riff(vp8x(4, 4), vp8(4, 4, t), frame(vp8(4, 4))), '정지 그림에 ANMF');
+  fallback(riff(vp8x(4, 4, 0x02), anim(), frame(vp8(4, 4)), vp8(4, 4, t)), '애니메이션 최상위 VP8');
+  fallback(riff(vp8x(4, 4, 0x02), frame(vp8(4, 4, t))), 'ANIM 없음');
+  fallback(riff(vp8x(4, 4, 0x02), anim(), anmf(2, 0, 4, 4, vp8(4, 4, t))), '캔버스 밖 프레임');
+  fallback(riff(vp8x(8, 8, 0x02), anim(), anmf(0, 0, 4, 4, vp8(8, 8, t))), '프레임 크기');
+  fallback(riff(vp8x(4, 4, 0x02), anim(), frame(vp8(4, 4, t), Buffer.from('xx'))), '프레임 안 남는 바이트');
+  fallback(riff(vp8x(4, 4, 0x02), anim(), frame(vp8x(4, 4), vp8(4, 4, t))), '프레임 안 VP8X');
+});
+
+test('WebP: 추적 중인 화면 그림 WebP는 모두 문지기를 통과하고(비트스트림을 지운다) 검사가 깨끗하다', () => {
+  const files = spawnSync('git', ['ls-files', '-z', '*.webp'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\0').filter(Boolean);
+  const shots = files.filter((f) => f.startsWith('worker/assets/'));
+  assert.ok(shots.length > 0);
+  const deny = loadDenylist([DENYLIST_PATH]);
+  for (const f of files) {
+    const buf = readFileSync(join(ROOT, f));
+    // testdata의 자리표시 WebP(VP8 머리 없이 0으로 채움)는 문지기를 통과하지 못하고 원본 그대로 검사된다
+    if (shots.includes(f)) assert.ok(webpZeroed(buf), f);
+    assert.deepEqual(scanBuffer(buf, deny), [], f);
+  }
+});
+
+test('WebP: 속성 — 비트스트림 밖에 둔 글자는 origin/master scanBuffer가 잡는 것을 모두 잡는다(오라클과 직접 비교)', async () => {
+  const master = await import(pathToFileURL(ORACLE_PATH).href);
+  const WORDS = ['Fake', 'Studio', 'Demo', 'Reel', 'Bob', 'Zq7Kp2Lm9X', '가짜스트리머', '9876543'];
+  const PHRASES = [...WORDS, 'Fake Studio', 'Demo Reel', 'Fake Studio Demo Reel', 'Studio Demo'];
+  const rand = rng(0x303);
+  const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+  const SEPS = [' ', '\n', '\0', '', '\t', ' x ', '\0\0'];
+  const text = () => {
+    let s = pick(SEPS);
+    for (let n = 1 + Math.floor(rand() * 4); n > 0; n--) s += pick(WORDS) + pick(SEPS);
+    if (rand() < 0.15) s += 'NID_' + 'AUT=' + 'Ab9'.repeat(10) + pick(SEPS);
+    return s;
+  };
+  const enc = (s) => {
+    const r = rand();
+    if (r < 0.4) return Buffer.from(s);
+    if (r < 0.55) return Buffer.from(s, 'latin1');
+    if (r < 0.75) return le16(s);
+    if (r < 0.9) return be16(s);
+    return Buffer.concat([Buffer.from([0xff, 0xfe]), le16(s)]);
+  };
+  const meta = () => rc(pick(['ICCP', 'EXIF', 'XMP ', 'prVt', 'abCd']), enc(text()));
+  // 비트스트림 몸통은 글자가 아닌 바이트(0·0x80~0xff)라 master의 일치는 비트스트림 밖에서만 나온다
+  const noise = () => Buffer.from(Array.from({ length: Math.floor(rand() * 40) }, () => (rand() < 0.3 ? 0 : 0x80 + Math.floor(rand() * 128))));
+  const metas = () => Array.from({ length: Math.floor(rand() * 3) }, meta);
+  const rulesOf = (fs) => new Set(fs.map((f) => f.rule));
+  let masterHits = 0;
+  for (let i = 0; i < 160; i++) {
+    const big = rand() < 0.15 ? [rc('prVt', Buffer.alloc(Math.floor(rand() * 9000), pick([0x2e, 0])))] : [];
+    const buf =
+      rand() < 0.6
+        ? riff(vp8x(16, 9, 0x2c), ...big, ...metas(), ...(rand() < 0.5 ? [alph(noise())] : []), vp8(16, 9, noise()), ...metas())
+        : riff(vp8x(8, 8, 0x02), anim(), ...metas(), anmf(0, 0, 8, 8, ...metas(), vp8l(8, 8, noise()), ...metas()), ...metas());
+    assert.ok(webpZeroed(buf), `${i}: 문지기`);
+    const mine0 = rulesOf(scanBuffer(buf, new Set()));
+    for (const r of rulesOf(master.scanBuffer(buf, new Set()))) assert.ok(mine0.has(r), `${i}: ${r}`);
+    for (const p of PHRASES) {
+      const deny = sel(p);
+      if (!master.scanBuffer(buf, deny).some((f) => f.rule === 'denylist')) continue;
+      masterHits++;
+      assert.ok(scanBuffer(buf, deny).some((f) => f.rule === 'denylist'), `${i}: '${p}'`);
+    }
+  }
+  assert.ok(masterHits > 150, `master 일치 ${masterHits}건`);
 });
 
 test('작성자 이메일 허용 목록', () => {

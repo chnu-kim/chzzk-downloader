@@ -20,6 +20,7 @@
 // 줄마다 원문과, 디코드한 형태(JSON \uXXXX·\/, HTML 엔티티, %xx를 세 겹까지, NFKC, 폭 없는 문자 제거)를
 // 함께 본다. 줄 안의 base64 덩어리가 글자로 풀리면 그것도 본다. NUL이 든 파일은 UTF-16과 글자 조각을 뽑아 본다.
 // 온전한 PNG는 IDAT 데이터 바이트만 0으로 바꾼 사본을 같은 방식으로 보고, 텍스트 청크(zTXt·iTXt는 풀어서)를 더 본다.
+// 온전한 WebP는 그림 비트스트림(VP8·VP8L·ALPH, 애니메이션 프레임 안 포함) 데이터 바이트만 0으로 바꾼 사본을 같은 방식으로 본다.
 //
 // 규칙
 //   signed-token   hdnts=/hdntl= 토큰에 실제 시각(9자리 이상 숫자)이 든 것, 또는 어디서든 st=/exp=에 10자리 시각
@@ -553,9 +554,132 @@ export function pngParts(buf) {
   return { zeroed: pngZeroIdat(buf), ...pngMetaTexts(buf) };
 }
 
+// ---- WebP ----
+// 화면 그림 WebP(worker/assets/shot-*.webp)의 VP8 압축 비트스트림에서 우연히 생긴 글자 조각이 n-gram에 맞는
+// 오탐을 없앤다(이슈 #303, cicd.md 구현 중 변경 138). PNG와 같은 방식이다: 문지기를 통과한 WebP는 그림
+// 비트스트림('VP8 '·'VP8L'·ALPH, 애니메이션이면 ANMF 프레임 안의 것) 데이터 바이트만 0으로 바꾼 사본에 예전 파일
+// 전체 검사를 돌린다. RIFF 머리·청크 머리(FourCC·길이)·패딩·VP8X·ANIM·ANMF 프레임 머리·메타데이터(ICCP·EXIF·
+// XMP)·모르는 청크는 원래 자리·이웃 그대로 검사되므로, 예전 검사가 그 바이트만으로 잡던 것은 그대로 잡는다.
+
+const WEBP_IMAGE = new Set(['VP8 ', 'VP8L', 'ALPH']);
+const WEBP_CONTAINER = new Set(['VP8X', 'ANIM', 'ANMF']);
+
+/**
+ * start~end를 RIFF 청크로 나눈다. FourCC가 영문자·숫자·공백 넷, 길이가 범위 안, 홀수 길이면 패딩 바이트가 0으로
+ * 있고, 마지막 청크가 end에서 정확히 끝나야 한다(남는 바이트 없음). 하나라도 어긋나면 null.
+ */
+function riffChunks(buf, start, end) {
+  const out = [];
+  for (let at = start; at < end; ) {
+    if (at + 8 > end) return null;
+    const type = buf.toString('latin1', at, at + 4);
+    if (!/^[A-Za-z0-9 ]{4}$/.test(type)) return null;
+    const len = buf.readUInt32LE(at + 4);
+    const dataEnd = at + 8 + len;
+    const next = dataEnd + (len & 1);
+    if (next > end || (len & 1 && buf[dataEnd] !== 0)) return null;
+    out.push({ type, at, len, data: buf.subarray(at + 8, dataEnd) });
+    at = next;
+  }
+  return out;
+}
+
+/** 'VP8 ' 키 프레임 머리(프레임 태그·시작 코드 9d 01 2a·너비·높이)가 온전하면 [너비, 높이], 아니면 null. */
+function vp8Size(d) {
+  if (d.length < 10) return null;
+  const tag = d[0] | (d[1] << 8) | (d[2] << 16);
+  // 키 프레임(비트 0이 0), 판 0~3, 보이는 프레임, 첫 파티션이 청크 안
+  if ((tag & 1) !== 0 || ((tag >> 1) & 7) > 3 || ((tag >> 4) & 1) !== 1 || tag >>> 5 > d.length - 10) return null;
+  if (d[3] !== 0x9d || d[4] !== 0x01 || d[5] !== 0x2a) return null;
+  const w = d.readUInt16LE(6) & 0x3fff;
+  const h = d.readUInt16LE(8) & 0x3fff;
+  return w && h ? [w, h] : null;
+}
+
+/** 'VP8L' 머리(서명 0x2f, 판 0)가 온전하면 [너비, 높이], 아니면 null. */
+function vp8lSize(d) {
+  if (d.length < 5 || d[0] !== 0x2f) return null;
+  const v = d.readUInt32LE(1);
+  if (v >>> 29 !== 0) return null;
+  return [(v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1];
+}
+
+/**
+ * 그림 하나(정지 그림의 최상위 청크, 또는 ANMF 프레임 안 청크)의 비트스트림 청크. 순서대로 'VP8L' 하나, 'VP8 '
+ * 하나, ALPH + 'VP8 '만 받고 크기가 dims(VP8X 캔버스·프레임 크기)와 같아야 한다. ALPH는 무손실 압축만 받는다
+ * (무압축 ALPH는 바이트가 곧 값이라 원본 그대로 검사한다). 지울 청크 목록 또는 null.
+ */
+function webpImage(list, dims) {
+  const img = list.filter((c) => WEBP_IMAGE.has(c.type));
+  if (!['VP8 ', 'VP8L', 'ALPH,VP8 '].includes(img.map((c) => c.type).join(','))) return null;
+  const bits = img.at(-1);
+  const size = bits.type === 'VP8L' ? vp8lSize(bits.data) : vp8Size(bits.data);
+  if (!size || (dims && (size[0] !== dims[0] || size[1] !== dims[1]))) return null;
+  if (img.length === 2) {
+    const a = img[0].data;
+    // 예약 비트 0, 압축 1(무손실), 전처리 0~1
+    if (a.length < 1 || (a[0] & 0xc0) !== 0 || (a[0] & 3) !== 1 || ((a[0] >> 4) & 3) > 1) return null;
+  }
+  return img;
+}
+
+/**
+ * 문지기를 통과하면 그림 비트스트림 데이터 바이트만 0으로 바꾼 사본(청크 머리·패딩은 그대로), 아니면 null.
+ * 문지기: 'RIFF' + 크기(= 파일 길이 - 8) + 'WEBP', 청크마다 riffChunks의 틀. 단순 형식은 'VP8 '·'VP8L' 청크
+ * 하나뿐이다. 확장 형식은 첫 청크가 VP8X(길이 10, 예약 비트 0) 하나뿐이고, 정지 그림이면 webpImage가 캔버스 크기로
+ * 맞고 ANIM·ANMF가 없으며, 애니메이션이면 최상위에 비트스트림이 없고 ANIM(길이 6) 하나와 ANMF 하나 이상이 있으며
+ * 프레임마다 머리(16바이트, 예약 비트 0, 캔버스 안)와 안쪽 청크가 같은 틀·webpImage(프레임 크기)를 지난다.
+ */
+function webpZeroBitstream(buf) {
+  if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return null;
+  if (buf.readUInt32LE(4) + 8 !== buf.length) return null;
+  const top = riffChunks(buf, 12, buf.length);
+  if (!top || !top.length) return null;
+  let zero = null;
+  if (top[0].type !== 'VP8X') {
+    if (top.length === 1) zero = webpImage(top, null);
+  } else {
+    const x = top[0].data;
+    const rest = top.slice(1);
+    if (x.length !== 10 || (x[0] & 0xc1) !== 0 || x[1] || x[2] || x[3] || rest.some((c) => c.type === 'VP8X')) return null;
+    const w = x.readUIntLE(4, 3) + 1;
+    const h = x.readUIntLE(7, 3) + 1;
+    if (!(x[0] & 0x02)) {
+      if (!rest.some((c) => c.type === 'ANIM' || c.type === 'ANMF')) zero = webpImage(rest, [w, h]);
+    } else {
+      const anim = rest.filter((c) => c.type === 'ANIM');
+      const frames = rest.filter((c) => c.type === 'ANMF');
+      if (rest.some((c) => WEBP_IMAGE.has(c.type)) || anim.length !== 1 || anim[0].len !== 6 || !frames.length) return null;
+      zero = [];
+      for (const f of frames) {
+        const d = f.data;
+        if (d.length < 16 || (d[15] & 0xfc) !== 0) return null;
+        const fw = d.readUIntLE(6, 3) + 1;
+        const fh = d.readUIntLE(9, 3) + 1;
+        if (d.readUIntLE(0, 3) * 2 + fw > w || d.readUIntLE(3, 3) * 2 + fh > h) return null;
+        const inner = riffChunks(buf, f.at + 8 + 16, f.at + 8 + f.len);
+        if (!inner || inner.some((c) => WEBP_CONTAINER.has(c.type))) return null;
+        const img = webpImage(inner, [fw, fh]);
+        if (!img) return null;
+        zero.push(...img);
+      }
+    }
+  }
+  if (!zero) return null;
+  const out = Buffer.from(buf);
+  for (const c of zero) out.fill(0, c.at + 8, c.at + 8 + c.len);
+  return out;
+}
+
+/** 테스트용: 문지기 결과(비트스트림을 지운 사본 또는 null). */
+export function webpZeroed(buf) {
+  return webpZeroBitstream(buf);
+}
+
 /**
  * blob(파일 내용) 하나를 검사한다. NUL이 있으면 UTF-16 해석과 글자 조각을 본다(줄 번호 0). 내용 전체 해시는
  * 원본에 건다. 온전한 PNG는 IDAT 데이터만 0으로 바꾼 사본에 같은 검사를 돌리고, 텍스트 청크를 풀어 더 본다.
+ * 온전한 WebP는 그림 비트스트림 데이터만 0으로 바꾼 사본에 같은 검사를 돌린다.
  */
 export function scanBuffer(buf, deny) {
   const found = [];
@@ -568,13 +692,17 @@ export function scanBuffer(buf, deny) {
     if (meta.unscannable) found.push({ line: 0, rule: 'unscannable' });
     texts.push(...meta.texts);
     target = pngZeroIdat(buf) ?? buf;
+  } else {
+    target = webpZeroBitstream(buf) ?? buf;
   }
+  // 지운 사본은 0이 늘 뿐이다. 원본 앞 8000바이트에 NUL이 없으면 예전처럼 원본을 텍스트로 읽는다(갈래가 바뀌지 않게)
+  if (!buf.subarray(0, 8000).includes(0)) target = buf;
   const head = target.subarray(0, 8000);
   if (!head.includes(0)) {
     found.push(...scanText(target.toString('utf8'), deny));
   } else {
     texts.push(textRuns(target));
-    // IDAT를 지우면 홀짝 0의 개수가 바뀌어 UTF-16 추정이 뒤집힐 수 있다: 원본의 추정으로도 읽는다
+    // IDAT·비트스트림을 지우면 홀짝 0의 개수가 바뀌어 UTF-16 추정이 뒤집힐 수 있다: 원본의 추정으로도 읽는다
     const modes = [utf16Mode(target)];
     if (target !== buf) modes.push(utf16Mode(buf));
     const seen = new Set();

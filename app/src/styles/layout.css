@@ -46,6 +46,10 @@
   .field.download-time {
     padding-inline: var(--space-6);
   }
+  /* 길이가 '-'에서 시각으로 바뀌어도 양옆 칸의 줄바꿈이 달라지지 않게 자리를 잡아 둔다 */
+  .download-length > .length {
+    min-width: 6.8ch;
+  }
   .btn.download-mark {
     padding-inline: var(--space-4);
   }

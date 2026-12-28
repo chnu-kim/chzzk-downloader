@@ -13,6 +13,10 @@
 //! - **읽지 못한 파일**([`Health::Unreadable`]): 고치지 않고, 목록을 부를 때와 쓰기를 기다릴 때 다시 연다. 다시 열리면 그
 //!   사이의 완료를 합친다.
 //! - **지울 것으로 표시**(`hold`): 메모리에만 있다. 되돌리거나(`undo`), `App`이 확정한다(`commit`, 늦어도 앱을 끌 때).
+//! - **무엇이 남았는지는 이 파일 하나가 정한다.** 지운 기록은 [`Removed`]로 남겨, `jobs.json`에 그 완료가 남아 있어도
+//!   `fill`이 되살리지 않는다. 지우기는 이 파일의 쓰기 한 번으로 확정된다.
+//! - **지우기와 다시 잇기**(`edit`)는 한 번에 하나씩, 저장된 뒤에만 메모리에 적용한다. 그 사이의 완료는 메모리에만 적고
+//!   결과가 나온 뒤에 쓴다: 확정되지 않은 변경이 다른 저장에 섞이지 않는다.
 //! - **알림**: 기록이 바뀌면 관찰자를 잠금 밖에서 부른다([`Library::set_observer`]).
 
 use std::collections::HashSet;
@@ -197,10 +201,51 @@ impl LibraryRecord {
 
 type Records = Vec<Arc<LibraryRecord>>;
 
+/// 지운 기록이 맡고 있던 완료들. 작업 목록에 남은 그 완료가 다음 시작에 기록으로 돌아오지 않게 한다. 그런 완료가 작업 목록에서
+/// 모두 빠지면 다음 시작이 버린다(`fill`).
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Removed {
+    job_id: u64,
+    finished_at: u64,
+    content: ContentRef,
+    #[serde(default)]
+    range: Option<TimeRange>,
+    /// 기록이 있던 자리 모두. 번호로만 가리는 기록(녹화, 구간을 모르는 것)은 비었다
+    #[serde(default)]
+    places: Vec<PathBuf>,
+}
+
+impl Removed {
+    fn of(r: &LibraryRecord) -> Self {
+        let by_place = r.same_content(&r.content, r.range);
+        let places = std::iter::once(&r.output).chain(&r.earlier);
+        Removed {
+            job_id: r.job_id,
+            finished_at: r.finished_at,
+            content: r.content.clone(),
+            range: r.range,
+            places: places.filter(|_| by_place).cloned().collect(),
+        }
+    }
+
+    /// 지운 기록의 완료이거나, 같은 자리에 같은 것을 받은 더 이른 완료인가. 지운 뒤 다시 받은 것은 새 기록이다
+    fn covers(&self, new: &LibraryRecord) -> bool {
+        let at = (new.finished_at, new.job_id);
+        let mine = (self.finished_at, self.job_id);
+        let key = output_key(&new.output);
+        at == mine
+            || (at < mine
+                && new.same_content(&self.content, self.range)
+                && self.places.iter().any(|p| output_key(p) == key))
+    }
+}
+
 /// 쓰기 스레드에 넘기는 값. 기록은 `Arc`라 많아도 목록을 뜨는 값이 싸고, 바이트로 만드는 일은 그 스레드가 한다
 struct Snapshot {
     next_id: u64,
     records: Records,
+    removed: Vec<Removed>,
 }
 
 #[derive(Serialize)]
@@ -209,6 +254,8 @@ struct FileOut<'a> {
     v: u32,
     next_id: u64,
     records: Vec<&'a LibraryRecord>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    removed: &'a [Removed],
 }
 
 /// 받은 기록 파일의 상태.
@@ -221,12 +268,17 @@ pub enum Health {
     Unreadable,
 }
 
+#[derive(Clone)]
 struct State {
     next_id: u64,
     records: Records,
+    removed: Vec<Removed>,
     health: Health,
     /// 지울 것으로 표시한 기록
     held: HashSet<u64>,
+    /// [`Library::edit`]이 저장을 기다린다. 그동안 다른 변경은 쓰지 않고 `dirty`로 남긴다
+    editing: bool,
+    dirty: bool,
 }
 
 /// 파일 읽기. 시험이 바꾼다.
@@ -243,6 +295,9 @@ struct Inner {
     writer: Writer<Snapshot>,
     /// [`Library::reopen`]은 한 번에 하나만 한다
     reopening: Mutex<()>,
+    /// [`Library::edit`]은 한 번에 하나만 하고, 쓰기를 기다리는 쪽은 그것이 끝난 뒤에 기다린다. 디스크를 기다리는 동안
+    /// 쥐므로 `state`나 매니저의 잠금 안에서 잡지 않는다
+    edits: Mutex<()>,
     observer: OnceLock<ChangedFn>,
 }
 
@@ -297,7 +352,11 @@ impl Library {
     #[doc(hidden)]
     pub fn open_with_io(data_dir: &Path, read: ReadFn, write: WriteFn) -> Self {
         let path = data_dir.join(LIBRARY_FILE);
-        let Loaded { records, health } = load(&path, &read);
+        let Loaded {
+            records,
+            removed,
+            health,
+        } = load(&path, &read);
         let next_id = next_id(&records);
         let writer = {
             let path = path.clone();
@@ -312,11 +371,15 @@ impl Library {
                 state: Mutex::new(State {
                     next_id,
                     records,
+                    removed,
                     health,
                     held: HashSet::new(),
+                    editing: false,
+                    dirty: false,
                 }),
                 writer,
                 reopening: Mutex::new(()),
+                edits: Mutex::new(()),
                 observer: OnceLock::new(),
             }),
         }
@@ -402,13 +465,18 @@ impl Library {
         if self.health() != Health::Unreadable {
             return;
         }
-        let Loaded { records, health } = load(&self.inner.path, &self.inner.read);
+        let Loaded {
+            records,
+            removed,
+            health,
+        } = load(&self.inner.path, &self.inner.read);
         if health == Health::Unreadable {
             return;
         }
         {
             let mut st = self.lock();
             let pending = std::mem::replace(&mut st.records, records);
+            st.removed = removed;
             st.next_id = next_id(&st.records);
             st.health = health;
             tracing::info!(
@@ -420,7 +488,7 @@ impl Library {
                 changed |= st.insert(LibraryRecord::clone(&r));
             }
             if changed {
-                self.submit(&st);
+                self.submit(&mut st);
             }
         }
         self.notify();
@@ -430,32 +498,41 @@ impl Library {
     /// 부르지 않는다: 잠금을 놓은 뒤 부르는 쪽이 `notify`한다.
     #[must_use]
     pub(crate) fn add(&self, job: &JobRecord) -> bool {
-        self.insert_jobs([job])
-    }
-
-    /// 완료 작업 중 기록이 없는 것을 적는다(앱을 열 때 `jobs.json`에서, 판올림 전의 완료 기록 포함). 완료가 아닌 것과
-    /// 이미 적은 완료는 건너뛴다.
-    pub fn fill<'a>(&self, jobs: impl IntoIterator<Item = &'a JobRecord>) {
-        if self.insert_jobs(jobs) {
-            self.notify();
+        let Some(new) = LibraryRecord::from_job(job) else {
+            return false;
+        };
+        let mut st = self.lock();
+        let changed = st.insert(new);
+        if changed {
+            self.submit(&mut st);
         }
+        changed
     }
 
-    fn insert_jobs<'a>(&self, jobs: impl IntoIterator<Item = &'a JobRecord>) -> bool {
-        let mut new: Vec<LibraryRecord> = jobs
+    /// 앱을 열 때 `jobs.json`에 든 완료를 모두 받아, 기록이 없는 것을 적는다(판올림 전의 완료 기록 포함). 완료가 아닌 것과
+    /// 이미 적은 완료, 지운 기록의 완료는 건너뛴다. 남은 완료가 없는 [`Removed`]는 버린다.
+    pub fn fill<'a>(&self, jobs: impl IntoIterator<Item = &'a JobRecord>) {
+        let mut all: Vec<LibraryRecord> = jobs
             .into_iter()
             .filter_map(LibraryRecord::from_job)
             .collect();
-        new.sort_by_key(|r| (r.finished_at, r.job_id));
-        let mut st = self.lock();
+        all.sort_by_key(|r| (r.finished_at, r.job_id));
         let mut changed = false;
-        for r in new {
-            changed |= st.insert(r);
+        {
+            let mut st = self.lock();
+            let before = st.removed.len();
+            st.removed.retain(|g| all.iter().any(|r| g.covers(r)));
+            let dropped = st.removed.len() < before;
+            for r in all {
+                changed |= st.insert(r);
+            }
+            if changed || dropped {
+                self.submit(&mut st);
+            }
         }
         if changed {
-            self.submit(&st);
+            self.notify();
         }
-        changed
     }
 
     /// 지울 것으로 표시한다. 목록에서만 빠지고 디스크는 그대로다. 없는 번호면 아무것도 하지 않는다.
@@ -463,6 +540,8 @@ impl Library {
         self.require_writable()?;
         let changed = {
             let mut st = self.lock();
+            // 저장을 기다리는 다시 잇기는 표시한 기록을 잇지 않는다. 이미 넘긴 저장을 바로잡게 한다
+            st.dirty |= st.editing;
             st.records.iter().any(|r| r.id == id) && st.held.insert(id)
         };
         if changed {
@@ -484,39 +563,22 @@ impl Library {
         self.lock().held.iter().copied().collect()
     }
 
-    /// 기록을 지운다(파일은 그대로 둔다). 저장까지 기다리고, 저장하지 못하면 기록을 되돌리고 오류를 돌려준다. 막는 호출이다.
-    /// 이어진 완료 작업이 목록에 남아 있으면 다음 시작의 `fill`이 되살리므로 `App::remove_library_record`로 부른다.
+    /// 기록을 지운다(파일은 그대로 둔다). 저장하지 못하면 지우지 않고 오류를 돌려준다([`Library::edit`]). 막는 호출이다.
+    /// 이 기록의 완료가 작업 목록에 남아 있어도 되살아나지 않는다([`Removed`]).
     pub(crate) fn remove(&self, ids: &[u64]) -> Result<(), AppError> {
-        let (removed, since) = {
-            let mut st = self.lock();
-            let (removed, kept): (Records, Records) =
+        self.edit(|st| {
+            let (gone, kept): (Records, Records) =
                 st.records.drain(..).partition(|r| ids.contains(&r.id));
             st.records = kept;
-            if !removed.is_empty() {
-                self.submit(&st);
-            }
-            (removed, st.next_id)
-        };
-        if removed.is_empty() {
-            return Ok(());
-        }
-        let saved = self.inner.writer.flusher().flush_checked();
-        {
-            let mut st = self.lock();
-            if saved.is_err() {
-                for r in removed {
-                    st.put_back(r, since);
-                }
-                self.submit(&st);
-            }
+            st.removed.extend(gone.iter().map(|r| Removed::of(r)));
             st.held.retain(|id| !ids.contains(id));
-        }
-        self.notify();
-        saved
+            (!gone.is_empty()).then_some(())
+        })?;
+        Ok(())
     }
 
-    /// 기록의 파일 자리를 바꾸고 폴더에서 찾은 기록을 더한다. 저장과 알림은 모두 합쳐 한 번이다. 저장까지 기다리고, 저장하지
-    /// 못하면 모두 되돌리고 오류를 돌려준다. 막는 호출이다.
+    /// 기록의 파일 자리를 바꾸고 폴더에서 찾은 기록을 더한다. 저장과 알림은 모두 합쳐 한 번이다. 저장하지 못하면 모두 그대로이고
+    /// 오류다([`Library::edit`]). 막는 호출이다.
     ///
     /// 파일을 보고 온 사이 기록이 바뀌었을 수 있어 잠금 안에서 다시 본다: 지웠거나 지울 것으로 표시한 기록은 잇지 않고,
     /// 다른 기록이 이미 가진 경로는 잇지도 더하지도 않는다. 앱이 찾아 잇는 것(`Relink::seen`)은 그 사이 자리가 바뀐 기록도
@@ -526,39 +588,19 @@ impl Library {
         relinks: &[Relink],
         new: Vec<LibraryRecord>,
     ) -> Result<Applied, AppError> {
-        let mut before = Vec::new();
-        let mut added = Vec::new();
-        let since = {
-            let mut st = self.lock();
-            if st.health != Health::Ok {
-                return Ok(Applied::default());
-            }
+        let done = self.edit(|st| {
+            let mut done = Applied::default();
             for l in relinks {
-                before.extend(st.relink(l).map(|r| (r, &l.output)));
+                if st.relink(l) {
+                    done.relinked.push(l.id);
+                }
             }
-            for r in new {
-                added.extend(st.insert_linked(r));
+            for r in &new {
+                done.added += u32::from(st.insert_linked(r.clone()));
             }
-            if before.is_empty() && added.is_empty() {
-                return Ok(Applied::default());
-            }
-            self.submit(&st);
-            st.next_id
-        };
-        let saved = self.inner.writer.flusher().flush_checked();
-        if saved.is_err() {
-            let mut st = self.lock();
-            st.records.retain(|r| !added.contains(&r.id));
-            for (r, moved) in &before {
-                st.undo_relink(r, moved, since);
-            }
-            self.submit(&st);
-        }
-        self.notify();
-        saved.map(|()| Applied {
-            relinked: before.iter().map(|(r, _)| r.id).collect(),
-            added: added.len() as u32,
-        })
+            (!done.relinked.is_empty() || done.added > 0).then_some(done)
+        })?;
+        Ok(done.unwrap_or_default())
     }
 
     /// 기록마다 `f`를 부르고 준 것으로 바꾼다. 바뀐 것이 있으면 한 번만 저장하고 알린다. 바뀐 수를 준다.
@@ -576,7 +618,7 @@ impl Library {
                 }
             }
             if changed > 0 {
-                self.submit(&st);
+                self.submit(&mut st);
             }
         }
         if changed > 0 {
@@ -595,23 +637,74 @@ impl Library {
     /// 고치지 않는 파일(`Health::Ok`가 아님)이면 메모리에만 있는 것이라 늘 오류다.
     pub fn flush_checked(&self) -> Result<(), AppError> {
         self.reopen();
+        let _one = self.edits();
         self.require_writable()?;
         {
-            let st = self.lock();
+            let mut st = self.lock();
             if self.inner.writer.failed() {
-                self.submit(&st);
+                self.submit(&mut st);
             }
         }
         self.inner.writer.flusher().flush_checked()
     }
 
-    fn submit(&self, st: &State) {
+    /// 지금 기록을 쓰기 스레드에 넘긴다. `edit`이 저장을 기다리는 동안에는 미뤄 두고, 끝나면 `edit`이 넘긴다.
+    fn submit(&self, st: &mut State) {
+        if st.editing {
+            st.dirty = true;
+        } else {
+            self.write(st);
+        }
+    }
+
+    fn write(&self, st: &State) {
         if st.health == Health::Ok {
             self.inner.writer.submit(Snapshot {
                 next_id: st.next_id,
                 records: st.records.clone(),
+                removed: st.removed.clone(),
             });
         }
+    }
+
+    fn edits(&self) -> MutexGuard<'_, ()> {
+        self.inner
+            .edits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `change`를 사본에 해 보고, 바뀐 것이 있으면(`Some`) 저장한 뒤 지금 기록에 다시 한다. 저장하지 못하면 지금 기록은 바뀌지
+    /// 않고 오류다. 되돌릴 것이 없으므로 그 사이의 완료와 엇갈리지 않는다. 저장까지 기다리는 막는 호출이다.
+    ///
+    /// `change`는 두 번 불린다. 그 사이 기록이 바뀌었을 수 있어 돌려주는 값은 두 번째 것이다.
+    fn edit<T>(&self, change: impl Fn(&mut State) -> Option<T>) -> Result<Option<T>, AppError> {
+        let done = {
+            let _one = self.edits();
+            self.require_writable()?;
+            {
+                let mut st = self.lock();
+                let mut draft = st.clone();
+                if change(&mut draft).is_none() {
+                    return Ok(None);
+                }
+                self.write(&draft);
+                st.editing = true;
+                st.dirty = false;
+            }
+            // 다른 쓰기는 미뤄져 있어 이 답은 위에서 넘긴 것의 답이다
+            let saved = self.inner.writer.flusher().flush_checked();
+            let mut st = self.lock();
+            st.editing = false;
+            let done = saved.map(|()| change(&mut st));
+            // 저장하지 못했으면 앞서 밀려난 쓰기가 있을 수 있어 지금 기록을 다시 넘긴다
+            if st.dirty || done.is_err() {
+                self.write(&st);
+            }
+            done?
+        };
+        self.notify();
+        Ok(done)
     }
 }
 
@@ -631,6 +724,9 @@ impl State {
             .iter()
             .any(|r| r.job_id == new.job_id && r.finished_at == new.finished_at)
         {
+            return false;
+        }
+        if self.removed.iter().any(|g| g.covers(&new)) {
             return false;
         }
         // 이 완료를 대신한 기록이 다른 자리로 이어졌다
@@ -653,9 +749,17 @@ impl State {
             }
             new.replaced = true;
         } else {
+            // 대신한 기록이 맡던 옛 자리의 완료도 새 기록이 맡는다
+            let mut earlier = Vec::new();
             self.records.retain(|r| {
-                !(same_file(r) && (r.same_content(&new.content, new.range) || r.found_as(&new)))
+                let over =
+                    same_file(r) && (r.same_content(&new.content, new.range) || r.found_as(&new));
+                if over {
+                    earlier.extend_from_slice(&r.earlier);
+                }
+                !over
             });
+            new.earlier = distinct(earlier, &new.output);
             for r in &mut self.records {
                 if !r.replaced && same_file(r) {
                     Arc::make_mut(r).replaced = true;
@@ -680,75 +784,44 @@ impl State {
             .any(|r| Some(r.id) != except && !r.replaced && output_key(&r.output) == key)
     }
 
-    /// 저장하지 못해 되돌리는 기록을 넣는다. `since`부터의 번호는 그 사이 새로 받은 것이다: 같은 자리의 같은 영상이면 새 기록이
-    /// 대신하고(`insert`와 같다), 다른 영상이면 그 파일은 새 기록의 것이다.
-    fn put_back(&mut self, mut r: Arc<LibraryRecord>, since: u64) {
-        let key = output_key(&r.output);
-        let taken_over = self.records.iter().any(|n| {
-            n.id >= since
-                && output_key(&n.output) == key
-                && (r.same_content(&n.content, n.range) || r.found_as(n))
-        });
-        if taken_over {
-            return;
-        }
-        if !r.replaced && self.owned(&r.output, None) {
-            Arc::make_mut(&mut r).replaced = true;
-        }
-        let at = self.records.partition_point(|o| o.id < r.id);
-        self.records.insert(at, r);
-    }
-
-    /// `moved`로 이은 기록을 잇기 전의 `before`로 되돌린다. 그 사이 지웠거나 다시 옮긴 기록은 그대로 둔다.
-    fn undo_relink(&mut self, before: &LibraryRecord, moved: &Path, since: u64) {
-        let Some(at) = self
-            .records
-            .iter()
-            .position(|r| r.id == before.id && r.output == moved)
-        else {
-            return;
-        };
-        let mut now = self.records.remove(at);
-        let r = Arc::make_mut(&mut now);
-        r.output.clone_from(&before.output);
-        r.bytes = before.bytes;
-        r.replaced = before.replaced;
-        r.earlier.clone_from(&before.earlier);
-        self.put_back(now, since);
-    }
-
-    /// 폴더에서 찾은 기록을 더하고 번호를 준다. `job_id`가 모두 0이라 `insert`의 첫 검사를 타지 않고, 같은 경로만 막는다.
-    fn insert_linked(&mut self, new: LibraryRecord) -> Option<u64> {
+    /// 폴더에서 찾은 기록을 더한다. `job_id`가 모두 0이라 `insert`의 첫 검사를 타지 않고, 같은 경로만 막는다.
+    fn insert_linked(&mut self, new: LibraryRecord) -> bool {
         debug_assert_eq!((new.origin, new.job_id), (Origin::Linked, 0));
         if self.owned(&new.output, None) {
-            return None;
+            return false;
         }
-        let id = self.next_id;
         self.push(new);
-        Some(id)
+        true
     }
 
-    /// 이었으면 잇기 전의 기록을 준다.
-    fn relink(&mut self, l: &Relink) -> Option<Arc<LibraryRecord>> {
+    /// 이었으면 `true`.
+    fn relink(&mut self, l: &Relink) -> bool {
         if self.held.contains(&l.id) || self.owned(&l.output, Some(l.id)) {
-            return None;
+            return false;
         }
-        let r = self.records.iter_mut().find(|r| r.id == l.id)?;
+        let Some(r) = self.records.iter_mut().find(|r| r.id == l.id) else {
+            return false;
+        };
         if let Some((output, replaced)) = &l.seen
             && (r.output != *output || r.replaced != *replaced)
         {
-            return None;
+            return false;
         }
-        let before = Arc::clone(r);
         let r = Arc::make_mut(r);
         let old = std::mem::replace(&mut r.output, l.output.clone());
         r.earlier.push(old);
-        let mut seen = HashSet::from([output_key(&r.output)]);
-        r.earlier.retain(|p| seen.insert(output_key(p)));
+        r.earlier = distinct(std::mem::take(&mut r.earlier), &r.output);
         r.bytes = Some(l.bytes);
         r.replaced = false;
-        Some(before)
+        true
     }
+}
+
+/// 겹치는 자리와 지금 자리를 뺀 옛 자리들.
+fn distinct(mut earlier: Vec<PathBuf>, now: &Path) -> Vec<PathBuf> {
+    let mut seen = HashSet::from([output_key(now)]);
+    earlier.retain(|p| seen.insert(output_key(p)));
+    earlier
 }
 
 fn write_file(path: &Path, s: &Snapshot, write: &WriteFn) -> Result<(), Error> {
@@ -756,6 +829,7 @@ fn write_file(path: &Path, s: &Snapshot, write: &WriteFn) -> Result<(), Error> {
         v: LIBRARY_VERSION,
         next_id: s.next_id,
         records: s.records.iter().map(Arc::as_ref).collect(),
+        removed: &s.removed,
     };
     let bytes = serde_json::to_vec_pretty(&file)
         .map_err(|e| Error::Settings(format!("받은 기록 직렬화 실패: {e}")))?;
@@ -767,12 +841,14 @@ fn write_file(path: &Path, s: &Snapshot, write: &WriteFn) -> Result<(), Error> {
 
 struct Loaded {
     records: Records,
+    removed: Vec<Removed>,
     health: Health,
 }
 
 fn load(path: &Path, read: &ReadFn) -> Loaded {
     let empty = |health| Loaded {
         records: Vec::new(),
+        removed: Vec::new(),
         health,
     };
     let bytes = match read(path) {
@@ -788,9 +864,10 @@ fn load(path: &Path, read: &ReadFn) -> Loaded {
         .and_then(|v| {
             let version = v.get("v")?.as_u64()?;
             let records = v.get("records")?.as_array()?.clone();
-            Some((version, records))
+            let removed = v.get("removed").and_then(|r| r.as_array()).cloned();
+            Some((version, records, removed.unwrap_or_default()))
         });
-    let Some((version, raw)) = parsed else {
+    let Some((version, raw, removed)) = parsed else {
         let bad = unique_sibling(path, ".bad-");
         let moved = rename_with_retry(path, &bad);
         tracing::warn!(
@@ -820,7 +897,14 @@ fn load(path: &Path, read: &ReadFn) -> Loaded {
     } else {
         Health::Ok
     };
-    Loaded { records, health }
+    Loaded {
+        records,
+        removed: removed
+            .into_iter()
+            .filter_map(|r| serde_json::from_value(r).ok())
+            .collect(),
+        health,
+    }
 }
 
 #[cfg(test)]
@@ -903,12 +987,23 @@ mod tests {
         act: impl FnOnce() -> T + Send,
         during: impl FnOnce(),
     ) -> T {
+        save_while(l, gate, false, act, during)
+    }
+
+    /// `fail_while`과 같고 저장의 결과를 `ok`로 정한다.
+    fn save_while<T: Send>(
+        l: &Library,
+        gate: &Gate,
+        ok: bool,
+        act: impl FnOnce() -> T + Send,
+        during: impl FnOnce(),
+    ) -> T {
         gate.failing.store(true, Ordering::SeqCst);
         std::thread::scope(|s| {
             let t = s.spawn(act);
             gate.started.lock().unwrap().recv().unwrap();
             during();
-            gate.failing_done.lock().unwrap().send(()).unwrap();
+            gate.failing_done.lock().unwrap().send(ok).unwrap();
             let out = t.join().unwrap();
             l.flush();
             out
@@ -918,10 +1013,10 @@ mod tests {
     struct Gate {
         failing: AtomicBool,
         started: Mutex<Receiver<()>>,
-        failing_done: Mutex<Sender<()>>,
+        failing_done: Mutex<Sender<bool>>,
     }
 
-    /// 첫 실패 하나를 붙잡아 두는 받은 기록.
+    /// 쓰기 하나를 붙잡아 두고 그 결과를 정하는 받은 기록.
     fn gated(dir: &Path) -> (Library, Arc<Gate>) {
         let ((tx, started), (failing_done, go)) = (channel(), channel());
         let gate = Arc::new(Gate {
@@ -938,7 +1033,9 @@ mod tests {
                 }
                 let io = io.lock().unwrap();
                 io.0.send(()).unwrap();
-                io.1.recv().unwrap();
+                if io.1.recv().unwrap() {
+                    return atomic_write(p, b);
+                }
                 Err(Error::DiskFull { path: p.into() })
             }),
         );
@@ -956,7 +1053,7 @@ mod tests {
         };
         let mut st = l.lock();
         assert!(st.insert(r));
-        l.submit(&st);
+        l.submit(&mut st);
     }
 
     fn shape(l: &Library) -> Vec<(u64, String, bool)> {
@@ -972,7 +1069,7 @@ mod tests {
             .collect()
     }
 
-    /// 지우기를 저장하지 못해 되돌리는 사이 같은 자리에 새로 받았다. 같은 영상이면 새 기록만, 다른 영상이면 옛 기록이 바뀐
+    /// 지우기를 저장하지 못하는 사이 같은 자리에 새로 받았다. 같은 영상이면 새 기록만, 다른 영상이면 옛 기록이 바뀐
     /// 파일로 남는다.
     #[test]
     fn failed_remove_gives_way_to_a_new_download() {
@@ -991,9 +1088,38 @@ mod tests {
         }
     }
 
-    /// 잇기를 저장하지 못했으면 되돌린다. 그 사이 옛 자리에 새로 받은 것과, 사용자가 지우거나 다시 옮긴 것은 지킨다.
+    /// 저장되지 않은 지우기는 다른 완료의 저장에 섞이지 않는다: 언제 꺼져도 디스크에는 오류를 돌려준 기록이 남아 있다.
     #[test]
-    fn failed_relink_is_undone_around_what_changed_meanwhile() {
+    fn an_unsaved_removal_never_reaches_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let (l, gate) = gated(dir.path());
+        done(&l, 1, 1, "a");
+        l.flush();
+        gate.failing.store(true, Ordering::SeqCst);
+        std::thread::scope(|s| {
+            let t = s.spawn(|| l.remove(&[1]));
+            gate.started.lock().unwrap().recv().unwrap();
+            done(&l, 2, 2, "b");
+            // 지우는 쪽이 실패를 처리하기 전에 다음 쓰기가 끝나는 순서를 만든다
+            let st = l.lock();
+            gate.failing_done.lock().unwrap().send(false).unwrap();
+            for _ in 0..30 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                let on_disk = Library::open(dir.path());
+                assert_eq!(on_disk.records()[0].job_id, 1);
+            }
+            drop(st);
+            t.join().unwrap().unwrap_err();
+        });
+        l.flush();
+        let want = [(1, "a".to_string(), false), (2, "b".to_string(), false)];
+        assert_eq!(shape(&l), want);
+        assert_eq!(shape(&Library::open(dir.path())), want);
+    }
+
+    /// 잇기를 저장하지 못했으면 잇지 않은 것이다. 그 사이 옛 자리에 새로 받은 것과, 사용자가 지우거나 다시 옮긴 것은 지킨다.
+    #[test]
+    fn failed_relink_keeps_what_changed_meanwhile() {
         let to = |output: &str| Relink {
             id: 1,
             output: output.into(),
@@ -1019,7 +1145,7 @@ mod tests {
                         bytes: 3,
                         seen: None,
                     };
-                    assert!(l.lock().relink(&c).is_some());
+                    assert!(l.lock().relink(&c));
                 },
                 &[(1, "c", false)],
             ),
@@ -1035,6 +1161,81 @@ mod tests {
             assert_eq!(shape(&l), want);
             assert_eq!(shape(&Library::open(dir.path())), want);
         }
+    }
+
+    /// 저장을 기다리는 사이 기록이 바뀌었으면 저장된 뒤 지금 기록에 맞춰 다시 판단하고, 디스크도 그것을 따른다.
+    #[test]
+    fn a_saved_change_is_judged_against_what_changed_meanwhile() {
+        let relink = |l: &Library| {
+            let to = Relink {
+                id: 1,
+                output: "b".into(),
+                bytes: 2,
+                seen: None,
+            };
+            l.apply(&[to], vec![]).unwrap().relinked.len()
+        };
+        let remove = |l: &Library| {
+            l.remove(&[1]).unwrap();
+            0
+        };
+        type Act = dyn Fn(&Library) -> usize + Sync;
+        type Shape = &'static [(u64, &'static str, bool)];
+        type Case<'a> = (&'a Act, fn(&Library), usize, Shape);
+        let cases: [Case; 5] = [
+            (&relink, |_| {}, 1, &[(1, "b", false)]),
+            // 그 자리에 새로 받았다
+            (
+                &relink,
+                |l| done(l, 2, 9, "b"),
+                0,
+                &[(1, "a", false), (2, "b", false)],
+            ),
+            (&relink, |l| l.hold(1).unwrap(), 0, &[(1, "a", false)]),
+            (&remove, |l| done(l, 2, 9, "c"), 0, &[(2, "c", false)]),
+            // 지우는 사이 같은 자리에 다시 받은 것은 새 기록이다
+            (&remove, |l| done(l, 2, 1, "a"), 0, &[(2, "a", false)]),
+        ];
+        for (act, during, relinked, want) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let (l, gate) = gated(dir.path());
+            done(&l, 1, 1, "a");
+            l.flush();
+            let got = save_while(&l, &gate, true, || act(&l), || during(&l));
+            assert_eq!(got, relinked);
+            let want: Vec<_> = want.iter().map(|w| (w.0, w.1.to_string(), w.2)).collect();
+            assert_eq!(shape(&l), want);
+            assert_eq!(shape(&Library::open(dir.path())), want);
+        }
+    }
+
+    /// 지운 기록의 완료와 같은 자리의 더 이른 완료는 다시 켜도 돌아오지 않는다. 그 뒤 새로 받은 것은 기록이 되고, 작업 목록에
+    /// 그런 완료가 없으면 표시도 버린다.
+    #[test]
+    fn removed_records_leave_a_mark_while_their_completions_remain() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = Library::open(dir.path());
+        done(&l, 5, 1, "a");
+        l.remove(&[1]).unwrap();
+        let l = Library::open(dir.path());
+        assert_eq!(l.lock().removed.len(), 1);
+        let at = |job_id, no, output: &str| LibraryRecord {
+            job_id,
+            content: ContentRef::Video { video_no: no },
+            finished_at: 10 + job_id,
+            ..found(output)
+        };
+        for back in [at(5, 1, "a"), at(4, 1, "a")] {
+            assert!(!l.lock().insert(back));
+        }
+        for new in [at(4, 2, "a"), at(3, 1, "b"), at(6, 1, "a")] {
+            assert!(l.lock().insert(new));
+        }
+        l.fill([]);
+        l.flush();
+        assert!(Library::open(dir.path()).lock().removed.is_empty());
+        let json = std::fs::read_to_string(dir.path().join(LIBRARY_FILE)).unwrap();
+        assert!(!json.contains("removed"));
     }
 
     /// 옮긴 기록은 옛 자리에 남은 더 이른 완료만 대신한다. 그 뒤 옛 자리에 새로 받은 것은 새 기록이다.

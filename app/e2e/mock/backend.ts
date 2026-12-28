@@ -931,8 +931,11 @@ export function install(scenario: Scenario = {}): E2EController {
       else hidden.delete(id);
       if (stage === 'commit') {
         records = records.filter((x) => x !== r);
-        // 셸 흉내: 이 파일을 만든 완료 작업도 목록에서 뺀다
-        if (r.jobId != null && jobs.get(r.jobId)?.status === 'completed') {
+        // 셸 흉내: 이 파일을 만든 완료 작업도 목록에서 뺀다. 채팅을 받고 있거나 받다 만 작업은 남긴다
+        const job = r.jobId != null ? jobs.get(r.jobId) : undefined;
+        const chat = job?.chat;
+        const holdsChat = !!chat && (chat.phase === 'waiting' || chat.phase === 'running' || chat.partialBytes !== null);
+        if (r.jobId != null && job?.status === 'completed' && !holdsChat) {
           jobs.delete(r.jobId);
           send({ type: 'removed', id: r.jobId });
         }

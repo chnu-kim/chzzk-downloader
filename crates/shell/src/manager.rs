@@ -592,17 +592,25 @@ fn move_record(rec: &mut JobRecord, to: &Path) -> bool {
     true
 }
 
-/// 다시 이은 자리가 받은 기록에만 저장되고 꺼졌으면 완료 작업을 기록의 자리로 맞춘다. 기록이 디스크에 닿은 뒤에만 작업을
-/// 옮기므로(`Library::apply`) 둘이 다르면 기록이 새것이다. 받다 만 채팅이 있어 남는 작업은 `Library::fill`이 건너뛴다.
-fn follow_records(jobs: &mut BTreeMap<JobId, Job>, records: &[Arc<LibraryRecord>]) {
-    for j in jobs.values_mut() {
+/// 완료 작업의 자리를 그 기록의 자리로 맞추고 바뀐 작업을 준다. 기록이 디스크에 닿은 뒤에만 작업을 옮기므로 둘이 다르면 기록이
+/// 새것이다. `relinked`는 방금 이은 기록이고, 앱을 열 때는(`None`) 자리가 다른 것 모두다(기록만 저장되고 꺼졌다).
+/// 채팅 때문에 옛 자리에 남는 작업은 `Library::fill`이 건너뛴다.
+fn follow_records(
+    jobs: &mut BTreeMap<JobId, Job>,
+    records: &[Arc<LibraryRecord>],
+    relinked: Option<&[u64]>,
+) -> Vec<JobDto> {
+    let mut moved = Vec::new();
+    for j in jobs.values_mut().filter(|j| !j.removing && !j.chat_alive) {
         if let Some(r) = record_of(&j.rec, records)
             && !r.replaced
-            && r.output != j.rec.output
+            && relinked.map_or(r.output != j.rec.output, |ids| ids.contains(&r.id))
+            && move_record(&mut j.rec, &r.output)
         {
-            move_record(&mut j.rec, &r.output);
+            moved.push(j.dto());
         }
     }
+    moved
 }
 
 /// 이 완료의 기록: 이 완료가 만든 것, 없으면 같은 파일을 다시 받아 이 완료를 대신한 것.
@@ -738,7 +746,7 @@ impl<B: Backend> DownloadManager<B> {
         }
         // 자동 이어받기로 새 완료가 생겨 오래된 완료를 밀어내기 전에 옮긴다
         if let Some(l) = &cfg.library {
-            follow_records(&mut st.jobs, &l.records());
+            follow_records(&mut st.jobs, &l.records(), None);
             l.fill(
                 file.unrecorded
                     .iter()
@@ -790,33 +798,12 @@ impl<B: Backend> DownloadManager<B> {
         self.inner.writer.flusher().flush();
     }
 
-    /// 목록을 다시 쓰고 그것이 디스크에 닿았는지 돌려준다. 앞서 목록에서 빠진 완료가 받은 기록에 저장되지 못해
-    /// `jobs.json`에 남았어도 오류다. 막는 호출이다.
-    pub(crate) fn save_checked(&self) -> Result<(), AppError> {
-        let waiting = {
-            let st = self.inner.lock();
-            self.inner.save(&st);
-            self.inner.unrecorded.lock().clone()
-        };
-        self.inner.writer.flusher().flush_checked()?;
-        let left = self.inner.unrecorded.lock();
-        if left
-            .iter()
-            .any(|j| waiting.iter().any(|w| same_completion(w, j)))
-        {
-            return Err(AppError::library_unavailable(
-                "받은 기록을 저장하지 못했습니다",
-            ));
-        }
-        Ok(())
-    }
-
     /// 받은 기록(없이 연 매니저는 `None`).
     pub fn library(&self) -> Option<&Library> {
         self.inner.library.as_ref()
     }
 
-    /// 받은 기록 `r`과 같은 파일을 만든 완료 작업. 기록을 지울 때 함께 목록에서 빼지 않으면 다음 시작이 되살린다.
+    /// 받은 기록 `r`과 같은 파일을 만든 완료 작업.
     pub(crate) fn completed_of(&self, r: &LibraryRecord) -> Vec<JobId> {
         let st = self.inner.lock();
         let records = self.library().map(Library::records).unwrap_or_default();
@@ -825,6 +812,12 @@ impl<B: Backend> DownloadManager<B> {
             .filter(|j| record_of(&j.rec, &records).is_some_and(|o| o.id == r.id))
             .map(|j| j.rec.id)
             .collect()
+    }
+
+    /// 받은 기록을 지운 완료 작업들을 목록에서 뺀다. 채팅을 받고 있거나 받다 만 작업은 남긴다: 이어받을 파일이 있다
+    /// (`clear_finished`와 같은 판정). 디스크의 파일은 아무것도 건드리지 않는다.
+    pub(crate) fn drop_completed(&self, ids: &[JobId]) {
+        self.drop_records(|j| j.rec.status == JobStatus::Completed && ids.contains(&j.rec.id));
     }
 
     /// 지금 목록(재동기화용 스냅샷, id 순).
@@ -1910,11 +1903,16 @@ impl<B: Backend> DownloadManager<B> {
 
     /// `completed`·`skipped`를 모두 지운다(파일은 둔다). 받은 `.part`가 남은 `skipped`는 남긴다(`Job::clearable`).
     pub fn clear_finished(&self) {
+        self.drop_records(|_| true);
+    }
+
+    /// 레코드만 지워도 되는 작업(`Job::clearable`) 중 `pick`이 고른 것을 목록에서 뺀다.
+    fn drop_records(&self, pick: impl Fn(&Job) -> bool) {
         let mut st = self.inner.lock();
         let ids: Vec<JobId> = st
             .jobs
             .values()
-            .filter(|j| j.clearable())
+            .filter(|j| j.clearable() && pick(j))
             .map(|j| j.rec.id)
             .collect();
         if ids.is_empty() {
@@ -1980,20 +1978,21 @@ impl<B: Backend> DownloadManager<B> {
         }
     }
 
-    /// 완료 작업의 파일을 사용자가 고른 자리로 옮겨 적는다(파일은 건드리지 않는다). 채팅을 받고 있거나 받다 만 채팅이 있으면
-    /// 그 파일의 자리가 `output`에서 나오므로 그대로 둔다.
-    pub(crate) fn move_output(&self, id: JobId, to: &Path) {
-        let mut st = self.inner.lock();
-        let chat_running = st.chat.running_id() == Some(id);
-        let Ok(job) = st.visible(id) else {
+    /// 다시 이은 받은 기록 `ids`의 완료 작업을 그 기록의 **지금** 자리로 옮겨 적는다(파일은 건드리지 않는다). 부르는 쪽이 이은
+    /// 자리를 받지 않는다: 그 사이 사용자가 다른 파일을 골랐으면 그것이 새것이고, 누가 늦게 불러도 결과가 같다.
+    pub(crate) fn follow_relinked(&self, ids: &[u64]) {
+        let Some(library) = self.library() else {
             return;
         };
-        if chat_running || !move_record(&mut job.rec, to) {
+        let mut st = self.inner.lock();
+        let moved = follow_records(&mut st.jobs, &library.records(), Some(ids));
+        if moved.is_empty() {
             return;
         }
-        let dto = job.dto();
         self.inner.save(&st);
-        st.emit_refresh(JobEvent::Status { job: dto });
+        for job in moved {
+            st.emit_refresh(JobEvent::Status { job });
+        }
     }
 
     /// 앱 종료 준비. 새 작업을 시작하지 않고, 받는 중인 작업을 모두 멈춰 최대 `timeout`까지 기다린다.

@@ -677,9 +677,8 @@ impl<B: Backend> LibraryFiles<B> {
         if conflicts(&rec, picked, tags.as_ref()) || (own_path && rec.replaced && !has_address) {
             return Ok(RelinkResultDto::OtherVideo);
         }
-        // 고르는 사이 앱이 찾아 이었어도 사용자가 고른 것이 이긴다. 작업도 지금 자리로 찾는다
-        let now = self.record(id)?;
-        let moves = [(now, picked.to_path_buf(), len)];
+        // 고르는 사이 앱이 찾아 이었어도 사용자가 고른 것이 이긴다
+        let moves = [(rec.clone(), picked.to_path_buf(), len)];
         if self.apply(&moves, Vec::new(), true)?.0.is_empty() {
             // 파일을 읽는 사이 기록이 지워졌거나 다른 기록이 그 파일을 가졌다
             return match library.get(id) {
@@ -727,11 +726,6 @@ impl<B: Backend> LibraryFiles<B> {
         picked: bool,
     ) -> Result<(Vec<u64>, u32), AppError> {
         let library = self.library()?;
-        // 작업은 자리로도 찾으므로 자리를 바꾸기 전에 찾는다
-        let jobs: Vec<_> = moves
-            .iter()
-            .map(|(r, ..)| self.inner.manager.completed_of(r))
-            .collect();
         let relinks: Vec<Relink> = moves
             .iter()
             .map(|(r, output, bytes)| Relink {
@@ -742,12 +736,8 @@ impl<B: Backend> LibraryFiles<B> {
             })
             .collect();
         let done = library.apply(&relinks, new)?;
-        for ((r, output, _), jobs) in moves.iter().zip(jobs) {
-            if done.relinked.contains(&r.id) {
-                for job in jobs {
-                    self.inner.manager.move_output(job, output);
-                }
-            }
+        if !done.relinked.is_empty() {
+            self.inner.manager.follow_relinked(&done.relinked);
         }
         Ok((done.relinked, done.added))
     }

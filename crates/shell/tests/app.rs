@@ -594,10 +594,10 @@ async fn removed_library_record_does_not_come_back() {
     assert!(file.is_file());
 }
 
-/// 기록을 지우다 작업 목록이나 받은 기록을 저장하지 못하면 지우지 않는다: 오류를 돌려주고 기록이 다시 보이며, 다시 켜도
-/// 그대로다. 저장할 수 있게 되면 지워지고 되살아나지 않는다.
+/// 받은 기록을 저장하지 못하면 지우지 않는다: 오류를 돌려주고 기록이 다시 보이며, 다시 켜도 그대로다. 저장할 수 있게 되면
+/// 지워진다. 작업 목록만 저장하지 못했으면 지운 것이고, 옛 작업 목록으로 다시 켜도 되살아나지 않는다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_record_is_removed_only_when_both_files_are_saved() {
+async fn a_record_is_removed_when_the_library_is_saved() {
     use chzzk_shell::dto::LibraryRemoveStage::{Commit, Hold};
     for blocked in ["jobs.json", "library.json"] {
         let t = TempDir::new().unwrap();
@@ -614,8 +614,10 @@ async fn a_record_is_removed_only_when_both_files_are_saved() {
         std::fs::create_dir_all(path.join("x")).unwrap();
         app.library_remove(id, Hold).await.unwrap();
         assert!(app.list_library().unwrap().is_empty());
-        app.library_remove(id, Commit).await.unwrap_err();
-        assert_eq!(app.list_library().unwrap().len(), 1, "{blocked}");
+        let removed = app.library_remove(id, Commit).await.is_ok();
+        assert_eq!(removed, blocked == "jobs.json");
+        let left = usize::from(!removed);
+        assert_eq!(app.list_library().unwrap().len(), left, "{blocked}");
         app.manager.flush();
         drop(app);
 
@@ -623,7 +625,7 @@ async fn a_record_is_removed_only_when_both_files_are_saved() {
         std::fs::remove_dir(&path).unwrap();
         std::fs::write(&path, before).unwrap();
         let app = open(t.path(), &server);
-        assert_eq!(app.list_library().unwrap().len(), 1, "{blocked}");
+        assert_eq!(app.list_library().unwrap().len(), left, "{blocked}");
         app.remove_library_record(id).await.unwrap();
         drop(app);
         let app = open(t.path(), &server);
@@ -632,10 +634,10 @@ async fn a_record_is_removed_only_when_both_files_are_saved() {
     }
 }
 
-/// 옮긴 파일의 기록을 지우면, 받다 만 채팅 때문에 옛 자리에 남아 있던 더 이른 완료도 목록에서 빠진다. 남기면 다음 시작이 옛
-/// 자리의 기록으로 되살린다.
+/// 기록만 지운다: 받다 만 채팅이 있는 완료 작업과 그 채팅 파일은 남아 이어받을 수 있다. 그 작업이 남아 있어도 지운 기록은
+/// 다음 시작에 되살아나지 않는다. 옮긴 파일의 기록이어도(그 작업은 옛 자리에 남는다) 같다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn removing_a_moved_record_takes_the_completion_left_behind() {
+async fn removing_a_record_keeps_an_unfinished_chat() {
     use chzzk_shell::chat::{ChatPhase, ChatState};
     let t = TempDir::new().unwrap();
     let server = MockServer::start().await;
@@ -657,7 +659,8 @@ async fn removing_a_moved_record_takes_the_completion_left_behind() {
     });
     file.jobs.push(later);
     std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
-    std::fs::write(t.path().join("a.chat.jsonl.part"), b"x").unwrap();
+    let part = t.path().join("a.chat.jsonl.part");
+    std::fs::write(&part, b"x").unwrap();
 
     let app = open(t.path(), &server);
     let moved = t.path().join("b.mp4");
@@ -667,11 +670,51 @@ async fn removing_a_moved_record_takes_the_completion_left_behind() {
     let outputs: Vec<_> = app.manager.list().into_iter().map(|j| j.output).collect();
     assert_eq!(
         outputs,
-        [out, moved].map(|p| p.to_string_lossy().into_owned())
+        [&out, &moved].map(|p| p.to_string_lossy().into_owned())
     );
     app.remove_library_record(id).await.unwrap();
-    assert!(app.manager.list().is_empty());
+    // 두 번 다시 켜도 같다: 지운 표시는 그 작업이 목록에 있는 동안 남는다
+    for app in [app, open(t.path(), &server), open(t.path(), &server)] {
+        assert!(app.list_library().unwrap().is_empty());
+        let jobs = app.manager.list();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].output, out.to_string_lossy());
+        let chat = jobs[0].chat.as_ref().unwrap();
+        assert_eq!(
+            (chat.phase, chat.partial_bytes),
+            (ChatPhase::Paused, Some(1))
+        );
+        assert!(part.is_file());
+        app.manager.flush();
+    }
+}
+
+/// 받은 기록을 저장하지 못하는 동안 목록에서 뺀 완료는 `jobs.json`에 따로 남는다. 그 기록을 지운 뒤 작업 목록을 새로 저장하지
+/// 못하고 꺼져도 기록이 되살아나지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_record_does_not_return_from_unrecorded() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let data = t.path().join("data");
+    let (jobs, library) = (data.join("jobs.json"), data.join("library.json"));
+    // 같은 이름의 폴더가 있으면 그 파일을 쓰지 못한다
+    std::fs::create_dir_all(library.join("x")).unwrap();
+    let app = open_with_completed(t.path(), &server, &t.path().join("완료.mp4"));
+    app.wait_opening_check();
     drop(app);
+    std::fs::remove_dir_all(&library).unwrap();
+    let mut file: chzzk_shell::jobs::JobsFile =
+        serde_json::from_slice(&std::fs::read(&jobs).unwrap()).unwrap();
+    file.unrecorded = std::mem::take(&mut file.jobs);
+    let stale = serde_json::to_vec(&file).unwrap();
+    std::fs::write(&jobs, &stale).unwrap();
+
+    let app = open(t.path(), &server);
+    let id = app.list_library().unwrap()[0].id;
+    app.remove_library_record(id).await.unwrap();
+    app.manager.flush();
+    drop(app);
+    std::fs::write(&jobs, &stale).unwrap();
     let app = open(t.path(), &server);
     assert!(app.list_library().unwrap().is_empty());
 }
@@ -894,15 +937,9 @@ fn tagged_mp4() -> Vec<u8> {
     [bx(b"ftyp", b"isom0000"), moov].concat()
 }
 
-/// 남겨 둔 그림이 있는 기록만 그림 주소를 준다.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn library_list_carries_the_saved_thumbnail() {
-    let t = TempDir::new().unwrap();
-    let server = MockServer::start().await;
-    let app = open_with_completed(t.path(), &server, &t.path().join("완료.mp4"));
-    assert_eq!(app.list_library().unwrap()[0].thumb, None);
-    // 이름은 경로의 해시다: 같은 규칙으로 만든 파일을 둔다
-    let kept = t.path().join("data").join(chzzk_shell::thumbs::KEPT_DIR);
+/// 영상 1의 그림을 남겨 둔 것처럼 만들고 그 폴더를 준다. 이름은 경로의 해시다.
+fn keep_thumbnail(root: &Path) -> std::path::PathBuf {
+    let kept = root.join("data").join(chzzk_shell::thumbs::KEPT_DIR);
     std::fs::create_dir_all(&kept).unwrap();
     let name: String =
         sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix("/v/1"))
@@ -911,6 +948,17 @@ async fn library_list_carries_the_saved_thumbnail() {
             .map(|b| format!("{b:02x}"))
             .collect();
     std::fs::write(kept.join(format!("{name}.img")), b"x").unwrap();
+    kept
+}
+
+/// 남겨 둔 그림이 있는 기록만 그림 주소를 준다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn library_list_carries_the_saved_thumbnail() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open_with_completed(t.path(), &server, &t.path().join("완료.mp4"));
+    assert_eq!(app.list_library().unwrap()[0].thumb, None);
+    keep_thumbnail(t.path());
     assert_eq!(
         app.list_library().unwrap()[0].thumb.as_deref(),
         Some("thumb://localhost/v/1")

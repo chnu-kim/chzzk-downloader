@@ -142,6 +142,25 @@ describe('고른 쪽', () => {
     store.reguess();
     expect(store.mode).toBe('range');
   });
+
+  it('파일이 있는지 알고 나면 정해진 것이다. 그 뒤에 새 기록이 생기거나 드라이브가 빠져도 넘어가지 않는다', async () => {
+    library.records = [libraryRecord(1)];
+    const state = vi.spyOn(library, 'fileState').mockReturnValue('present');
+    store.openCard(video(1), button());
+    await settled();
+    expect(store.mode).toBe('range');
+    state.mockReturnValue('driveMissing');
+    store.reguess();
+    expect(store.mode).toBe('range');
+
+    library.records = [];
+    store.openCard(video(2), button());
+    await settled();
+    library.records = [libraryRecord(2, { content: video(2) })];
+    state.mockReturnValue('present');
+    store.reguess();
+    expect(store.mode).toBe('whole');
+  });
 });
 
 describe('주소로 열기', () => {

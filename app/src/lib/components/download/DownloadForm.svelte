@@ -9,7 +9,7 @@
   import { copyReport } from '../../report';
   import { t } from '../../copy/ko';
   import { hadLines } from '../../download/hadLines';
-  import { contentKey, defaultVideoQuality, footerText, hatches, qualityGone, rangeCapable, sameFormat, splitTail } from '../../download/rules';
+  import { cleanName, contentKey, defaultVideoQuality, footerText, hatches, qualityGone, rangeCapable, sameFormat, splitTail } from '../../download/rules';
   import { noticeHelp } from '../../help';
   import { ariaShortcut, shortcutTitle } from '../../platform';
   import { SEEK_STEP_SECS } from '../../rangeEdit';
@@ -105,6 +105,8 @@
   const offered = $derived(rangeOn ? view.qualities.filter((q) => !q.audioOnly) : view.qualities);
   const quality = $derived((audio && offered.find((q) => q.audioOnly)) || offered.find((q) => !q.audioOnly && q.id === videoId) || offered[0]);
   const ext = $derived(fileExt(quality));
+  /** 저장할 이름. 칸에 적은 그대로가 아니라 정리한 것으로 검사한다: 칸이 닫히며 정리돼도 같은 이름이라 누르던 단추가 막히지 않는다 */
+  const name = $derived(cleanName(fileName, ext));
   const tone = $derived(kindTone(view.meta.kind, view.playbackKind));
   const live = $derived(tone === 'live');
 
@@ -115,8 +117,12 @@
   const locked = $derived(ownershipBlocks(ownership));
   const watchable = $derived((view.playbackKind === 'progressive' || view.playbackKind === 'liveRewindHls') && !locked);
   let ownershipTitle: string | null = $state(null);
+  /** 창이 떠 있는가. 늦게 온 답은 닫힌 창에서 아무 일도 하지 않는다 */
+  let alive = true;
+  onDestroy(() => (alive = false));
 
   async function deny(code: AppError['code']) {
+    if (!alive) return;
     if (code === 'notOwnContent') denied = 'notOwn';
     else if (code === 'ownershipUnknown') denied = 'unknown';
     else return;
@@ -165,7 +171,7 @@
       end: player.times.end,
       qualityId: pickedVideo ? videoId : null,
       audio,
-      fileName: fileName === view.suggestedFileName ? null : fileName,
+      fileName: name && name !== view.suggestedFileName ? name : null,
     };
     untrack(() => download.saveDraft(key0, next));
   });
@@ -180,6 +186,8 @@
   /** 다운로드할 때 묻는 창에서 이번에 고른 폴더 */
   let askPicked: string | null = $state(null);
   let askHeld: string | null = $state(null);
+  /** 묻기 전의 폴더. 구간을 넣고 창이 남으면 여기로 돌아간다 */
+  let beforeAsk: string | null = null;
   const once = $derived(askHeld !== null && folder === askHeld && askHeld !== (settings.dto?.effectiveDownloadFolder ?? settings.info?.defaultDownloadFolder ?? ''));
 
   // ---- 이름 검사 ----
@@ -190,14 +198,14 @@
   /** 오류가 난 그때 네이버 로그인 정보를 보냈는가 */
   let errorSent: boolean | undefined = $state(undefined);
   let recheck = $state(0);
-  const key = $derived(checkKey(folder, fileName, quality?.id ?? '', range));
+  const key = $derived(checkKey(folder, name, quality?.id ?? '', range));
   const fresh = $derived(check !== null && checkedKey === key);
   /** 마지막에 부탁한 검사. 늦게 온 다른 답은 버린다 */
   let latest = '';
 
   const checkArgs = (at: string | null) => ({
     folder: at,
-    fileName,
+    fileName: name,
     content: view.content,
     qualityId: quality.id,
     expectedKind: view.playbackKind,
@@ -208,7 +216,7 @@
     const k = key;
     void recheck;
     latest = k;
-    if (!quality || !fileName.trim() || locked || undecided) {
+    if (!quality || !name || locked || undecided) {
       untrack(() => {
         check = null;
         checkedKey = null;
@@ -242,14 +250,14 @@
     if (saved) lastTail = saved.tail.slice(0, -ext.length);
     else if (undecided) lastTail = '';
   });
-  const base = $derived(saved?.base ?? fileName.trim());
+  const base = $derived(saved?.base ?? name);
   const tail = $derived(saved?.tail ?? (undecided ? ext : lastTail + ext));
 
   // ---- 누를 수 있는가 ----
   let busy = $state(false);
   let asking = $state(false);
-  const blocked = $derived(downloadBlock({ ownership, fileName, check: fresh ? check : null, choices }));
-  const ready = $derived(!!quality && !undecided && canDownload({ fileName, check, checkedKey, currentKey: key, busy, ownership, choices }));
+  const blocked = $derived(downloadBlock({ ownership, fileName: name, check: fresh ? check : null, choices }));
+  const ready = $derived(!!quality && !undecided && canDownload({ fileName: name, check, checkedKey, currentKey: key, busy, ownership, choices }));
   /** 다른 폴더를 고르면 풀리는 막힘: 폴더를 묻는 설정이면 누를 수 있다 */
   const askable = $derived(!!settings.dto?.askDownloadFolder && !!quality && !busy && !undecided && fresh && blocked !== null && askBypassesBlock(blocked));
   const checkFailed = $derived(!ready && !!checkError && !enqueueError);
@@ -302,7 +310,8 @@
       case 'retry':
         if (enqueueError) {
           enqueueError = null;
-          void go();
+          if (pending) waiting = true;
+          else void go();
         } else {
           checkError = null;
           recheck += 1;
@@ -352,6 +361,7 @@
 
   // ---- 바꾸기 ----
   function pickQuality(id: string) {
+    download.settle();
     gone = null;
     audio = !!view.qualities.find((q) => q.id === id)?.audioOnly;
     if (audio) return;
@@ -369,6 +379,7 @@
       return;
     }
     if (!picked) return;
+    download.settle();
     folder = picked;
     askHeld = null;
     enqueueError = null;
@@ -376,6 +387,7 @@
   }
 
   function pickWhen(next: 'now' | 'at') {
+    download.settle();
     when = next;
     if (next === 'at') ({ hour, minute } = firstHourAfter(Date.now()));
   }
@@ -388,9 +400,6 @@
   let overwrite = $state(false);
   /** 형식이 바뀌어 구간을 쓸 수 없게 됐다. 정해 두었던 구간의 글 */
   let changed: { kept: string | null } | null = $state(null);
-  let alive = true;
-  onDestroy(() => (alive = false));
-
   /** 새로 생긴 안내가 보이게 하고 누른 단추로 초점을 돌려준다 */
   async function halt(byKey: boolean, reveal = true) {
     await tick();
@@ -501,6 +510,7 @@
         recheck: (f) => api.checkOutput(checkArgs(f)),
       });
     } catch (e) {
+      if (!alive) return;
       checkError = e as AppError;
       errorSent = settings.cookiesEnabled;
       return halt(byKey);
@@ -508,10 +518,12 @@
       asking = false;
       busy = false;
     }
+    if (!alive) return;
     if (out.kind === 'cancelled') return halt(byKey, false);
     askPicked = out.folder;
     void settings.patch({ lastAskFolder: out.folder }, 'outside');
     if (out.kind === 'same') return ready ? proceed() : halt(byKey, false);
+    if (askHeld === null) beforeAsk = folder;
     folder = out.folder;
     askHeld = out.folder;
     enqueueError = null;
@@ -541,6 +553,7 @@
       const at = when === 'at' && !live ? { scheduledAt: nextOccurrence(hour, minute, Date.now()) } : {};
       await api.enqueue({ ...buildEnqueueRequest(view, quality, f, c, ch, range), ...at });
     } catch (e) {
+      if (!alive) return void toasts.push(errorCopy(e as AppError, { place: 'other' }).title, 'danger');
       enqueueError = e as AppError;
       errorSent = sent;
       checkedKey = null;
@@ -551,7 +564,12 @@
       overwrite = false;
     }
     void settings.refresh();
-    if (!alive) return;
+    if (!alive) {
+      // 넣는 사이 창을 닫았다: 목록에는 들어갔으니 알린다
+      toasts.push(t('card.added'), 'success');
+      download.forget(key0);
+      return;
+    }
     if (mode === 'whole') {
       toasts.push(t('card.added'), 'success');
       download.added('whole');
@@ -561,6 +579,10 @@
     download.added('range');
     lastRange = text;
     when = 'now';
+    if (askHeld !== null) {
+      folder = beforeAsk;
+      askHeld = null;
+    }
     choices = { ...DEFAULT_CHOICES };
     changed = null;
     player.clear();
@@ -596,11 +618,14 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (isImeKey(e) || overwrite) return;
+    // 창 위에 다른 창(닫기 확인·약관)이 떠 있으면 그 창의 키다
+    if (isImeKey(e) || overwrite || goEl?.closest('[inert]')) return;
     if (e.key === 'Enter' && modKey(e)) {
       if (e.repeat || e.defaultPrevented) return;
       e.preventDefault();
       if (nameRow && !nameRow.save(true)) return;
+      // 넣는 중에 겹쳐 누른 것은 버린다: 멈추고 물을 것이 생겼는데 저절로 넘어가면 안 된다
+      if (busy) return;
       if (pending) waiting = true;
       else void go(true);
       return;
@@ -732,10 +757,9 @@
 
 <div class="download-foot">
   <p id={FOOTER_REASON_ID} class="download-status" role="status">{status ?? ''}</p>
-  <Button size="lg" data-keep="close" onclick={onclose}>{download.enqueuedCount > 0 ? t('common.close') : t('common.cancel')}</Button>
+  <Button data-keep="close" onclick={onclose}>{download.enqueuedCount > 0 ? t('common.close') : t('common.cancel')}</Button>
   <Button
     variant="primary"
-    size="lg"
     bind:el={goEl}
     loading={busy && !asking}
     aria-disabled={ready || askable || busy ? undefined : 'true'}

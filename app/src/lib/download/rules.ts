@@ -78,6 +78,12 @@ export function defaultVideoQuality(view: Pick<ResolvedDto, 'qualities' | 'defau
   return (view.qualities[bestQualityIndex(view.qualities) ?? -1] ?? view.qualities.find((x) => !x.audioOnly))?.id ?? null;
 }
 
+/** 칸에 적은 이름을 저장할 이름으로: 줄바꿈은 빈칸으로, 끝에 적은 확장자는 뗀다 */
+export function cleanName(text: string, ext: string): string {
+  const one = text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  return one.toLowerCase().endsWith(ext) ? one.slice(0, -ext.length).trimEnd() : one;
+}
+
 const NUMBER = / \(\d+\)$/;
 const RANGE = / \(\d+\.\d{2}\.\d{2}~(?:\d+\.\d{2}\.\d{2})?\)$/;
 

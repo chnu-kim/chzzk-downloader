@@ -30,9 +30,12 @@
 
   interface Props {
     titleId: string;
+    /** Esc: 안의 것부터 하나씩 */
+    onescape: () => void;
+    /** [취소]·[닫기] */
     onclose: () => void;
   }
-  let { titleId, onclose }: Props = $props();
+  let { titleId, onescape, onclose }: Props = $props();
 
   let root: HTMLElement | null = $state(null);
   let titleEl: HTMLElement | null = $state(null);
@@ -114,7 +117,7 @@
     ui.downloadOpen = true;
     // 초점이 body로 떨어진 때의 Esc
     const off = ui.onEscape(() => {
-      onclose();
+      onescape();
       return true;
     });
     // 창은 그려진 뒤 body로 옮겨지면서 초점을 잃는다. 그다음에 제목으로 간다
@@ -158,7 +161,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="download" bind:this={root} {onkeydown}>
+<div class="download" data-wait={view ? undefined : ''} bind:this={root} {onkeydown}>
   {#if view && download.source.state.kind === 'ready'}
     {#key download.source.state.gen}
       <DownloadForm bind:this={form} {view} {head} {onclose} onfocustitle={() => titleEl?.focus({ preventScroll: true })} />
@@ -180,8 +183,8 @@
       </div>
     </div>
     <div class="download-foot">
-      <Button size="lg" data-keep="close" class={copy?.actions.includes('retry') ? '' : 'download-alone'} onclick={onclose}>{t(copy ? 'common.close' : 'common.cancel')}</Button>
-      {#if copy?.actions.includes('retry')}<Button variant="primary" size="lg" onclick={() => void download.retry()}>{t('action.retry')}</Button>{/if}
+      <Button data-keep="close" class={copy?.actions.includes('retry') ? '' : 'download-alone'} onclick={onclose}>{t(copy ? 'common.close' : 'common.cancel')}</Button>
+      {#if copy?.actions.includes('retry')}<Button variant="primary" onclick={() => void download.retry()}>{t('action.retry')}</Button>{/if}
     </div>
   {/if}
 </div>

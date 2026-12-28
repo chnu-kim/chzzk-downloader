@@ -17,6 +17,7 @@ import { settings } from '../../stores/settings.svelte';
 import { toasts } from '../../stores/toast.svelte';
 import { ui } from '../../stores/ui.svelte';
 import { CHECK_DEBOUNCE_MS } from '../../receive';
+import { modalLayer } from '../ui/modalLayer';
 import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('hls.js/light', async () => ({ default: (await import('../../../test/download')).FakeHls }));
@@ -210,6 +211,29 @@ describe('파일 이름', () => {
     expect(d.enqueued()).toEqual([]);
     await user.type(nameArea(), '이름{Enter}');
     await d.ready();
+  });
+
+  it('끝에 빈칸이나 확장자를 적은 채 바로 [다운로드]를 눌러도 한 번에 넣는다', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { user } = await d.openDialog();
+    await d.ready();
+    await edit(user, '고친 이름.mp4 ');
+    await user.click(await d.ready());
+    await waitFor(() => expect(d.enqueued()).toHaveLength(1));
+    expect(d.enqueued()[0]).toMatchObject({ fileName: '고친 이름' });
+    // 정리하면 같은 이름이라 다시 묻지 않았다
+    expect(d.sent('check_output').filter((a) => a.fileName === '고친 이름')).toHaveLength(1);
+  });
+
+  it('비운 채 닫으면 비운 것은 남지 않는다: 다시 열면 제안한 이름이다', async () => {
+    const view = d.fresh();
+    const { user } = await d.openDialog(view);
+    await d.ready();
+    await edit(user, '');
+    await user.click(d.goButton(t('common.cancel')));
+    expect(download.phase).toBe('closed');
+    download.openResolved(view);
+    await waitFor(() => expect(nameRow()).toHaveAccessibleName(t('download.name.a11y', { name: `${NAME}.mp4` })));
   });
 
   it('구간 시각과 번호는 꼬리로 붙고, 바뀐 까닭은 줄 아래에 적는다', async () => {
@@ -418,6 +442,119 @@ describe('넣기', () => {
   });
 });
 
+describe('겹친 동작', () => {
+  /** 답을 붙들어 둔다 */
+  const hold = (cmd: string) => {
+    let give!: (v: unknown) => void;
+    d.on(cmd, () => new Promise((ok) => (give = ok)));
+    return (v: unknown) => give(v);
+  };
+  const submitKey = '{Control>}{Enter}{/Control}';
+
+  it('다시 확인하는 동안 한 번 더 누른 Mod+Enter는 멈춘 뒤에 저절로 넣지 않는다', async () => {
+    const view = d.fresh();
+    const { user } = await d.openDialog(view);
+    await d.ready();
+    const give = hold('resolve');
+    await user.keyboard(submitKey);
+    await waitFor(() => expect(d.sent('resolve')).toHaveLength(1));
+    await user.keyboard(submitKey);
+    give({ ...view, playbackKind: 'progressive', qualities: [quality({ id: 'v720', label: '720p', resolution: 720 }), quality({ id: 'v480', label: '480p', resolution: 480 })] });
+    await screen.findByText(t('download.qualityGone', { quality: '1080p' }));
+    await d.ready();
+    await wait();
+    expect(d.enqueued()).toEqual([]);
+  });
+
+  it('넣기에 실패했을 때도 겹쳐 누른 키가 저절로 다시 넣지 않는다', async () => {
+    const { user } = await d.openDialog();
+    await d.ready();
+    let refuse!: (e: unknown) => void;
+    d.on('enqueue', () => new Promise((_, no) => (refuse = no)));
+    await user.keyboard(submitKey);
+    await waitFor(() => expect(d.enqueued()).toHaveLength(1));
+    await user.keyboard(submitKey);
+    refuse(d.appError('network'));
+    await screen.findByRole('button', { name: actionLabel('retry') });
+    await d.ready();
+    await wait();
+    expect(d.enqueued()).toHaveLength(1);
+  });
+
+  it('넣는 사이 창을 닫아도 넣은 것은 알리고, 넣은 영상의 고르던 값은 지운다', async () => {
+    const view = d.fresh();
+    const { user } = await d.openDialog(view);
+    await d.ready();
+    await pickQuality(user, 1);
+    const give = hold('enqueue');
+    await user.click(await d.ready());
+    await waitFor(() => expect(d.enqueued()).toHaveLength(1));
+    await user.click(d.goButton(t('common.cancel')));
+    expect(download.phase).toBe('closed');
+    give(null);
+    await waitFor(() => expect(toasts.visible.map((x) => x.message)).toEqual([t('card.added')]));
+    download.openResolved(view);
+    await waitFor(() => expect(shownValue(qualityBox())).toContain('1080p'));
+  });
+
+  it('넣는 사이 창을 닫았는데 실패했으면 그 까닭을 알린다', async () => {
+    const { user } = await d.openDialog();
+    let refuse!: (e: unknown) => void;
+    d.on('enqueue', () => new Promise((_, no) => (refuse = no)));
+    await user.click(await d.ready());
+    await waitFor(() => expect(d.enqueued()).toHaveLength(1));
+    download.close();
+    refuse(d.appError('diskFull'));
+    await waitFor(() => expect(toasts.visible.map((x) => x.message)).toEqual([errorCopy(d.appError('diskFull'), { place: 'other' }).title]));
+  });
+
+  it('[다시 시도]를 이름 검사가 끝나기 전에 눌러도 검사가 온 뒤 이어진다', async () => {
+    d.fail('enqueue', 'network');
+    const { user } = await d.openDialog();
+    const btn = await d.ready();
+    const give = hold('check_output');
+    await user.click(btn);
+    const retry = await screen.findByRole('button', { name: actionLabel('retry') });
+    d.on('enqueue', () => null);
+    await waitFor(() => expect(d.sent('check_output')).toHaveLength(2));
+    await user.click(retry);
+    expect(d.enqueued()).toHaveLength(1);
+    give(check());
+    await waitFor(() => expect(d.enqueued()).toHaveLength(2));
+  });
+
+  it('창 위에 다른 창이 떠 있으면 단축키를 듣지 않는다', async () => {
+    const { user } = await d.openDialog();
+    await user.click(d.rangeRadio());
+    await d.typeTimes('0:10:00', '0:20:00');
+    await d.ready(START);
+    const top = document.createElement('div');
+    const off = modalLayer(top, { opener: null });
+    try {
+      await user.keyboard(submitKey);
+      await fireEvent.keyDown(document.body, { key: 'i', code: 'KeyI' });
+      await wait();
+      expect(d.enqueued()).toEqual([]);
+      expect(d.sent('resolve')).toEqual([]);
+      expect(d.field('start')).toHaveValue('0:10:00');
+    } finally {
+      off();
+    }
+  });
+
+  it('덮어쓸지 묻는 동안의 Mod+Enter는 거른다', async () => {
+    checks({ exists: true, freeFileName: 'x (2)' });
+    const { user } = await d.openDialog();
+    await user.click(await screen.findByRole('radio', { name: t('conflict.overwrite') }));
+    await user.click(await d.ready());
+    await screen.findByRole('alertdialog');
+    await fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+    await wait();
+    expect(d.enqueued()).toEqual([]);
+    expect(d.sent('resolve')).toHaveLength(1);
+  });
+});
+
 describe('넣기 전에 다시 확인', () => {
   const vodOf = (view: ResolvedDto, over: Partial<ResolvedDto> = {}): ResolvedDto => ({ ...view, playbackKind: 'progressive', ...over });
 
@@ -515,6 +652,51 @@ describe('다운로드할 때마다 폴더 묻기', () => {
     expect(d.sent('pick_folder')).toEqual([{ initial: DEFAULT, title: t('pickFolder.askTitle') }]);
     expect(d.enqueued()[0]).toMatchObject({ folder: OTHER });
     expect(d.sent('update_settings')).toEqual([{ patch: { lastAskFolder: OTHER } }]);
+  });
+
+  it('구간을 넣고 창이 남으면 이번에 고른 폴더는 버린다. 다음 구간은 다시 원래 저장 폴더다', async () => {
+    ask();
+    const { user } = await d.openDialog();
+    await user.click(d.rangeRadio());
+    await d.typeTimes('0:10:00', '0:20:00');
+    await user.click(await d.ready(START));
+    await waitFor(() => expect(status()).toBe(t('download.addedStatus', { n: 1, range: '0:10:00~0:20:00' })));
+    expect(d.enqueued()[0]).toMatchObject({ folder: OTHER });
+    expect(folderRow()).toHaveAccessibleName(t('download.folder.a11y', { path: DEFAULT }));
+    expect(once()).toBeNull();
+  });
+
+  it('멈췄다가 넣은 구간도 고른 폴더를 남기지 않는다. 그사이 직접 바꾼 폴더는 남는다', async () => {
+    ask({ [OTHER]: exists });
+    const { user } = await d.openDialog();
+    await user.click(d.rangeRadio());
+    await d.typeTimes('0:10:00', '0:20:00');
+    await user.click(await d.ready(START));
+    await waitFor(() => expect(once()).toBeInTheDocument());
+    await user.click(await d.ready(START));
+    await waitFor(() => expect(d.enqueued()).toHaveLength(1));
+    await waitFor(() => expect(folderRow()).toHaveAccessibleName(t('download.folder.a11y', { path: DEFAULT })));
+
+    d.on('pick_folder', () => '/새 폴더');
+    await user.click(folderRow());
+    await d.typeTimes('0:30:00', '0:40:00');
+    await user.click(await d.ready(START));
+    await waitFor(() => expect(d.enqueued()).toHaveLength(2));
+    expect(folderRow()).toHaveAccessibleName(t('download.folder.a11y', { path: '/새 폴더' }));
+  });
+
+  it('폴더를 고르는 사이 창이 사라졌으면(로그아웃) 넣지 않는다', async () => {
+    ask();
+    let give!: (v: string | null) => void;
+    d.on('pick_folder', () => new Promise((ok) => (give = ok)));
+    const { user } = await d.openDialog();
+    await user.click(await d.ready());
+    await waitFor(() => expect(d.sent('pick_folder')).toHaveLength(1));
+    download.close({ quiet: true });
+    give(OTHER);
+    await wait();
+    expect(d.enqueued()).toEqual([]);
+    expect(d.sent('update_settings')).toEqual([]);
   });
 
   it('묻는 창은 지난번에 고른 폴더에서 시작한다', async () => {
@@ -741,6 +923,35 @@ describe('이미 다운로드한 것', () => {
     await d.openDialog(view);
     await waitFor(() => expect(d.wholeRadio()).toBeChecked());
     expect(screen.queryByRole('button', { name: new RegExp(revealLabel('linux')) })).toBeNull();
+  });
+});
+
+describe('창이 떠 있는 동안 바뀐 기록', () => {
+  it('고르던 쪽이 저절로 넘어가지 않는다: 받던 것이 끝나도, 파일을 다시 확인해도', async () => {
+    const view = d.fresh();
+    const { user } = await d.openDialog(view);
+    await d.ready();
+    await user.click(nameRow());
+    library.records = [libraryRecord(1, { content: view.content })];
+    await screen.findByText(t('download.had', { quality: '1080p' }));
+    await waitFor(() => expect(library.fileState(1)).not.toBeUndefined());
+    await wait(20);
+    expect(d.wholeRadio()).toBeChecked();
+    expect(nameArea()).toBeInTheDocument();
+  });
+
+  it('파일이 있는지 늦게 알아도(느린 드라이브) 그사이 무엇이든 고쳤으면 그대로 둔다', async () => {
+    const view = d.fresh();
+    library.records = [libraryRecord(91, { content: view.content })];
+    let give!: (v: unknown) => void;
+    d.on('check_library_files', () => new Promise((ok) => (give = ok)));
+    const { user } = await d.openDialog(view);
+    expect(d.rangeRadio()).toBeChecked();
+    await pickQuality(user, 1);
+    give([{ id: 91, state: 'missing' }]);
+    await waitFor(() => expect(library.fileState(91)).toBe('missing'));
+    await wait(20);
+    expect(d.rangeRadio()).toBeChecked();
   });
 });
 

@@ -4,6 +4,7 @@
   import { tick } from 'svelte';
   import type { NameChange } from '../../bindings';
   import { t } from '../../copy/ko';
+  import { cleanName } from '../../download/rules';
   import { BLOCK_REASON_ID } from '../../receive';
   import { modKey } from '../../stores/ui.svelte';
   import Button from '../ui/Button.svelte';
@@ -48,12 +49,6 @@
     box?.scrollIntoView?.({ block: 'nearest' });
   }
 
-  /** 줄바꿈은 빈칸으로, 끝에 적은 확장자는 뗀다 */
-  function clean(text: string): string {
-    const one = text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
-    return one.toLowerCase().endsWith(ext) ? one.slice(0, -ext.length).trimEnd() : one;
-  }
-
   async function shut(focus: boolean) {
     open = false;
     if (!focus) return;
@@ -64,7 +59,7 @@
   /** 저장한다. 이름이 비었으면 칸을 남긴다 */
   export function save(focus = false): boolean {
     if (!open) return true;
-    const next = clean(value);
+    const next = cleanName(value, ext);
     value = next;
     if (!next) return false;
     void shut(focus);

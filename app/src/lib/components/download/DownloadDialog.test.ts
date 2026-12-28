@@ -112,6 +112,16 @@ describe('실패', () => {
     expect(d.dialog()).toContainElement(document.activeElement as HTMLElement);
   });
 
+  it('제목을 모르는 채 [다시 시도]를 눌러도 초점이 창 안에 남는다', async () => {
+    const user = await fromCard();
+    deny(d.appError('network'));
+    await user.click(await screen.findByRole('button', { name: t('action.retry') }));
+    await waitFor(() => expect(screen.getByText(t('resolve.loading'))).toBeInTheDocument());
+    await tick();
+    await new Promise((ok) => setTimeout(ok));
+    expect(d.dialog()).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it('다시 시도할 수 없는 오류면 [닫기]만 있다', async () => {
     await fromCard();
     deny(d.appError('encrypted'));
@@ -154,6 +164,15 @@ describe('Esc', () => {
     await fireEvent.keyDown(document.activeElement!, { key: 'Escape', isComposing: true });
     expect(download.phase).toBe('ready');
     await user.keyboard('{Escape}');
+    expect(download.phase).toBe('closed');
+  });
+
+  it('[취소]는 차례를 밟지 않는다: 이름 칸이 열려 있어도 한 번에 닫는다', async () => {
+    const { user } = await d.openDialog();
+    await d.ready();
+    await user.click(screen.getByRole('button', { name: /^파일 이름 .*, 고치기$/ }));
+    await user.clear(screen.getByRole('textbox', { name: t('filename.label') }));
+    await user.click(cancel());
     expect(download.phase).toBe('closed');
   });
 

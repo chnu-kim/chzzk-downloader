@@ -73,8 +73,8 @@ export class DownloadStore {
   /** 닫힌 창이 초점을 돌려줄 곳. null이면 옮기지 않는다 */
   #return: { opener: HTMLElement | null; job?: number } | null = null;
 
-  /** 사람이 쪽을 골랐거나 무엇을 넣었다: 이제 스스로 바꾸지 않는다 */
-  #chose = false;
+  /** 쪽이 정해졌다: 사람이 골랐거나, 무엇을 넣었거나, 받은 파일이 있는지까지 알고 골랐다. 이제 스스로 바꾸지 않는다 */
+  #settled = false;
 
   /** 지금 영상의 초안 */
   get draft(): DownloadDraft | null {
@@ -103,24 +103,37 @@ export class DownloadStore {
     return this.target && s.kind === 'error' ? this.#load(s.url) : Promise.resolve();
   }
 
+  /** 사람이 무엇이든 고쳤다: 고른 쪽은 이제 그대로다 */
+  settle() {
+    this.#settled = true;
+  }
+
   setMode(mode: DownloadMode) {
     if (!this.view || (mode === 'range' && !rangeCapable(this.view))) return;
-    this.#chose = true;
+    this.#settled = true;
     this.mode = mode;
   }
 
-  /** 받은 파일이 있는지 늦게 알았을 때 처음 고른 쪽을 다시 정한다. 사람이 고른 뒤에는 바꾸지 않는다 */
+  /**
+   * 받은 파일이 있는지 늦게 알았을 때 처음 고른 쪽을 다시 정한다. 한 번 정해지면 바꾸지 않는다:
+   * 창이 떠 있는 동안 받던 것이 끝나거나 드라이브가 빠져도 고르던 화면이 넘어가지 않는다
+   */
   reguess() {
-    if (!this.#chose) this.#start();
+    if (!this.#settled) this.#start();
   }
 
   /** 목록에 넣었다. 구간은 이어서 더 넣을 수 있게 창을 남긴다 */
   added(mode: DownloadMode) {
     this.enqueuedCount += 1;
-    this.#chose = true;
+    this.#settled = true;
     if (mode === 'range' || !this.target) return;
     this.#drafts.delete(this.target.key);
     this.#close('enqueue', {});
+  }
+
+  /** 닫힌 창이 넣던 것이 들어갔다. 그 영상을 다시 열어 고르고 있으면 그 값은 둔다 */
+  forget(key: string) {
+    if (this.target?.key !== key) this.#drafts.delete(key);
   }
 
   close(opts: CloseOptions = {}) {
@@ -149,7 +162,7 @@ export class DownloadStore {
     this.target = { key: contentKey(ref), ref, opener };
     this.preview = lookUp(ref);
     this.mode = 'whole';
-    this.#chose = false;
+    this.#settled = false;
     this.selection = null;
     this.enqueuedCount = 0;
     this.lastClose = null;
@@ -164,7 +177,10 @@ export class DownloadStore {
 
   #start() {
     const { target, view } = this;
-    if (target && view) this.mode = initialMode(view, this.draft, library.byContent(target.ref), (id) => library.fileState(id));
+    if (!target || !view) return;
+    const records = library.byContent(target.ref);
+    this.mode = initialMode(view, this.draft, records, (id) => library.fileState(id));
+    this.#settled = records.every((r) => library.fileState(r.id) !== null);
   }
 
   #close(why: 'cancel' | 'enqueue', { quiet = false, job }: CloseOptions) {

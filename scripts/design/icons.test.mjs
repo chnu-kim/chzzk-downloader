@@ -268,3 +268,12 @@ test('저장소: check(ROOT)가 던지지 않고 위반 레코드가 계약 모�
   }
   assert.deepEqual(validateAllow({ entries: toEntries(v) }), []);
 });
+
+test('DI4: 조각 파일의 값도 읽는다(키가 달라도 보이는 글자가 같으면 같은 동작)', () => {
+  const v = run({
+    'app/src/lib/copy/home.ts': "export const homeCopy = { 'card.dismiss': '닫기' } as const;\n",
+    'app/src/lib/components/a/A.svelte': BTN('x', 'card.dismiss'),
+    'app/src/lib/components/a/B.svelte': BTN('x', 'common.close'),
+  });
+  assert.ok(!has(v, 'DI4'));
+});

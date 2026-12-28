@@ -719,6 +719,23 @@ async fn a_removed_record_does_not_return_from_unrecorded() {
     assert!(app.list_library().unwrap().is_empty());
 }
 
+/// 그림을 남겨 두었는지는 열 때 한 번 읽어 둔다: 작업 목록을 만들 때 디스크를 보지 않는다(작업 상태 잠금 안이다).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn job_thumbnails_do_not_touch_the_disk() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let kept = keep_thumbnail(t.path());
+    let file = t.path().join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let app = open_with_completed(t.path(), &server, &file);
+    app.wait_opening_check();
+    std::fs::remove_dir_all(kept).unwrap();
+    assert_eq!(
+        app.manager.list()[0].thumb.as_deref(),
+        Some("thumb://localhost/v/1")
+    );
+}
+
 /// 받은 기록 command의 앱 몸통: 목록 모양, 없는 번호, 파일 확인 상한, 열 대상.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn library_commands_read_the_record() {

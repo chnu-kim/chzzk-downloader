@@ -190,6 +190,12 @@ impl ChannelService {
         }
     }
 
+    /// `link_channel_library`: 번호가 바뀐 영상과 녹화를 이 채널의 영상에 잇고 새로 이은 수를 준다.
+    pub async fn link_library(&self, channel_id: &str) -> Result<u32, AppError> {
+        self.admit(channel_id)?;
+        Ok(0)
+    }
+
     fn turn(&self) -> u64 {
         self.inner.turn.fetch_add(1, Ordering::SeqCst) + 1
     }

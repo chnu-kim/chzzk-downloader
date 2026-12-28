@@ -15,7 +15,8 @@ use chzzk_shell::dto::{
     AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, ChannelClipsDto,
     ChannelLiveStatusDto, ChannelVideosDto, CrashReportDecision, CrashReportResolved, EditorsDto,
     EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent,
-    LegacyImportDto, MyChannelDto, OnExisting, OutputCheck, ResolvedDto, SettingsDto,
+    LegacyImportDto, LibraryFileDto, LibraryRecordDto, LibraryRemoveStage, MyChannelDto,
+    OnExisting, OutputCheck, RelinkResultDto, ResolvedDto, ScanResultDto, SettingsDto,
     SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WatchOpenDto,
     WebPage,
 };
@@ -394,7 +395,11 @@ pub async fn reveal_output<R: Runtime>(
     state: State<'_, App>,
     id: JobId,
 ) -> Res<()> {
-    let r = match state.reveal_target(id)? {
+    open_reveal(&app, state.reveal_target(id)?)
+}
+
+fn open_reveal<R: Runtime>(app: &AppHandle<R>, target: Reveal) -> Res<()> {
+    let r = match target {
         Reveal::Item(p) => app.opener().reveal_item_in_dir(p),
         Reveal::Folder(p) => app.opener().open_path(p.to_string_lossy(), None::<&str>),
     };
@@ -517,6 +522,76 @@ pub async fn channel_live_status(
     channel_id: String,
 ) -> Res<ChannelLiveStatusDto> {
     state.channels.live_status(&channel_id).await
+}
+
+/// 받은 기록 전부, 최근 것부터(channel-library.md §5.1)
+#[tauri::command]
+pub async fn list_library(state: State<'_, App>) -> Res<Vec<LibraryRecordDto>> {
+    state.list_library()
+}
+
+/// 받은 기록 지우기의 한 단계. 파일은 지우지 않고, 없는 번호도 성공이다
+#[tauri::command]
+pub async fn remove_library_record(
+    state: State<'_, App>,
+    id: u64,
+    stage: LibraryRemoveStage,
+) -> Res<()> {
+    state.library_remove(id, stage).await
+}
+
+/// 받은 파일이 지금 있는지(한 번에 200개까지)
+#[tauri::command]
+pub async fn check_library_files(state: State<'_, App>, ids: Vec<u64>) -> Res<Vec<LibraryFileDto>> {
+    state.check_library_files(&ids)
+}
+
+/// 옮긴 파일을 기록에 다시 잇는다. 고르기를 취소하면 `null`이다. 아직 고르는 창을 열지 않고 취소로 답한다
+#[tauri::command]
+pub async fn relink_library_file(
+    state: State<'_, App>,
+    id: u64,
+    title: String,
+) -> Res<Option<RelinkResultDto>> {
+    state.library_record(id)?;
+    drop(title);
+    Ok(None)
+}
+
+/// 폴더에서 예전에 받은 파일을 찾는다. 고르기를 취소하면 `null`이다. 아직 고르는 창을 열지 않고 취소로 답한다
+#[tauri::command]
+pub async fn scan_library_folder(title: String) -> Res<Option<ScanResultDto>> {
+    drop(title);
+    Ok(None)
+}
+
+/// 받은 기록의 파일을 연다. 경로는 기록에 있는 것만 쓴다
+#[tauri::command]
+pub async fn open_library_file<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    id: u64,
+) -> Res<()> {
+    let path = state.library_open_target(id)?;
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| internal("파일 열기", e))
+}
+
+/// 받은 기록의 파일을 탐색기에서 보인다. 파일이 없으면 폴더를 연다
+#[tauri::command]
+pub async fn reveal_library_file<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    id: u64,
+) -> Res<()> {
+    open_reveal(&app, state.library_reveal_target(id)?)
+}
+
+/// 번호가 바뀐 영상과 녹화를 이 채널의 영상에 잇는다. 새로 이은 수를 준다
+#[tauri::command]
+pub async fn link_channel_library(state: State<'_, App>, channel_id: String) -> Res<u32> {
+    state.channels.link_library(&channel_id).await
 }
 
 #[tauri::command]

@@ -24,14 +24,15 @@ use crate::auth::{
 use crate::channels::ChannelService;
 use crate::dto::{
     AppFolder, AppInfo, AuthStatusDto, EditorsDto, EnqueueRequest, Features,
-    FileNameTemplatePreview, HelpId, InviteDto, JobDto, MyChannelDto, OnExisting, OutputCheck,
-    ResolvedDto, SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto,
-    UpdateInstallDto, WebPage,
+    FileNameTemplatePreview, HelpId, InviteDto, JobDto, LibraryFileDto, LibraryFileState,
+    LibraryRecordDto, LibraryRemoveStage, MyChannelDto, OnExisting, OutputCheck, ResolvedDto,
+    SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
+    WebPage,
 };
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
 use crate::jobs::JobStore;
-use crate::library::Library;
+use crate::library::{Library, LibraryRecord};
 use crate::manager::{DownloadManager, JobMoment, ManagerConfig, StartCheck};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
@@ -192,6 +193,9 @@ pub struct ChatCheck {
     /// 없으면 지금 설정 `chatSubtitle`
     pub subtitle: Option<SubtitleFormat>,
 }
+
+/// `check_library_files`가 한 번에 받는 기록 수.
+pub const MAX_FILE_CHECKS: usize = 200;
 
 /// `reveal_output`이 보여 줄 것.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -637,6 +641,67 @@ impl App {
             .resume_checked(id, restart, same_content(content, owner))
     }
 
+    /// `list_library`: 받은 기록 전부, 최근 것부터.
+    pub fn list_library(&self) -> Result<Vec<LibraryRecordDto>, AppError> {
+        let mut out: Vec<LibraryRecordDto> = self
+            .manager
+            .library()
+            .map(|l| l.records())
+            .unwrap_or_default()
+            .iter()
+            .map(|r| LibraryRecordDto::from(&**r))
+            .collect();
+        out.sort_by_key(|r| std::cmp::Reverse((r.finished_at, r.id)));
+        Ok(out)
+    }
+
+    /// `remove_library_record`. 지금은 `commit`만 기록을 바꾸고, 나머지 둘은 아무것도 하지 않는다.
+    pub async fn library_remove(&self, id: u64, stage: LibraryRemoveStage) -> Result<(), AppError> {
+        match stage {
+            LibraryRemoveStage::Hold | LibraryRemoveStage::Undo => Ok(()),
+            LibraryRemoveStage::Commit => self.remove_library_record(id).await,
+        }
+    }
+
+    /// `check_library_files`. 아직 파일을 보지 않으므로 모두 `unknown`이다.
+    pub fn check_library_files(&self, ids: &[u64]) -> Result<Vec<LibraryFileDto>, AppError> {
+        if ids.len() > MAX_FILE_CHECKS {
+            return Err(AppError::invalid_input(format!(
+                "파일은 한 번에 {MAX_FILE_CHECKS}개까지 확인합니다"
+            )));
+        }
+        Ok(ids
+            .iter()
+            .map(|&id| LibraryFileDto {
+                id,
+                state: LibraryFileState::Unknown,
+            })
+            .collect())
+    }
+
+    /// 번호로 찾은 받은 기록. 없으면 `invalidInput`이다.
+    pub fn library_record(&self, id: u64) -> Result<Arc<LibraryRecord>, AppError> {
+        self.manager
+            .library()
+            .and_then(|l| l.records().into_iter().find(|r| r.id == id))
+            .ok_or_else(|| AppError::invalid_input("없는 기록입니다"))
+    }
+
+    /// `open_library_file`이 열 파일. 없으면 `fileMissing`이다.
+    pub fn library_open_target(&self, id: u64) -> Result<PathBuf, AppError> {
+        let path = self.library_record(id)?.output.clone();
+        if path.is_file() {
+            Ok(path)
+        } else {
+            Err(AppError::file_missing(&path))
+        }
+    }
+
+    /// `reveal_library_file`: 파일이 있으면 파일을, 없으면 폴더를 보여 준다. 폴더도 없으면 `fileMissing`(폴더 경로).
+    pub fn library_reveal_target(&self, id: u64) -> Result<Reveal, AppError> {
+        reveal(self.library_record(id)?.output.clone())
+    }
+
     /// 받은 기록 하나를 지운다(파일은 그대로 둔다). 없는 번호면 아무것도 하지 않는다.
     ///
     /// 이 파일을 만든 완료 작업도 목록에서 뺀다. 남겨 두면 다음 시작이 목록에서 빠진 기록을 채우며 되살린다.
@@ -683,16 +748,22 @@ impl App {
     /// `open_target`과 같이 본 결과를 적는다: `Reveal::Item`이면 `missing = false`, `Reveal::Folder`·폴더 없음이면 `missing = true`(DC-55 (4)).
     pub fn reveal_target(&self, id: JobId) -> Result<Reveal, AppError> {
         let (path, _) = self.manager.output_of(id)?;
-        if path.is_file() {
-            self.manager.set_missing(id, false);
-            return Ok(Reveal::Item(path));
-        }
-        self.manager.set_missing(id, true);
-        match path.parent() {
-            Some(dir) if dir.is_dir() => Ok(Reveal::Folder(dir.to_path_buf())),
-            Some(dir) => Err(AppError::file_missing(dir)),
-            None => Err(AppError::file_missing(&path)),
-        }
+        let r = reveal(path);
+        self.manager
+            .set_missing(id, !matches!(r, Ok(Reveal::Item(_))));
+        r
+    }
+}
+
+/// 파일이 있으면 파일을, 없으면 폴더를. 폴더도 없으면 `fileMissing`(폴더 경로)
+fn reveal(path: PathBuf) -> Result<Reveal, AppError> {
+    if path.is_file() {
+        return Ok(Reveal::Item(path));
+    }
+    match path.parent() {
+        Some(dir) if dir.is_dir() => Ok(Reveal::Folder(dir.to_path_buf())),
+        Some(dir) => Err(AppError::file_missing(dir)),
+        None => Err(AppError::file_missing(&path)),
     }
 }
 

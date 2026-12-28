@@ -47,6 +47,11 @@ function job(id: number, over: Partial<JobDto> = {}): JobDto {
     liveEnd: null,
     chat: null,
     scheduledAt: null,
+    content: { kind: 'video', videoNo: id },
+    liveId: null,
+    thumb: null,
+    broadcastAt: null,
+    recordingStartedAt: null,
     ...over,
   };
 }

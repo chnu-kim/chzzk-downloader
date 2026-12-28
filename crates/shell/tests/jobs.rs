@@ -263,6 +263,25 @@ fn to_request_mirrors_record() {
     assert_eq!(concurrency(200).get(), 8);
 }
 
+/// 카드·녹화 목록이 쓰는 값은 작업에 적힌 그대로 간다.
+#[test]
+fn to_dto_carries_content_and_broadcast_facts() {
+    let mut r = record(7, JobStatus::Completed);
+    let d = r.to_dto(None);
+    assert_eq!(d.content, ContentRef::Video { video_no: 7 });
+    assert_eq!(
+        (d.live_id, d.broadcast_at, d.recording_started_at, d.thumb),
+        (None, None, None, None)
+    );
+    r.facts.live_id = Some(5);
+    r.facts.live_open_date = Some("2026-01-02 21:00:00".into());
+    r.recording_started_at = Some(1_759_650_000);
+    let d = r.to_dto(None);
+    assert_eq!(d.live_id, Some(5));
+    assert_eq!(d.broadcast_at.as_deref(), Some("2026-01-02 21:00:00"));
+    assert_eq!(d.recording_started_at, Some(1_759_650_000));
+}
+
 #[test]
 fn to_dto_carries_runtime_fields() {
     let mut r = record(3, JobStatus::Completed);

@@ -10,7 +10,10 @@ use chzzk_core::{
     ClientConfig, ContentRef, Endpoints, PlaybackKind, RetryPolicy, TextScale, Theme,
 };
 use chzzk_shell::app::Reveal;
-use chzzk_shell::dto::{AppFolder, JobStatus, Nullable, SettingsPatch};
+use chzzk_shell::dto::{
+    AppFolder, JobStatus, LibraryFileState, LibraryOriginDto, LibraryRemoveStage, Nullable,
+    SettingsPatch,
+};
 use chzzk_shell::dto::{HelpId, WebPage};
 use chzzk_shell::services::AppPaths;
 use chzzk_shell::{App, AuthSetup, ErrorCode, ErrorPayload, JobId, WorkerBase};
@@ -590,6 +593,71 @@ async fn removed_library_record_does_not_come_back() {
     let app = open(t.path(), &server);
     assert!(records(&app).is_empty());
     assert!(file.is_file());
+}
+
+/// 받은 기록 command의 앱 몸통: 목록 모양, 없는 번호, 파일 확인 상한, 열 대상.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn library_commands_read_the_record() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let file = t.path().join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let app = open_with_completed(t.path(), &server, &file);
+    let list = app.list_library().unwrap();
+    assert_eq!(list.len(), 1);
+    let r = &list[0];
+    assert_eq!(r.job_id, Some(1));
+    assert_eq!(r.origin, LibraryOriginDto::Downloaded);
+    assert_eq!(r.output, file.to_string_lossy());
+    let id = r.id;
+
+    // 파일을 아직 보지 않는다: 모른다고 답한다(있다고도 없다고도 하지 않는다)
+    let files = app.check_library_files(&[id]).unwrap();
+    assert_eq!(files[0].id, id);
+    assert_eq!(files[0].state, LibraryFileState::Unknown);
+    assert!(app.check_library_files(&vec![id; 200]).is_ok());
+    assert_eq!(
+        app.check_library_files(&vec![id; 201]).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+
+    assert_eq!(app.library_open_target(id).unwrap(), file);
+    assert_eq!(
+        app.library_reveal_target(id).unwrap(),
+        Reveal::Item(file.clone())
+    );
+    assert_eq!(
+        app.library_open_target(id + 1).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    assert_eq!(
+        app.library_reveal_target(id + 1).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        app.library_open_target(id).unwrap_err().code,
+        ErrorCode::FileMissing
+    );
+    assert_eq!(
+        app.library_reveal_target(id).unwrap(),
+        Reveal::Folder(t.path().to_path_buf())
+    );
+
+    // 지우기는 commit에서만 디스크에 닿는다
+    for stage in [LibraryRemoveStage::Hold, LibraryRemoveStage::Undo] {
+        app.library_remove(id, stage).await.unwrap();
+        assert_eq!(app.manager.library().unwrap().records().len(), 1);
+        assert_eq!(app.manager.list().len(), 1);
+    }
+    app.library_remove(id, LibraryRemoveStage::Commit)
+        .await
+        .unwrap();
+    assert!(app.list_library().unwrap().is_empty());
+    assert!(app.manager.list().is_empty());
+    app.library_remove(id, LibraryRemoveStage::Commit)
+        .await
+        .unwrap();
 }
 
 /// UI 개편 DC-55 (4) · T55.3: [열기]가 파일 없음이면 그 행을 곧바로 "완료 · 파일 없음"(missing true + 작업 이벤트 1회),

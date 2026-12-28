@@ -98,6 +98,8 @@ export const SETTINGS_REPORT_CLASS = {
   lastAskFolder: 'deny',
   // 시간대별 속도 제한은 켬 여부·시간대 안 값만 싣고 시작·끝 시각은 뺀다(DC-F7.14·F3.10)
   rateWindow: 'derived',
+  guide: 'allow',
+  guideTipSeen: 'allow',
 } as const satisfies SettingsReportTable;
 
 type KeysOf<C extends SettingsReportClass> = {

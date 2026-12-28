@@ -6,7 +6,7 @@ import type { PlaybackKind } from "./PlaybackKind";
 import type { QualityDto } from "./QualityDto";
 
 /**
- * `resolve` 결과. 서명 URL은 없다.
+ * `resolve` 결과. 서명 URL은 없다. `Debug`는 그림 주소를 찍지 않는다.
  */
 export type ResolvedDto = { 
 /**
@@ -24,4 +24,8 @@ defaultQualityIndex: number,
 /**
  * 파일 이름 규칙(기본은 `default_filename`)으로 만든 이름에서 `.mp4`를 뗀 것
  */
-suggestedFileName: string, ownership: Ownership, };
+suggestedFileName: string, ownership: Ownership, 
+/**
+ * `<img>`가 읽을 앱 전용 주소. 그림이 없으면 `null`
+ */
+thumb: string | null, };

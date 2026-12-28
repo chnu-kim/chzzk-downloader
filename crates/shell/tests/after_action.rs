@@ -581,6 +581,9 @@ fn settings_snapshot_has_no_after_action_key() {
         "lastQualityLabel",
         "lastUrl",
         "recentVods",
+        // 처음 안내(카드에 답했는가·닉네임 말풍선을 봤는가)
+        "guide",
+        "guideTipSeen",
         "segmentConcurrency",
         "maxParallelDownloads",
         "autoResumeInterrupted",
@@ -909,6 +912,11 @@ fn job_view_from_dto_reads_status_and_chat() {
     use chzzk_shell::chat::{ChatStateDto, SubtitleFormatTs};
     use chzzk_shell::dto::{ContentKindDto, JobDto, OnExisting};
     let mut dto = JobDto {
+        content: chzzk_core::ContentRef::Video { video_no: 123 },
+        live_id: None,
+        thumb: None,
+        broadcast_at: None,
+        recording_started_at: None,
         scheduled_at: None,
         id: JobId(41),
         url: "https://chzzk.naver.com/video/123".into(),

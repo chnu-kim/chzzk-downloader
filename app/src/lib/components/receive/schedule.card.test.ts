@@ -72,6 +72,8 @@ const settingsDto: SettingsDto = {
   askDownloadFolder: false,
   lastAskFolder: null,
   rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
+  guide: 'done',
+  guideTipSeen: true,
 };
 
 /** 합성 지금: 2026-12-19 14:20(로컬). Date만 고정하고 타이머는 진짜다(디바운스·userEvent) */

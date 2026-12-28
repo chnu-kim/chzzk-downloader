@@ -32,8 +32,9 @@ use chzzk_core::{
 
 use crate::backend::Backend;
 use crate::dto::{
-    EnqueueRequest, FileNameTemplatePreview, JobDto, LegacyCandidate, LegacyImportDto, Nullable,
-    RateWindowDto, RateWindowPatch, RecentVodDto, ResolvedDto, SettingsDto, SettingsPatch,
+    EnqueueRequest, FileNameTemplatePreview, GuideState, JobDto, LegacyCandidate, LegacyImportDto,
+    Nullable, RateWindowDto, RateWindowPatch, RecentVodDto, ResolvedDto, SettingsDto,
+    SettingsPatch,
 };
 use crate::error::AppError;
 use crate::jobs::ContentFacts;
@@ -379,6 +380,9 @@ impl SettingsService {
         _ops: &MutexGuard<'_, ()>,
         patch: SettingsPatch,
     ) -> Result<SettingsDto, AppError> {
+        if patch.guide_tip_seen == Some(false) {
+            return Err(AppError::invalid_input("안내를 다시 켤 수 없습니다"));
+        }
         let folder = match patch.download_folder {
             Nullable::Keep => None,
             Nullable::Clear => Some(None),
@@ -883,6 +887,9 @@ impl SettingsService {
             ask_download_folder: s.ask_download_folder,
             last_ask_folder: s.last_ask_folder.as_deref().map(path_string),
             rate_window: RateWindowDto::from(&s.rate_window),
+            // 저장할 자리가 생기기 전까지는 안내를 띄우지 않는 값이다
+            guide: GuideState::Done,
+            guide_tip_seen: true,
         }
     }
 

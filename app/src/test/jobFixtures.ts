@@ -1,5 +1,5 @@
 // 다운로드 목록 테스트용 DTO.
-import type { AppError, AuthStatusDto, JobDto, ProgressDto } from '../lib/bindings';
+import type { AppError, AuthStatusDto, ContentRef, JobDto, ProgressDto } from '../lib/bindings';
 
 export function prog(over: Partial<ProgressDto> = {}): ProgressDto {
   return {
@@ -50,6 +50,13 @@ export function liveProg(over: Partial<ProgressDto> = {}): ProgressDto {
   });
 }
 
+/** 작업 종류에 맞는 합성 컨텐츠(번호 = 작업 번호) */
+function contentOf(id: number, over: Partial<JobDto>): ContentRef {
+  if (over.kind === 'clip') return { kind: 'clip', clipId: `clip${id}` };
+  if (over.kind === 'live' || over.playbackKind === 'live') return { kind: 'live', channelId: over.channelId ?? MY_CHANNEL_ID };
+  return { kind: 'video', videoNo: id };
+}
+
 export function job(id: number, over: Partial<JobDto> = {}): JobDto {
   return {
     id,
@@ -76,6 +83,11 @@ export function job(id: number, over: Partial<JobDto> = {}): JobDto {
     range: null,
     liveEnd: null,
     chat: null,
+    content: contentOf(id, over),
+    liveId: null,
+    thumb: null,
+    broadcastAt: null,
+    recordingStartedAt: null,
     ...over,
   };
 }

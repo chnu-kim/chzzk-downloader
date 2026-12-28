@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use chzzk_core::settings::MIN_RATE_LIMIT_BPS;
 use chzzk_core::{ClientConfig, ContentRef, PlaybackKind, RecentKind, TextScale, Theme};
-use chzzk_shell::dto::{Nullable, RateWindowDto, RateWindowPatch, SettingsPatch};
+use chzzk_shell::dto::{
+    GuideAnswer, GuideState, Nullable, RateWindowDto, RateWindowPatch, SettingsPatch,
+};
 use chzzk_shell::services::{
     AppPaths, DEFAULT_FOLDER_NAME, LEGACY_FOLDER_NAME, SettingsService, default_download_folder,
     enqueue,
@@ -631,6 +633,28 @@ fn relative_download_folder_stays_invalid_input() {
         .update(SettingsPatch {
             download_folder: Nullable::Set("상대/폴더".into()),
             ..patch()
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// 처음 안내의 답은 받기만 하고 되돌리지 않는다.
+#[test]
+fn guide_patch_is_one_way() {
+    let t = TempDir::new().unwrap();
+    let s = SettingsService::open(&paths(t.path()), ClientConfig::default(), None).unwrap();
+    let dto = s
+        .update(SettingsPatch {
+            guide: Some(GuideAnswer::Done),
+            guide_tip_seen: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!((dto.guide, dto.guide_tip_seen), (GuideState::Done, true));
+    let e = s
+        .update(SettingsPatch {
+            guide_tip_seen: Some(false),
+            ..Default::default()
         })
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);

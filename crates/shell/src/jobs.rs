@@ -251,6 +251,11 @@ impl JobRecord {
             live_end: self.live_end,
             chat: self.chat.as_ref().map(ChatState::to_dto),
             scheduled_at: self.scheduled_at,
+            content: self.content.clone(),
+            live_id: self.facts.live_id,
+            thumb: None,
+            broadcast_at: self.facts.live_open_date.clone(),
+            recording_started_at: self.recording_started_at,
         }
     }
 

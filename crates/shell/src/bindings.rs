@@ -16,7 +16,8 @@ use crate::dto::{
     ChannelLiveStatusDto, ChannelVideosDto, CloseRequestedPayload, CompletionBatchDto,
     CrashReportDecision, CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest,
     FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, KeepAwakePayload,
-    LegacyImportDto, MyChannelDto, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch,
+    LegacyImportDto, LibraryFileDto, LibraryRecordDto, LibraryRemoveStage, MyChannelDto,
+    OutputCheck, RelinkResultDto, ResolvedDto, ScanResultDto, SettingsDto, SettingsPatch,
     UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent, WatchOpenDto, WebPage,
     WindowFocusPayload,
 };
@@ -79,6 +80,11 @@ pub fn export(dir: &Path) -> io::Result<()> {
     ChannelVideosDto::export_all(&cfg).map_err(ts_err)?;
     ChannelClipsDto::export_all(&cfg).map_err(ts_err)?;
     ChannelLiveStatusDto::export_all(&cfg).map_err(ts_err)?;
+    LibraryRecordDto::export_all(&cfg).map_err(ts_err)?;
+    LibraryRemoveStage::export_all(&cfg).map_err(ts_err)?;
+    LibraryFileDto::export_all(&cfg).map_err(ts_err)?;
+    RelinkResultDto::export_all(&cfg).map_err(ts_err)?;
+    ScanResultDto::export_all(&cfg).map_err(ts_err)?;
     AfterActionChoice::export_all(&cfg).map_err(ts_err)?;
     AfterActionDto::export_all(&cfg).map_err(ts_err)?;
 

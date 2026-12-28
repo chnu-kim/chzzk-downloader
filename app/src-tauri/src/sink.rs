@@ -399,6 +399,11 @@ mod tests {
 
     fn job(status: JobStatus) -> JobDto {
         JobDto {
+            content: chzzk_core::ContentRef::Video { video_no: 1 },
+            live_id: None,
+            thumb: None,
+            broadcast_at: None,
+            recording_started_at: None,
             scheduled_at: None,
             id: JobId(1),
             url: "https://chzzk.naver.com/video/1".into(),

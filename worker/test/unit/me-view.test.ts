@@ -80,11 +80,11 @@ describe("내 정보 지우기 메일", () => {
 
 
 describe("내 계정 화면(2026-12-25 재설계)", () => {
-  it("비로그인: 한 줄 → 약관 한 줄 → 폼 → 처리방침 순서, 채움 버튼은 로그인 하나, noindex·OG 없음", async () => {
+  it("비로그인: 제목 → 약관 한 줄 → 폼 → 처리방침 순서, 채움 버튼은 로그인 하나, noindex·OG 없음", async () => {
     const res = renderMe(CONFIG, anon);
     expect([res.status, res.headers.get("X-Robots-Tag")]).toEqual([200, "noindex"]);
     const t = await res.text();
-    const order = [`<h1>${COPY.accountTitle}</h1>`, COPY.meLead, 'href="/terms"', 'action="/auth/web/start"', '<p class="meta privacy-link"><a href="/privacy">'].map((x) => t.indexOf(x));
+    const order = [`<h1>${COPY.accountTitle}</h1>`, 'href="/terms"', 'action="/auth/web/start"', '<p class="meta privacy-link"><a href="/privacy">'].map((x) => t.indexOf(x));
     expect(order.every((i) => i > -1)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
     expect(count(t, /btn-primary/g)).toBe(1);

@@ -8,6 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { COPY } from "../src/http/copy";
 import { renderDoc } from "../src/http/docs-view";
 import { DOCS } from "../src/http/docs.generated";
+import { renderMe } from "../src/http/me-view";
 import { config, ORIGIN, PAGES, READING_PAGES, serve } from "./pages";
 
 const require = createRequire(import.meta.url);
@@ -275,6 +276,18 @@ for (const width of [1280, 1024, 960, 390, 320]) {
     }
   });
 }
+
+// 약관 한 줄이 없는 시행 뒤에는 글이 짧다. 틀이 내용 폭으로 줄어 판이 250까지 좁아졌었다
+test("내 계정 로그인 판은 글이 짧아도 폭 400이고 버튼은 전폭 44다", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await serve(page, await renderMe(config, { now: Date.UTC(2027, 0, 5), nav: { kind: "anon" }, flash: null, member: null }));
+  await page.goto(ORIGIN + "/me");
+  const card = await page.locator(".auth-card").boundingBox();
+  const button = await page.locator(".auth-card .btn").boundingBox();
+  expect(card?.width).toBe(400);
+  expect(button?.width).toBe(334);
+  expect(button?.height).toBe(44);
+});
 
 test("페이지 목록은 마흔넷이고 이름이 겹치지 않는다", () => {
   expect(PAGES.length).toBe(44);

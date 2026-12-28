@@ -645,8 +645,10 @@ body:has(.auth-card) {
   flex-direction: column;
   min-height: 100vh;
 }
+/* 폭 100%: 세로 flex 안의 틀은 좌우 여백이 auto라 그냥 두면 내용 폭으로 줄어, 글이 짧은 판(내 계정)이 400보다 좁아진다 */
 .page-status:has(> .auth-card) {
   display: flex;
+  width: 100%;
   flex: 1 0 auto;
   flex-direction: column;
   justify-content: center;
@@ -1302,10 +1304,6 @@ form > * + * {
 }
 
 /* 로그인 폼 묶음(약관 한 줄, 큰 버튼, 처리방침 링크): 안쪽 간격 */
-.cta > * + * {
-  margin-top: var(--space-12);
-}
-
 /* ---------- 표 · 요약 · 코드 ---------- */
 
 .scroll {

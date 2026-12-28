@@ -39,6 +39,12 @@ export function parseKstWall(s: string | null | undefined): Wall | null {
   return { y, mo, d, h, mi };
 }
 
+/** `parseKstWall`과 같되 시각이 없는 날짜(`"YYYY-MM-DD"`, 받은 파일의 꼬리표)도 읽는다. 그때 시각은 0:00이다. */
+export function parseKstDay(s: string | null | undefined): Wall | null {
+  const day = s?.trim() ?? '';
+  return parseKstWall(/^\d{4}-\d{2}-\d{2}$/.test(day) ? `${day} 00:00` : day);
+}
+
 /** unix 초를 `offsetMin`(UTC와의 분 차이) 시간대의 벽시계로. */
 export function wallOf(unixSecs: number, offsetMin: number): Wall {
   const shifted = Math.floor(unixSecs) + offsetMin * 60;
@@ -64,6 +70,11 @@ export function formatDate(w: Wall): string {
 /** 날짜만: 같은 해 `10월 23일`, 다른 해 `2027년 1월 2일`(편집자 행·초대 기한) */
 export function formatMonthDay(w: Wall, now: Wall): string {
   return w.y === now.y ? `${w.mo}월 ${w.d}일` : `${w.y}년 ${w.mo}월 ${w.d}일`;
+}
+
+/** 카드의 짧은 날짜: 같은 해 `12. 24.`, 다른 해 `2025. 12. 24.` */
+export function formatShortDate(w: Wall, now: Wall): string {
+  return w.y === now.y ? `${w.mo}. ${w.d}.` : formatDate(w);
 }
 
 /** 12시간 `오후 9:00`(0시는 오전 12:00, 12시는 오후 12:00). 날짜 없는 시도 시각(`auth.reconnectFailed`의 `{time}`, DC-84 C-84-5) */

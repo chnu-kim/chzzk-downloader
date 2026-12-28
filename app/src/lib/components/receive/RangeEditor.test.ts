@@ -176,13 +176,13 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  ui.rangeEditorOpen = false;
+  ui.downloadOpen = false;
   ui.urlTarget = null;
   Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
 });
 
 describe('레이어(RE1)', () => {
-  it('열면 body 직속 dialog이고 다른 자식은 inert, 포커스는 제목(h1), ui.rangeEditorOpen은 true, watch_open은 0회', async () => {
+  it('열면 body 직속 dialog이고 다른 자식은 inert, 포커스는 제목(h1), ui.downloadOpen은 true, watch_open은 0회', async () => {
     const { container } = mount();
     const dlg = screen.getByRole('dialog', { name: t('rangeEditor.title') });
     expect(dlg).toHaveAttribute('aria-modal', 'true');
@@ -190,7 +190,7 @@ describe('레이어(RE1)', () => {
     expect(dlg).toHaveAttribute('tabindex', '-1');
     expect(container).toHaveAttribute('inert');
     expect(dlg).not.toHaveAttribute('inert');
-    expect(ui.rangeEditorOpen).toBe(true);
+    expect(ui.downloadOpen).toBe(true);
     await waitFor(() => expect(h1()).toHaveFocus());
     expect(h1()).toHaveAttribute('data-focus-container');
     expect(api.watchOpen).not.toHaveBeenCalled();
@@ -225,7 +225,7 @@ describe('레이어(RE1)', () => {
     await waitFor(() => expect(h1()).toHaveFocus()); // 포커스가 연 단추를 떠난 뒤에 닫는다
     unmount();
     expect(container).not.toHaveAttribute('inert');
-    expect(ui.rangeEditorOpen).toBe(false);
+    expect(ui.downloadOpen).toBe(false);
     expect(document.querySelector('.fullsheet')).toBeNull();
     expect(opener).toHaveFocus();
     opener.remove();

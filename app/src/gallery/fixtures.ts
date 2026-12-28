@@ -38,6 +38,9 @@ export const TITLE = {
   surface: '면과 행',
   toolbar: '툴바와 끌어 놓기',
   icons: '아이콘 시트',
+  choices: '탭·칩·줄 단추',
+  cards: '영상 카드',
+  windows: '큰 창과 말풍선',
 } as const;
 
 /** 상태 이름표(작은 글자) */
@@ -81,6 +84,13 @@ export const SELECT_OPTIONS = [
   { value: 'b', label: TEXT.long },
   { value: 'c', label: TEXT.unbroken },
   { value: 'd', label: '고를 수 없는 선택지', disabled: true },
+];
+
+/** 오른쪽에 덧붙는 글(예상 크기)이 있는 선택지 */
+export const SELECT_DETAIL_OPTIONS = [
+  { value: 'a', label: '1080p', detail: '약 2.1GB' },
+  { value: 'b', label: '720p', detail: '약 1.2GB' },
+  { value: 'c', label: '480p' },
 ];
 
 export const RADIO_OPTIONS = [
@@ -163,6 +173,13 @@ export const MENU = {
   label: '더 보기',
   text: '계정 메뉴',
   items: ['폴더 열기', '주소 복사', '목록에서 지우기', '지금은 쓸 수 없음'],
+  choosing: '고르는 메뉴',
+  group: '견본 채널',
+  channels: [
+    { id: 'a', label: '가온 견본 채널' },
+    { id: 'b', label: '이름이 아주 길어서 두 줄로 나뉘는 견본 채널이에요' },
+    { id: 'c', label: 'beta' },
+  ],
 } as const;
 
 export const PROGRESS = {
@@ -228,6 +245,9 @@ export const SECTIONS = [
   'empty',
   'surface',
   'toolbar',
+  'choices',
+  'cards',
+  'windows',
   'icons',
 ] as const;
 
@@ -253,7 +273,106 @@ export const ICON_LABELS: Record<(typeof ICON_BUTTON_ICONS)[number], string> = {
   pause: '일시정지',
   'volume-2': '소리 끄기',
   'volume-x': '소리 끄기',
+  folder: '폴더에서 보기',
+  download: '다운로드',
+  'rotate-cw': '다시 불러오기',
+  'zoom-in': '확대',
+  'zoom-out': '축소',
+  repeat: '반복하기',
 };
+
+/** 탭·칩·떠오르는 면·찾기 칸·줄 단추 견본 */
+export const CHOICES = {
+  tabs: '탭',
+  tabList: [
+    { id: 'live', label: '첫째 탭' },
+    { id: 'videos', label: '둘째 탭' },
+    { id: 'clips', label: '셋째 탭' },
+  ],
+  panel: '탭 판의 내용이에요.',
+  chips: '거르기 칩',
+  chipList: [
+    { id: 'all', label: '모두', count: 128 },
+    { id: 'none', label: '안 한 것', count: 96 },
+    { id: 'part', label: '일부만', count: 4 },
+    { id: 'full', label: '다 한 것', count: 0 },
+  ],
+  chipsPlain: '거르기 칩, 수 없음',
+  chipsOff: '거르기 칩, 꺼짐',
+  chipListOff: [
+    { id: 'all', label: '모두' },
+    { id: 'none', label: '안 한 것', disabled: true },
+    { id: 'part', label: '일부만', disabled: true },
+  ],
+  chipListPlain: [
+    { id: 'all', label: '모두' },
+    { id: 'none', label: '안 한 것' },
+  ],
+  segmented: '떠오르는 면',
+  segments: [
+    { id: 'all', label: '전체' },
+    { id: 'range', label: '구간' },
+  ],
+  segmentedOff: '떠오르는 면, 한쪽 꺼짐',
+  segmentsOff: [
+    { id: 'all', label: '전체' },
+    { id: 'range', label: '구간', disabled: true },
+  ],
+  search: '견본 찾기',
+  searchFilled: '견본 찾기, 값 있음',
+  area: '두 줄 칸',
+  rowButton: '줄 단추',
+  folder: '저장 폴더',
+  fileName: '파일 이름',
+  path: 'D:\\견본 폴더',
+} as const;
+
+/** 카드 견본(합성 제목) */
+export const CARDS = {
+  kinds: '그림이 없을 때',
+  duration: '3:07:12',
+  meta: '12. 24. · 견본 종류',
+  download: '다운로드',
+  folder: '폴더에서 보기',
+  titles: ['짧은 제목', TEXT.long, '녹화가 있는 견본 영상', TEXT.unbroken],
+  badges: {
+    done: { icon: 'check', label: '다 했어요' },
+    part: { icon: 'scissors', label: '일부만' },
+    active: { icon: 'download', label: '37%', lead: '받는 중' },
+    problem: { icon: 'triangle-alert', label: '멈춤' },
+  },
+  notes: { plain: '흐린 알림 줄', neutral: '보통 알림 줄', warning: '경고 알림 줄' },
+  hint: '자세히 보기',
+  recording: '녹화 중',
+  finish: '녹화 마치기',
+  avatars: '채널 표시',
+  channels: [
+    { name: '가온', seed: 'sample-a' },
+    { name: 'beta', seed: 'sample-b' },
+    { name: '다솜', seed: 'sample-c' },
+    { name: '라온', seed: 'sample-d' },
+  ],
+} as const;
+
+/** 카드 그림 견본: 바깥 주소 없이 그린 작은 SVG */
+export function thumbArt(i: number): string {
+  const hue = (i * 57) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="hsl(${hue} 30% 55%)"/><circle cx="${40 + i * 14}" cy="52" r="26" fill="hsl(${hue} 40% 75%)"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+export const WINDOW = {
+  open: '창 열기',
+  title: '큰 창 제목',
+  body: '안여백과 머리는 안의 내용이 그려요.',
+  close: '닫기',
+  callout: '말풍선 열기',
+  calloutTitle: '여기를 눌러 주세요',
+  calloutBody: '짧은 설명 한 문장이에요.',
+  progress: '4단계 가운데 2단계',
+  quit: '그만 보기',
+  next: '다음',
+} as const;
 
 export const KBD = 'Esc';
 

@@ -3,7 +3,7 @@
   // 상태는 셋이다(RE2). 카드의 확정 구간 `applied`는 이 화면이 읽기만 하고, 여기서 고치는 것은 초안 `draft`(칸 두 글자)뿐이다.
   // [구간 적용하기]는 `applyDraft`로 검증해 통과할 때만 `onapply`로 확정값을 카드에 돌려준다. [닫기]·Esc는 초안이 열 때와 같으면 바로 닫고,
   // 달라졌으면 초안 버리기 확인 대화상자를 띄운다(UI 개편 DC-48 ①~④, RE17 뒤집기). 대화상자가 열린 동안 편집 화면은 inert다(공용 modalLayer).
-  // 레이어는 공용 `modalLayer`로 body 직속에 붙고 다른 층은 inert다(RE1). 붙는 동안 `ui.rangeEditorOpen`이 true라 창 수준 처리기가 거른다(RE15).
+  // 레이어는 공용 `modalLayer`로 body 직속에 붙고 다른 층은 inert다(RE1). 붙는 동안 `ui.downloadOpen`이 true라 창 수준 처리기가 거른다(RE15).
   // 세션은 [영상 보기]를 눌렀을 때 연다(RE7, watchSession). 영상과 구간의 결합(`coupled` = hls.js나 통짜 mp4로 붙고 메타데이터를 읽음, PS12/RE8)이 되면
   // 조작 줄·재생 위치·영상 탐색이 켜진다. 그 전에는 타임라인과 칸이 칸 편집기로만 동작한다(손잡이는 초안만 고친다).
   // 타임라인 패널(RE-4)은 EditorTimeline이 그린다: 보이는 범위 `tview`(확대·이동)와 따라가기 `following`은 이 화면이 갖고,
@@ -855,12 +855,12 @@
 
   // ---- 레이어 ----
   /**
-   * 붙는 동안 `ui.rangeEditorOpen`이 true다(카드가 갑자기 사라져도 정리에서 false로 돌아온다, §5.1).
+   * 붙는 동안 `ui.downloadOpen`이 true다(카드가 갑자기 사라져도 정리에서 false로 돌아온다, §5.1).
    * 포커스가 body로 떨어져 키가 뿌리를 지나지 않는 경우를 위해 Esc 사다리 맨 안쪽에도 같은 규칙의 처리기를 쌓는다(RE16):
    * 전체 화면이면 건드리지 않고(받은 것으로 친다) 아니면 닫는다. 열리면 제목(h1)으로 포커스를 옮긴다(F-10)
    */
   onMount(() => {
-    ui.rangeEditorOpen = true;
+    ui.downloadOpen = true;
     const offEscape = ui.onEscape(() => {
       // 끌기 중이면 취소만 하고 닫지 않는다(받은 것으로 친다)
       if (tl?.cancelDrag()) return true;
@@ -870,7 +870,7 @@
     queueMicrotask(focusTitle);
     return () => {
       offEscape();
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
     };
   });
 

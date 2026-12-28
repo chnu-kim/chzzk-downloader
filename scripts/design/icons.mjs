@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runGate } from './allow.mjs';
-import { deckEntries, exprEnd, matchClose, tokenize } from './copy.mjs';
+import { KO_PARTS, deckEntries, exprEnd, matchClose, tokenize } from './copy.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const FAMILIES = ['DI'];
@@ -322,11 +322,11 @@ function actionOf(file, usage) {
 }
 
 function di4(root, files, v) {
-  const koText = readText(root, PATHS.ko);
+  const koTexts = [PATHS.ko, ...KO_PARTS].map((rel) => readText(root, rel));
   const wText = readText(root, PATHS.workerCopy);
   // 키가 달라도 보이는 글자가 같으면 같은 동작이다(common.close = card.close = "닫기")
   const values = new Map();
-  for (const text of [koText, wText]) {
+  for (const text of [...koTexts, wText]) {
     if (text === null) continue;
     for (const e of deckEntries(text)) if (!values.has(e.key)) values.set(e.key, e.value);
   }

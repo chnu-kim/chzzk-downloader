@@ -4,6 +4,12 @@ import { installGuards } from './lib/guards';
 // 토큰(index.html의 first.css가 먼저 싣는다) → 컴포넌트(ui.css) → 좁은 레이아웃(layout.css) → 전역 규칙 순서. 생성물 둘은 scripts/design/tokens.mjs가 만든다
 import './styles/ui.css';
 import './styles/app-v2.css';
+// 채널 홈의 화면별 규칙: 자식 부품까지 닿거나 좁은 창 규칙(layout.css)이 덮는 것만. 나머지 치수는 각 .svelte에 있다
+import './styles/download.css';
+import './styles/files.css';
+import './styles/home.css';
+import './styles/live.css';
+import './styles/guide.css';
 import './styles/layout.css';
 import './app.css';
 import { signalReady } from './lib/ready';

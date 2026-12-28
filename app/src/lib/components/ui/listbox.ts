@@ -37,6 +37,13 @@ export function placeList(trigger: Box, size: { width: number; height: number },
   return { left, top: up ? trigger.top - GAP - height : trigger.bottom + GAP, maxHeight };
 }
 
+// ---- 글 ----
+
+/** 선택지 라벨에 덧붙는 글(예상 크기 등)을 이은 한 줄. 닫힌 칸에 보인다 */
+export function withDetail(label: string, detail?: string): string {
+  return detail ? `${label} · ${detail}` : label;
+}
+
 // ---- 움직이기 ----
 
 export interface ListItem {

@@ -60,7 +60,7 @@ Banner·InlineAlert·ConflictNotice·JobItem 오류 블록·blocked 줄·Clipboa
 | 크기 | `size` | `sm` · `md` · `lg` 문자열 | 기본값은 **`md`**로 통일(IconButton도). 숫자 금지. 아이콘 px 변환표는 §1.2 하나(`A-PRIM-N4`) |
 | 종류 | `kind` | `vod` · `clip` · `rewind` · `adult` | Badge만. 도메인 종류이고 의미 색이 아니다(N3) |
 | 진행 상태 | `state` | `active` · `paused` · `failed` · `waiting` | **ProgressBar만.** 진행 상태는 tone(의미)도 variant(외형)도 아니라 축을 따로 둔다. 다른 컴포넌트에 `state`를 두면 타입 오류 |
-| 불리언 | `disabled` `open` `loading` `required` `readonly` `invalid` | HTML·ARIA 상태와 같은 뜻만 | 그 밖의 불리언 prop(`primary`·`small`·`danger`·`striped`·`mono`·`accentText`·`row`) 금지. `checked`는 쓰지 않는다(값은 `value`) |
+| 불리언 | `disabled` `open` `loading` `required` `readonly` `invalid` | HTML·ARIA 상태와 같은 뜻만 | 그 밖의 불리언 prop(`primary`·`small`·`danger`·`striped`·`mono`·`accentText`·`row`) 금지. `checked`는 Menu 항목의 고름 표시에만 쓴다(그 밖의 값은 `value`). `highlighted`는 VideoCard의 잠깐 두르는 테두리다(ADR-0805) |
 | 값 | `value` + `onchange(value)` | TextField `string`, Select·RadioGroup `T extends string \| number`, Switch `boolean`, ProgressBar `number \| null`(0~100 정수, aria-valuenow와 같은 단위) | `value`는 `$bindable()` 하나, 변경 알림은 `onchange(value)` 하나. 인덱스(`selected`)·이벤트 객체 넘기기 금지(N7·N8). ProgressBar는 표시 전용이라 `onchange` 없음 |
 | 콜백 | `onclose` · `onchange(value)` · `onclick` | 닫기는 `onclose` 하나(`ondismiss` 없음, N6). 동작 객체(`DialogAction`·`MenuItem`·`NoticeAction`)의 실행도 `onclick` | 이름은 소문자 `on` + 동사. Svelte 네이티브 이벤트는 `...rest`로 통과 |
 | 접근 이름 | `label: string` **또는** `labelledby: string` 중 정확히 하나 | TextField·SecretField·Select·Switch·RadioGroup·ProgressBar·Menu·IconButton(label만) | 타입 `NameProps = { label: string; labelledby?: never } \| { labelledby: string; label?: never }`. 이름 없는 입력·진행 막대는 컴파일되지 않는다(`A-PRIM-N10`, `§7 X3` P0). `label`은 `aria-label`로만 쓰이는 보이지 않는 이름이고, 보이는 글자는 `title`(Dialog·Notice·EmptyState) 또는 `children`이다(N9) |
@@ -144,7 +144,8 @@ Worker: `<a class="btn btn-primary btn-lg" href="…">macOS용 받기</a>`, `<bu
 ```ts
 type IconButtonProps = HTMLButtonAttributes & {
   icon: 'x' | 'ellipsis' | 'chevron-down' | 'chevron-up' | 'chevron-left' | 'chevron-right'
-      | 'eye' | 'eye-off' | 'arrow-left' | 'settings' | 'scan';   // 허용 목록(foundations §9)
+      | 'eye' | 'eye-off' | 'arrow-left' | 'settings' | 'scan'
+      | 'folder' | 'download' | 'rotate-cw' | 'zoom-in' | 'zoom-out' | 'repeat'; // … 허용 목록 전체는 foundations §9
   label: string;                                          // 필수. aria-label이자 기본 title
   hint?: string;                                          // 툴팁(title)만 덮어쓴다. 단축키를 말할 때: "전체 보기(0)" (RE-4)
   size?: 'sm' | 'md';                                     // 기본 md. lg 없음
@@ -226,7 +227,8 @@ TextField가 고정하는 속성을 모두 고정하고 `autocomplete="off"`를 
 **API**
 ```ts
 type SelectProps<T extends string | number> = Omit<HTMLButtonAttributes, 'value' | 'onchange' | 'type' | 'role' | 'children'> & NameProps & {
-  value: T; options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
+  value: T; options: ReadonlyArray<{ value: T; label: string; detail?: string; disabled?: boolean }>;   // detail: 라벨 뒤 흐린 글(예상 크기)
+  variant?: 'field' | 'row';                              // row: 줄 전체 폭(다운로드 창)
   onchange?: (value: T) => void; disabled?: boolean; required?: boolean;
   el?: HTMLButtonElement | null;
 } & ({ invalid: true; 'aria-describedby': string } | { invalid?: false });
@@ -378,10 +380,13 @@ Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 
 
 **API**
 ```ts
-interface MenuItem { id: string; label: string; icon?: IconName; tone?: 'neutral' | 'danger'; disabled?: boolean; onclick: () => void; }
+interface MenuItem { id: string; label: string; icon?: IconName; tone?: 'neutral' | 'danger'; disabled?: boolean; onclick: () => void;
+  checked?: boolean; group?: string; avatar?: string; }
 type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HTMLButtonElement | null; }
   & { trigger?: 'icon'; icon?: 'ellipsis' | 'settings' };
 ```
+
+**고르는 메뉴(ADR-0805)**: `checked`를 준 항목은 `menuitemradio`이고 고른 것의 줄 끝에 체크가 선다. `group`은 묶음의 이름(읽는 말)이다: 이어진 같은 이름의 항목이 그 이름의 `role="group"`으로 묶이고, 고르는 묶음이 있으면 폭이 270, 묶음이 길면 그 안(290)에서만 스크롤된다. 글자 트리거와 항목은 `avatar`(채널 ID, §2.42)를 앞에 둘 수 있다. 채널 바꾸기에 쓴다.
 
 **매트릭스(항목)**
 
@@ -411,6 +416,8 @@ type DialogProps = {
 };
 ```
 버튼 순서는 컴포넌트가 정한다: `[secondary] [primary]`. 호출부가 바꿀 수 없다. 버튼은 최대 2개다(HIG 최대 3이지만 10종 모두 2개, `E-APPLE-22`). 3개가 필요한 대화상자는 새 패턴이라 ADR이다.
+
+**대기열**: 모달 둘이 겹치지 않게 한 번에 하나만 연다(DC-73). `ui/dialogQueue.svelte.ts`가 갖고, 처음 안내 카드(ModalWindow `card`, §2.46)도 같은 줄에 선다. 카드가 떠 있을 때 대화상자가 오면 카드가 자리를 내주고, 기다리는 것 가운데서는 대화상자가 먼저다.
 
 **규칙(README D36, 사용자 결정 3)**: 오른쪽 끝 = 안전 = 채움 = Enter = 기본 포커스. **안전 = 그 대화상자를 연 뒤 아무것도 하지 않은 것과 같은 결과**다(현 상태 유지). 실행 쪽은 왼쪽이고, 되돌릴 수 없고 무언가를 지우면 `tone=danger`(빨간 글자 테두리, 왼쪽 끝으로 띄워 오클릭을 줄인다), 그 밖(되돌릴 수 있거나, 되돌릴 수 없어도 지우지 않으면, ADR-0031)은 `neutral`(회색 테두리, 채움 옆). 대화상자 10종의 제목·라벨은 `content.md` §5.3 표가 소유한다(예: [취소하고 지우기] … [계속 받기], [업데이트하고 다시 시작] [나중에], [가져오기] [나중에], [로그아웃] [로그인 유지]). HIG "취소 leading"과 어긋나는 유일한 경우(취소 확인)는 안전한 쪽이 곧 취소라 trailing에 둔다(ADR-0005). 근거: `E-APPLE-22`(기본 trailing), `G-INTER-CF4`(NN/g 위험한 쪽을 기본으로 두지 않는다; 면 대신 글자로 뒤집음), `A-VIS-05`·`A-VIS-06`, `A-FEAT-J1`. 강제: `frontend`(Dialog 테스트: `inert` 아닌 층에 `.btn-primary` 1개·DOM 마지막·열리면 `document.activeElement === primary`·Enter(포커스가 primary일 때) → primary·Esc → `onclose`만·포커스가 버튼이 아닐 때 Enter는 아무것도 실행하지 않음·`secondary`가 `tone=danger`면 뒤따르는 primary가 `margin-inline-start: auto`·10종 표(`content.md` §5.3)의 오른쪽 키가 각 호출부의 `primary`와 같음), 리뷰 `R6`.
 
@@ -866,6 +873,122 @@ Worker: 없다.
 - 쓰는 곳: 대화상자 안에서 [실행] 단추와 함께 정해지는 덧붙임 선택 하나(D10 '앞으로 자동으로 보내기', 기본 해제). 곧바로 저장되는 켜고 끄기는 `Switch`(§2.6)다. 진입 심사: 즉시 저장이 아닌 "고를 때 함께 정함"을 Switch로 그리면 [보내지 않기]를 골라도 켜진 것으로 읽힌다.
 
 Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(ADR-0802). `required`이고 미리 표시하지 않는다.
+
+### 2.37 Tabs (`ui/Tabs.svelte`, ADR-0805)
+
+`label`(묶음 이름) · `tabs: { id, label }[]` · `value` · `onchange(id)` · `controls`(탭 판의 id).
+
+- W3C 탭: `tablist` > `tab`, 고른 탭만 Tab 순서에 있고 ←→·Home·End가 옮기면서 고른다(판이 이미 준비돼 있다). 탭의 id는 `{controls}-tab-{id}`이고 판이 `role="tabpanel" aria-labelledby`로 잇는다.
+- 고른 탭: 굵기 + 아래 줄(`--accent`) + `aria-selected`. 글자만 쓴다(아이콘 없음). forced: 줄이 Highlight.
+- 글자 키는 단축키가 아니다. IME 조합 중인 키는 보지 않는다(`isImeKey`).
+
+Worker: 없음(페이지는 링크로 나눈다).
+
+### 2.38 Chips (`ui/Chips.svelte`, ADR-0805)
+
+`label` · `options: { id, label, count?, disabled? }[]` · `value` · `onchange(id)`.
+
+- 하나를 고르는 거르기다: `radiogroup` > `radio`(`aria-checked`), 화살표 이동이 곧 고르기(APG 라디오). `count`를 모르면 넘기지 않는다: 0으로 보이지 않게.
+- 고른 칩: 옅은 파란 면(`--accent-soft`)·`--accent-ink` 글자와 테두리 + 굵기. 안 고른 칩은 `--surface` + `--separator` 테두리. 면이 꽉 찬 파랑은 받은 영상의 배지뿐이다(ADR-0806). 굵은 글의 자리를 미리 잡아 고를 때 옆 칩이 밀리지 않는다. forced: 고른 칩만 Highlight 테두리 두 겹.
+- 꺼진 칩은 `disabled`이고 화살표가 건너뛴다(받은 기록을 읽지 못해 거를 수 없을 때).
+
+Worker: 없음.
+
+### 2.39 Segmented (`ui/Segmented.svelte`, ADR-0805)
+
+`label` · `options: { id, label, disabled?, guide? }[]` · `value` · `onchange(id)`.
+
+- 한 화면의 두 모양을 바꾼다(영상 전체 / 구간). `radiogroup`이고 키보드는 Chips와 같다. 꺼진 선택지는 화살표가 건너뛴다.
+- 고른 자리는 떠오른 면(`--raised` + 1px `--border-strong`, forced는 2px Highlight)이 옮겨 간다(`--motion-base`, 움직임 줄이기에서는 바로). 2~3개까지다. 설정의 고르기는 지금처럼 RadioGroup·Select다.
+
+Worker: 없음.
+
+### 2.40 Thumb (`ui/Thumb.svelte`)
+
+`src: string | null` · `fallback?` · `kind`(`THUMB_KIND`: `image` 영상·클립, `video` 녹화) · `duration?` · `children`(그림 위에 얹는 것).
+
+- 16:9, `--radius-control`, `object-fit: cover`. 그림은 장식이다(`alt=""`): 뜻은 옆의 제목이 말한다. `src`를 못 받으면 `fallback`, 그것도 없으면 아이콘이다. 자리 크기는 그림이 오기 전에도 같다.
+- 길이 칸은 오른쪽 아래, 바탕 `--stage-chip`·글자 `--on-stage`(테마와 무관하게 어둡다: 그림 위라서).
+
+Worker: 없음.
+
+### 2.41 StatusBadge (`ui/StatusBadge.svelte`, ADR-0806)
+
+`tone`(`STATUS_BADGE_TONE`: `done`·`part`·`active`·`problem`) · `icon` · `label` · `lead?` · `id?`.
+
+- 그림 위 왼쪽 위의 상태 하나다. 아이콘과 글자가 늘 함께 있다. `done`만 `--accent` 면이고 나머지는 모두 `--stage-chip`이다. 두 단어까지 쓰고, 상태가 아닌 정보(파일 수)는 카드의 알림 줄에 둔다. 글자 배지 Badge(§2.17)와 다른 부품이다: 저쪽은 종류를 말하고 그림 위에 놓이지 않는다.
+
+- 숫자만 보이는 배지(받는 중 57%)는 `lead`에 무엇의 값인지 적는다. 보이지 않고 먼저 읽힌다.
+
+Worker: 없음.
+
+### 2.42 Avatar (`ui/Avatar.svelte`, 계산 `ui/avatar.ts`)
+
+`name` · `seed`(채널 ID) · `size` 24 | 44.
+
+- 채널 그림을 받지 않으므로 첫 글자와 색으로 그린다. 색상각만 `seed`에서 나오고 밝기·채도는 고정이라 흰 글자의 대비가 어느 색에서도 4.5:1 이상이다. 늘 이름 옆에 놓이는 장식이다(`aria-hidden`).
+
+- 원은 글자 줄보다 작아지지 않는다: 아주 크게에서는 24가 글자 줄 높이(30)로 커진다.
+
+Worker: 없음.
+
+### 2.43 SearchField (`ui/SearchField.svelte`)
+
+`label`(접근 이름이자 자리표시) · `value`(`$bindable`) · `onchange(value)` · `el`(`$bindable`) · 나머지 input 속성.
+
+- `type="search"`, 앞에 `search` 아이콘(장식). 폭 220까지이고 좁으면 줄어든다.
+- 치는 대로 알린다. TextField와 달리 한글을 조합하는 중에도 알린다: 초성으로 찾을 수 있어 중간 글자도 뜻이 있다.
+
+Worker: 없음.
+
+### 2.44 TextArea (`ui/TextArea.svelte`)
+
+`label` 또는 `labelledby` · `value`(`$bindable`) · `onchange(value)` · `rows`(기본 2) · TextField와 같은 `invalid`·`readonly`·`disabled`·`required` · `el`.
+
+- 면·테두리·꺼짐·오류는 TextField(§2.3)와 같다. 한글 조합이 끝나야 알린다. 긴 파일 이름을 두 줄로 보이는 칸에 쓴다.
+
+Worker: 네이티브 `<textarea>`(문의 화면)가 따로 있다.
+
+### 2.45 RowButton (`ui/RowButton.svelte`)
+
+`label`(왼쪽) · `children`(오른쪽 값) · `icon?`(끝) · `disabled` · `el` · 나머지 단추 속성.
+
+- 값 하나를 보이고 누르면 그 값을 바꾸는 줄(저장 폴더·파일 이름)에 쓴다. hover `--surface-2`, 눌림 `--surface-pressed`. 안에 다른 누르는 것을 두지 않는다: 있으면 카드(§2.48)처럼 제목 단추를 넓힌다.
+
+Worker: 없음.
+
+### 2.46 ModalWindow (`ui/ModalWindow.svelte`, ADR-0805)
+
+`labelledby` · `describedby?` · `size`(`MODAL_WINDOW_SIZE`: `card`·`normal`·`wide`) · `opener?` · `returnFocus?` · `onclose(why?)` · snippet `media?`·`children`·`footer?`.
+
+- **Dialog(§2.10)와 다른 것이다.** Dialog는 질문 하나와 답 둘이고, 이것은 값을 정하는 작업 창이다. `role="dialog" aria-modal`이고 D36의 단추 순서 규칙은 따르지 않는다. 앞뒤를 가리고(바깥 `inert`) Tab이 안에서 돈다.
+- `{#if}`로 그리면 열린 것이다. 닫히면 `opener`로, 그것이 없거나 초점을 받지 못하면 `returnFocus`로 간다. 바깥을 눌러서는 닫히지 않는다.
+- 대기열(§2.10)에는 `card`만 선다. `normal`·`wide`는 서지 않아 덮어쓰기(D7)·닫기 확인(D1)이 그 위에 뜬다. `card`는 대화상자가 기다리면 `onclose('yield')`로 자리를 내준다.
+- 창이 낮으면 `media`부터 줄고, 그다음 본문이 스크롤된다. 바닥 줄은 늘 보인다.
+
+Worker: 없음.
+
+### 2.47 Callout (`ui/Callout.svelte`, 자리 계산 `ui/callout.ts`, ADR-0805)
+
+`anchor` · `ring?` · `ringgap?` · `ringshade?`(`dim`·`clear`) · `placement`(`CALLOUT_PLACEMENT`: `below`·`above`·`side`) · `entry`(`CALLOUT_ENTRY`: `focus`·`announce`) · `role?`(`dialog` 기본·`group`) · `title` · `body?` · `progress? { label, total, now }` · `close? { label }` · `actions` · `onclose`. `anchor`가 Svelte의 옵션 이름과 겹치므로 시험에서는 `{ props: {…} }`로 감싼다.
+
+- 짚은 요소 옆의 말풍선이다. 모달이 아니다: 짚은 것을 그대로 누를 수 있다. 자리가 없으면 반대쪽, 그래도 없으면 창 안(8px)으로 밀고 화살표가 대상을 따라간다. 창 크기·스크롤·안쪽 스크롤이 바뀌면 다시 잰다. 대상이 스크롤에 가려지면 고리만 숨고 말풍선은 창 가장자리에 남는다. 다음으로 넘어가는 안내는 `dialog`, 알리기만 하는 말(마침, 채널 바꾸기 귀띔)은 `group`이다.
+- 고리는 대상 둘레의 2px 선이고 `dim`이면 바깥을 어둡게 한다(`--shadow-spotlight`). 고리는 누름을 막지 않는다. forced: 어둠이 없고 선은 Highlight.
+- 제목이 바뀔 때 한 번만 읽는다. Esc는 `onclose`다. 창 안에서 쓸 때 Tab을 함께 도는 일은 쓰는 쪽이 맡는다.
+
+Worker: 없음.
+
+### 2.48 VideoCard (`ui/VideoCard.svelte`, ADR-0805·ADR-0806)
+
+`id?` · `title` · `meta` · `thumb { src, fallback?, kind, duration?, spoken? }` · `badge?` · `notes?: CardNote[]` · `action?` · `folder?` · `progress? { value, state }` · `highlighted` · `guide?` · `status?` · `children`.
+
+- **차례**: 그림(배지 왼쪽 위, 길이 오른쪽 아래, 진행 막대 아래 끝) → 제목 두 줄 → 알림 줄들 → 한 줄(`meta`, 카드 맨 아래에서 가지런하다) → `children`.
+- **누르는 자리는 제목 단추 하나**이고 카드 전체로 넓힌다. 한 줄 제목에서도 단추 상자는 `--hit-min` 이상이다(글자 자리는 그대로). 단추 안에 단추를 두지 않는다. Tab은 제목 → 폴더 → 알림 줄 차례다. 제목의 이름은 `제목, 동작`, 설명은 배지 · 한 줄 · 길이다. 진행 퍼센트가 바뀌어도 읽지 않는다.
+- 올리거나 초점이 들어오면 카드 바깥 `--space-6`까지 면이 깔리고 그림 오른쪽 위에 흰 단추가 보인다. 맨 오른쪽은 카드 전체의 동작을 그린 장식이고, 왼쪽의 폴더 단추만 진짜 단추다. `action`이 없으면 셋 모두 없다. 말풍선은 `CARD_TIP_MS` 뒤에 뜬다.
+- 잘린 제목에는 포인터가 올 때 제목 전체를 `title`로 단다(`ui/clipTitle.ts`). 제목 글의 id는 `{id}-title`이라 `children`의 단추가 `aria-labelledby`로 제목을 자기 이름에 넣는다. 말풍선이 떠 있으면 Esc는 말풍선만 없앤다(메뉴·창 안의 Esc는 그쪽이 받는다).
+- 알림 줄은 `CARD_NOTE_TONE`(`plain`·`neutral`·`warning`)이고 `onclick`이 있으면 꺾쇠가 붙은 단추다.
+
+Worker: 없음.
 
 ## 3. forced-colors · 대비 증가 · 움직임 줄이기 종합표
 

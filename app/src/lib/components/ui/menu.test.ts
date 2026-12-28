@@ -225,3 +225,29 @@ describe('Menu 끌기(리뷰 M9b D2)', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 });
+
+describe('Menu: 고르는 항목(checked·group, ADR-0805)', () => {
+  const items = (pick = vi.fn(), out = vi.fn()) => [
+    { id: 'a', label: '첫째 채널', group: '볼 채널', checked: false, onclick: pick },
+    { id: 'b', label: '둘째 채널', group: '볼 채널', checked: true, onclick: pick },
+    { id: 'out', label: '로그아웃', onclick: out },
+  ];
+  it('고르는 항목은 라디오이고 열면 고른 항목에 초점이 간다. 묶음 뒤에 선이 있다', async () => {
+    const user = userEvent.setup();
+    const pick = vi.fn();
+    render(Menu, { label: '채널', trigger: 'text', text: '둘째 채널', items: items(pick) });
+    await user.click(screen.getByRole('button', { name: '둘째 채널' }));
+    await tick();
+    const radios = screen.getAllByRole('menuitemradio');
+    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true']);
+    expect(radios[1]).toHaveFocus();
+    expect(screen.getByRole('group', { name: '볼 채널' })).toContainElement(radios[0]);
+    expect(screen.getAllByRole('separator')).toHaveLength(1);
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: '로그아웃' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(radios[0]).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(pick).toHaveBeenCalledOnce();
+  });
+});

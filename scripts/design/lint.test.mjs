@@ -428,6 +428,15 @@ test('DP1: 사용처의 variant·tone·size·kind·state 글자 값은 어휘 �
   assert.deepEqual(got(COMP, svelte('<input size="20" />')).filter((s) => s.startsWith('DP1')), [], '네이티브 요소는 보지 않는다');
 });
 
+test('DP1: tone·size·kind도 그 컴포넌트의 배열이 있으면 그 배열만 받는다', () => {
+  const v = { TONE: ['info'], SIZE: ['sm'], KIND: ['vod'], STATUS_BADGE_TONE: ['done'], MODAL_WINDOW_SIZE: ['wide'], THUMB_KIND: ['image'] };
+  const src = '<StatusBadge tone="done" /><ModalWindow size="wide" /><Thumb kind="image" />';
+  assert.deepEqual(got(COMP, svelte(src), { vocab: v }).filter((s) => s.startsWith('DP1')), []);
+  // 음성: 다른 컴포넌트의 값·공용 값은 받지 않는다
+  assert.deepEqual(got(COMP, svelte('<StatusBadge tone="info" />'), { vocab: v }), ['DP1 tone="info"']);
+  assert.deepEqual(got(COMP, svelte('<Notice tone="done" />'), { vocab: v }), ['DP1 tone="done"']);
+});
+
 test('DP1: variant는 그 컴포넌트의 *_VARIANT, 없으면 *_VARIANT 전부의 합집합', () => {
   const v = parseVocab(`
 export const BUTTON_VARIANT = ['primary', 'secondary', 'ghost'] as const;

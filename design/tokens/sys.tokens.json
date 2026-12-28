@@ -255,6 +255,86 @@
             "dark": "{ref.black.a45}"
           }
         }
+      },
+      "stage": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0,
+            0,
+            0
+          ],
+          "hex": "#000000"
+        },
+        "$description": "영상 자리의 바탕. 두 화면 모두 검정(다운로드 창의 그림, 썸네일 진행 막대 바탕)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "dark": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "hex": "#000000"
+            }
+          }
+        }
+      },
+      "on-stage": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "hex": "#FFFFFF"
+        },
+        "$description": "영상 위 글자·아이콘과 카드에 올리면 나오는 흰 단추의 면",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "dark": {
+              "colorSpace": "srgb",
+              "components": [
+                1,
+                1,
+                1
+              ],
+              "hex": "#FFFFFF"
+            }
+          }
+        }
+      },
+      "stage-chip": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0,
+            0,
+            0
+          ],
+          "alpha": 0.75,
+          "hex": "#000000"
+        },
+        "$description": "영상·썸네일 위 글자 조각의 바탕(길이, 상태 배지)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "dark": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.75,
+              "hex": "#000000"
+            }
+          }
+        }
       }
     },
     "shadow": {
@@ -679,6 +759,56 @@
                 },
                 "spread": {
                   "value": 0,
+                  "unit": "px"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "shadow-spotlight": {
+        "$type": "shadow",
+        "$value": [
+          {
+            "color": "{sys.color.scrim}",
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 0,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 0,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 9999,
+              "unit": "px"
+            }
+          }
+        ],
+        "$description": "처음 안내의 고리 바깥 어둠. 뜨는 면의 그림자가 아니라 대상만 남기는 막이다",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "dark": [
+              {
+                "color": "{sys.color.scrim}",
+                "offsetX": {
+                  "value": 0,
+                  "unit": "px"
+                },
+                "offsetY": {
+                  "value": 0,
+                  "unit": "px"
+                },
+                "blur": {
+                  "value": 0,
+                  "unit": "px"
+                },
+                "spread": {
+                  "value": 9999,
                   "unit": "px"
                 }
               }

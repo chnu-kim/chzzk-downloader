@@ -68,10 +68,14 @@
   --focus: var(--accent-ink);
   --scrim: var(--ref-black-a30);
   --range-dim: var(--ref-white-a60);
+  --stage: #000000;
+  --on-stage: #FFFFFF;
+  --stage-chip: rgba(0, 0, 0, 0.75);
   --shadow-card: 0 0 0 1px var(--ref-black-a8), 0 1px 3px rgba(0, 0, 0, 0.08);
   --shadow-menu: 0 0 0 1px var(--ref-black-a8), 0 4px 12px rgba(0, 0, 0, 0.14);
   --shadow-toast: 0 0 0 1px var(--ref-black-a8), 0 6px 20px rgba(0, 0, 0, 0.16);
   --shadow-dialog: 0 0 0 1px var(--ref-black-a10), 0 16px 40px rgba(0, 0, 0, 0.22);
+  --shadow-spotlight: 0 0 0 9999px var(--scrim);
   --font-sans: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Cascadia Mono', 'D2Coding', monospace;
   --text-caption: 12px;
@@ -151,6 +155,10 @@
   --feature-min: 400px;
   --card-min: 240px;
   --dialog-w: 440px;
+  --download-h: 480px;
+  --download-side-w: 320px;
+  --download-side-sm-w: 288px;
+  --time-field-w: 86px;
   --motion-fast: 100ms;
   --motion-base: 200ms;
   --motion-slow: 300ms;
@@ -191,10 +199,14 @@
     --warning-soft: var(--ref-amber-33);
     --scrim: var(--ref-black-a50);
     --range-dim: var(--ref-black-a45);
+    --stage: #000000;
+    --on-stage: #FFFFFF;
+    --stage-chip: rgba(0, 0, 0, 0.75);
     --shadow-card: inset 0 0 0 1px var(--ref-white-a8), 0 1px 3px rgba(0, 0, 0, 0.40);
     --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
     --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
     --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
+    --shadow-spotlight: 0 0 0 9999px var(--scrim);
   }
 }
 
@@ -223,10 +235,14 @@
   --warning-soft: var(--ref-amber-33);
   --scrim: var(--ref-black-a50);
   --range-dim: var(--ref-black-a45);
+  --stage: #000000;
+  --on-stage: #FFFFFF;
+  --stage-chip: rgba(0, 0, 0, 0.75);
   --shadow-card: inset 0 0 0 1px var(--ref-white-a8), 0 1px 3px rgba(0, 0, 0, 0.40);
   --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
   --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-spotlight: 0 0 0 9999px var(--scrim);
 }
 
 /* [theme-scheme] 고른 테마의 color-scheme */

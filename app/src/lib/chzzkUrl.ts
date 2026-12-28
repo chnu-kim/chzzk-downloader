@@ -1,6 +1,8 @@
 // 치지직 VOD·클립·생방송 주소 모양 검사. 코어 `parse_content_url`(crates/core/src/url.rs)과 같은 규칙을 따르지만
 // 판정은 늘 Rust가 다시 한다(`resolve`가 `invalidUrl`을 돌려준다). 여기서는 드롭한 글에서 주소 하나를 고를 때만 쓴다.
 
+import type { ContentRef } from './bindings';
+
 const HOSTS = new Set(['chzzk.naver.com', 'm.chzzk.naver.com']);
 const MAX_SCAN = 4096; // 셸 `chzzk_link`와 같은 상한
 
@@ -31,6 +33,14 @@ export function isChzzkContentUrl(raw: string): boolean {
   if (segs.length === 2 && segs[0] === 'clips') return isClipId(segs[1]);
   if (segs.length === 3 && segs[0] === 'embed' && segs[1] === 'clip') return isClipId(segs[2]);
   return false;
+}
+
+/** 콘텐츠의 치지직 주소. 카드에서 연 창이 `resolve`에 넘긴다 */
+export function contentUrl(ref: ContentRef): string {
+  const base = 'https://chzzk.naver.com';
+  if (ref.kind === 'video') return `${base}/video/${ref.videoNo}`;
+  if (ref.kind === 'clip') return `${base}/clips/${ref.clipId}`;
+  return `${base}/live/${ref.channelId}`;
 }
 
 /** 공백으로 나눈 글 중 첫 치지직 영상 주소. 셸 `chzzk_link`와 같은 방식이다. */

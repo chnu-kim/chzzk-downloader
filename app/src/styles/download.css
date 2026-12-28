@@ -1,0 +1,53 @@
+/* 다운로드 창(app.md 구현 중 변경 988).
+   layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
+   그 밖의 치수는 각 .svelte의 <style>에 둔다. */
+
+.download {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--download-side-w);
+  /* 창(ModalWindow)의 세로 흐름 안에서 이 높이까지 크고, 창이 낮으면 줄어든다 */
+  flex: 0 1 auto;
+  height: var(--download-h);
+  min-height: 0;
+}
+.download-stage {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.download-video {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: var(--stage);
+  color: var(--on-stage);
+}
+.download-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: var(--space-20);
+  overflow-y: auto;
+}
+/* 시작 | 길이 | 끝 */
+.download-times {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  column-gap: var(--space-12);
+}
+.download-time {
+  width: var(--time-field-w);
+}
+/* 영상 위 글자 조각(시각·조작 줄) */
+.download-chip {
+  border-radius: var(--radius-badge);
+  background: var(--stage-chip);
+  color: var(--on-stage);
+}
+@media (forced-colors: active) {
+  .download-chip {
+    border: 1px solid CanvasText;
+  }
+}

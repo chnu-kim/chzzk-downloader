@@ -1457,7 +1457,7 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
   it('깃발이 이미 내려갔어도(microtask 순서) 이미 막힌 Mod+Enter(defaultPrevented)는 카드가 받지 않는다', async () => {
     const user = await openCard();
     await settle();
-    ui.rangeEditorOpen = false; // 적용 직후 깃발이 먼저 내려간 상황
+    ui.downloadOpen = false; // 적용 직후 깃발이 먼저 내려간 상황
     const e = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, cancelable: true, bubbles: true });
     e.preventDefault();
     window.dispatchEvent(e);
@@ -1474,7 +1474,7 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
     await openEditor(user);
     await user.keyboard('{Control>}{Enter}{/Control}'); // 첫 keydown이 적용하고 층이 떨어진다
     await waitFor(() => expect(editorDialog()).toBeNull());
-    expect(ui.rangeEditorOpen).toBe(false);
+    expect(ui.downloadOpen).toBe(false);
     await fireEvent.keyDown(editButton(), { key: 'Enter', ctrlKey: true, repeat: true });
     await fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true, repeat: true });
     expect(api.enqueue).not.toHaveBeenCalled();
@@ -1493,10 +1493,10 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
   it('카드가 사라지면(새 주소로 다시 불러오기) 편집 화면도 사라지고 깃발이 내려간다', async () => {
     const user = await openCard();
     await openEditor(user);
-    expect(ui.rangeEditorOpen).toBe(true);
+    expect(ui.downloadOpen).toBe(true);
     resolver.close();
     await waitFor(() => expect(editorDialog()).toBeNull());
-    expect(ui.rangeEditorOpen).toBe(false);
+    expect(ui.downloadOpen).toBe(false);
     // 연 단추도 함께 사라졌으니 포커스는 입력줄로 간다
     await waitFor(() => expect(urlInput()).toHaveFocus());
   });
@@ -1560,13 +1560,13 @@ describe('드래그 앤 드롭', () => {
     vi.mocked(api.resolve).mockResolvedValue(resolved());
     render(InputPanel);
     const data = dt({ 'text/plain': 'https://chzzk.naver.com/clips/abc' });
-    ui.rangeEditorOpen = true;
+    ui.downloadOpen = true;
     try {
       await fireEvent.dragEnter(window, { dataTransfer: data });
       await fireEvent.drop(window, { dataTransfer: data });
       expect(api.resolve).not.toHaveBeenCalled();
     } finally {
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
     }
   });
 
@@ -2513,7 +2513,7 @@ describe('구간 편집 흐름(ResolveCard + RangeEditor 통합, range-editor.md
     const card = screen.getByRole('heading', { name: /금요/, hidden: true }).closest('.card') as HTMLElement;
     expect(card.closest('[inert]')).not.toBeNull();
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: t('rangeEditor.title') })).toHaveFocus());
-    expect(ui.rangeEditorOpen).toBe(true);
+    expect(ui.downloadOpen).toBe(true);
   });
 
   it('[시작 찍기]·[끝 찍기]로 찍은 값을 적용하면 enqueue의 range가 된다', async () => {

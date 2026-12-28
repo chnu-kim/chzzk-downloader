@@ -96,7 +96,7 @@
         "value": 56,
         "unit": "px"
       },
-      "$description": "웹 머리글 최소 높이 (Worker 전용, ADR-0036)"
+      "$description": "위 막대 최소 높이: 웹 머리글(ADR-0036), 앱 위 막대"
     },
     "hit-min": {
       "$type": "dimension",

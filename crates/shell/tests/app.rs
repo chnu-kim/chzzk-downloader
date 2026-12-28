@@ -674,7 +674,9 @@ async fn removing_a_record_keeps_an_unfinished_chat() {
     );
     app.remove_library_record(id).await.unwrap();
     // 두 번 다시 켜도 같다: 지운 표시는 그 작업이 목록에 있는 동안 남는다
-    for app in [app, open(t.path(), &server), open(t.path(), &server)] {
+    let mut app = Some(app);
+    for _ in 0..3 {
+        let app = app.take().unwrap_or_else(|| open(t.path(), &server));
         assert!(app.list_library().unwrap().is_empty());
         let jobs = app.manager.list();
         assert_eq!(jobs.len(), 1);

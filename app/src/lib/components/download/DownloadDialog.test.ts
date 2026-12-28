@@ -14,6 +14,7 @@ import { download } from '../../stores/download.svelte';
 import { library } from '../../stores/library.svelte';
 import { ui } from '../../stores/ui.svelte';
 import { LOADER_DELAY_MS } from '../../timing';
+import GlobalShortcuts from '../app/GlobalShortcuts.svelte';
 import DownloadDialog from './DownloadDialog.svelte';
 
 vi.mock('hls.js/light', async () => ({ default: (await import('../../../test/download')).FakeHls }));
@@ -242,6 +243,21 @@ describe('Esc', () => {
       window.removeEventListener('keydown', reached);
       Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
     }
+  });
+
+  it('초점이 창 밖으로 떨어진 채 전체 화면을 푸는 Esc도 기본 동작을 막지 않는다', async () => {
+    render(GlobalShortcuts);
+    await d.openDialog();
+    (document.activeElement as HTMLElement).blur();
+    Object.defineProperty(document, 'fullscreenElement', { value: document.body, configurable: true });
+    try {
+      expect(await fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+      expect(download.phase).toBe('ready');
+    } finally {
+      Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+    }
+    expect(await fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+    expect(download.phase).toBe('closed');
   });
 
   it('초점이 창 밖으로 떨어졌어도 앱의 Esc가 창을 닫는다', async () => {

@@ -19,6 +19,8 @@
       // 미리보기 <video> 위의 Esc는 전체 화면 해제 등 재생기 몫이다: 카드를 닫지 않는다(preview.md 검토 반영 P9).
       // 구간 편집 화면의 Esc는 화면 뿌리가 먼저 받아 멈춘다(defaultPrevented·stopPropagation, RE16)
       if (e.target instanceof HTMLMediaElement) return;
+      // 전체 화면을 푸는 것은 웹뷰다: 기본 동작을 두고, 뒤에 있는 것도 닫지 않는다
+      if (document.fullscreenElement) return;
       // 대화상자·메뉴는 스스로 받아 멈춘다(defaultPrevented)
       if (!e.defaultPrevented && ui.escape()) e.preventDefault();
       return;

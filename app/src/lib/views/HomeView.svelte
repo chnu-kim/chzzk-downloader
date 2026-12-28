@@ -43,12 +43,14 @@
   const listState = $derived(clips ? home.clipsState : home.listState);
   const error = $derived(clips ? channels.clipsError : channels.videosError);
   const refreshing = $derived(clips ? channels.clipsLoading : channels.videosLoading);
-  // 기록을 못 읽으면 받은 것을 가를 수 없다: 거르기를 끈 채 모두 보인다
-  const filter = $derived(library.error ? 'all' : home.filter);
-  const shown = $derived(sortCards(filterCards(cards, filter, home.query), home.sort));
+  const shown = $derived(sortCards(filterCards(cards, home.shownFilter, home.query), home.shownFilter === 'all' ? 'published' : home.sort));
   /** 더 부르면 맞는 카드가 나올 수 있다 */
   const more = $derived(clips && channels.clips !== null && !channels.clipsDone);
-  const searching = $derived(shown.length === 0 && more && !channels.clipsMoreError);
+  /** 다시 시도하는 동안의 목록. 답이 와서 목록이 바뀌면 저절로 끝난다 */
+  let retryOf: object | null = $state.raw(null);
+  /** 다음 쪽을 못 불러왔다. 다시 시도하는 동안에도 단추가 남는다 */
+  const moreFailed = $derived(clips && more && (channels.clipsMoreError !== null || (channels.clipsMoreLoading && retryOf === channels.clips)));
+  const searching = $derived(shown.length === 0 && more && !moreFailed);
   const emptyChannel = $derived(cards.length === 0 && listState === 'ok' && !more && !(clips && channels.clips?.truncated));
   const loading = useDelayedLoading(() => home.tab !== 'live' && (listState === 'loading' ? shown.length === 0 : searching));
   const loadingMore = useDelayedLoading(() => clips && shown.length > 0 && channels.clipsMoreLoading);
@@ -192,14 +194,19 @@
 
   // ───────────────────────── 초점 ─────────────────────────
 
-  // 초점을 가진 카드가 거르기나 새 목록으로 사라지면 같은 자리의 카드 → 마지막 카드 → 고른 칩
+  // 초점을 가진 카드가 거르기나 새 목록으로 사라지면 같은 자리의 카드 → 마지막 카드 → 고른 칩.
+  // 다시 시도가 성공해 띠나 끝줄의 단추가 사라져도 같다: 띠는 첫 카드, 끝줄은 새로 붙은 첫 카드
   $effect.pre(() => {
     const next = shown;
-    const li = document.activeElement?.closest('.card-grid > li');
-    if (!li || !panel?.contains(li)) return;
-    const at = [...li.parentElement!.children].indexOf(li);
+    void [band, oldFiles, moreFailed];
+    const el = document.activeElement;
+    if (!el || !root?.contains(el)) return;
+    const lis = [...root.querySelectorAll('.card-grid > li')];
+    const li = el.closest('.card-grid > li');
+    const at = li ? lis.indexOf(li) : el.closest('.tail') ? lis.length : el.closest('.home-band') ? 0 : -1;
+    if (at < 0) return;
     void tick().then(() => {
-      if (li.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+      if (el.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
       const card = panel?.querySelectorAll('.card-grid > li')[Math.min(at, next.length - 1)];
       const to = card?.querySelector<HTMLElement>('[data-card-title]') ?? root?.querySelector<HTMLElement>('[data-chip][aria-checked="true"]');
       to?.focus();
@@ -207,6 +214,19 @@
   });
 </script>
 
+{#snippet failedTail()}
+  <div class="tail">
+    <p>{t('home.more.failed')}</p>
+    <Button
+      variant="secondary"
+      loading={channels.clipsMoreLoading}
+      onclick={() => {
+        retryOf = channels.clips;
+        void channels.loadMoreClips();
+      }}>{t('action.retry')}</Button
+    >
+  </div>
+{/snippet}
 {#snippet scopeLine()}{scopeKey ? t(scopeKey) : ''}{/snippet}
 
 <div class="home" bind:this={root}>
@@ -241,11 +261,8 @@
         {#if home.query.trim() && live.shown.length === 0 && live.count > 0}<NoMatch />{/if}
       {:else if shown.length > 0}
         <CardGrid cards={shown} />
-        {#if clips && channels.clipsMoreError}
-          <div class="tail">
-            <p>{t('home.more.failed')}</p>
-            <Button variant="secondary" loading={channels.clipsMoreLoading} onclick={() => void channels.loadMoreClips()}>{t('action.retry')}</Button>
-          </div>
+        {#if moreFailed}
+          {@render failedTail()}
         {:else if more}
           <div class="tail" {@attach atEnd}>
             {#if loadingMore.visible}<Spinner /><p>{t('home.loading.clips')}</p>{/if}
@@ -259,6 +276,8 @@
         <div class="tail" {@attach searching ? atEnd : undefined}>
           {#if loading.visible}<Spinner /><p>{t(clips ? 'home.loading.clips' : 'home.loading.videos')}</p>{/if}
         </div>
+      {:else if moreFailed}
+        {@render failedTail()}
       {:else if cards.length > 0}
         <NoMatch />
       {/if}

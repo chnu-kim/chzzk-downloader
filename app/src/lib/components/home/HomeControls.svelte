@@ -62,7 +62,7 @@
     // 기록을 못 읽으면 무엇을 받았는지 모른다: 모두만 남긴다
     filters.map((f) => ({ id: f, label: t(FILTERS[f]), count: counts?.[f], disabled: f !== 'all' && library.error !== null })),
   );
-  const sortable = $derived(home.filter === 'part' || home.filter === 'full');
+  const sortable = $derived(home.shownFilter === 'part' || home.shownFilter === 'full');
   const sorts: { value: HomeSort; label: string }[] = [
     { value: 'published', label: t('sort.published') },
     { value: 'finished', label: t('sort.finished') },
@@ -99,8 +99,9 @@
   function onquery() {
     clearTimeout(sayTimer);
     sayTimer = setTimeout(() => {
-      if (!home.query.trim()) return;
-      const n = home.tab === 'live' ? live.shown.length : countCards(cards, home.query).all;
+      // 불러오는 중이거나 찾을 목록이 없으면 '없다'고 하지 않는다
+      if (!home.query.trim() || (home.tab !== 'live' && (listState === 'loading' || cards.length === 0))) return;
+      const n = home.tab === 'live' ? live.shown.length : countCards(cards, home.query)[home.shownFilter];
       const more = home.tab === 'clips' && !channels.clipsDone;
       if (more) return;
       if (n === 0) announcer.say(t('home.noMatch', { query: home.query.trim() }));
@@ -112,9 +113,11 @@
   async function refresh() {
     if (busy) return;
     if (library.error) void library.reload();
+    const channelId = channels.current?.channelId;
     await channels.refresh();
     await tick();
-    if (line) announcer.say(line);
+    // 그 사이 채널을 바꿨거나 홈을 떠났으면 이 줄은 다른 이야기다
+    if (line && field && channels.current?.channelId === channelId) announcer.say(line);
   }
 </script>
 
@@ -142,8 +145,8 @@
   <Tabs label={t('common.kind')} tabs={TABS.map((x) => ({ id: x.id, label: t(x.key) }))} value={home.tab} onchange={(v) => home.setTab(v as HomeTab)} {controls} />
   {#if home.tab !== 'live' && listState !== 'failed'}
     <div class="filters">
-      <Chips label={t('home.view')} {options} value={library.error ? 'all' : home.filter} onchange={(v) => home.setFilter(v as Filter)} />
-      {#if sortable && !library.error}<Select label={t('common.sort')} options={sorts} bind:value={home.sort} />{/if}
+      <Chips label={t('home.view')} {options} value={home.shownFilter} onchange={(v) => home.setFilter(v as Filter)} />
+      {#if sortable}<Select label={t('common.sort')} options={sorts} bind:value={home.sort} />{/if}
     </div>
   {/if}
 </div>

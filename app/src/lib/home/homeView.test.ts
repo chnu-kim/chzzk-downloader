@@ -192,6 +192,40 @@ describe('머리와 거르기(30 가-4)', () => {
     expect(say).toHaveBeenLastCalledWith(t('home.noMatch', { query: 'x' }));
   });
 
+  it('거르고 있으면 보이는 수를 읽고, 아직 불러오는 중이면 읽지 않는다', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    const { unmount } = show();
+    await fireEvent.click(chip(/^다운로드함/));
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '영상' } });
+    vi.advanceTimersByTime(SEARCH_SAY_MS);
+    expect(say.mock.calls).toEqual([[t('home.count.videos', { n: '1' })]]);
+    unmount();
+    say.mockClear();
+    home.reset();
+    show({ videos: null, records: [] });
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '영상' } });
+    vi.advanceTimersByTime(SEARCH_SAY_MS);
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it('다시 불러오는 사이 채널을 바꾸면 끝났다고 읽지 않는다', async () => {
+    let answer: (v: ChannelVideosDto) => void = () => {};
+    vi.mocked(api.listChannelVideos)
+      .mockReturnValueOnce(new Promise((r) => (answer = r)))
+      .mockResolvedValue(channelVideos([9], { channelId: THEIRS.channelId }));
+    vi.mocked(api.listChannelClips).mockImplementation(async (id) => channelClips([], { channelId: id }));
+    vi.mocked(api.channelLiveStatus).mockResolvedValue({ channelId: MINE.channelId, live: null });
+    channels.list = [MINE, THEIRS];
+    const say = vi.spyOn(announcer, 'say');
+    show();
+    await fireEvent.click(screen.getByRole('button', { name: t('action.reresolve') }));
+    await channels.select(THEIRS.channelId);
+    answer(channelVideos([4, 3, 2, 1]));
+    for (let i = 0; i < 20; i++) await tick();
+    expect(titles()).toEqual(['영상 9']);
+    expect(say).not.toHaveBeenCalled();
+  });
+
   it('찾기 칸은 단축키의 목적지이고 Esc는 글부터 지운다', async () => {
     const { unmount } = show();
     const box = screen.getByRole<HTMLInputElement>('searchbox');
@@ -239,6 +273,13 @@ describe('목록 몸통(30 가-5)', () => {
     expect(screen.getByText(t('home.offline.body'))).toBeInTheDocument();
     expect(titles()).toEqual(['영상 1']);
     expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  it('거르기를 되살렸는데 목록이 실패하면 거르기를 숨긴 채 모두 보인다', () => {
+    home.filter = 'full';
+    show({ videos: null, error: err('api'), records: [mine(1), mine(2, { range: { startMs: 0, endMs: 1000 } })] });
+    expect(chips()).toEqual([]);
+    expect(titles()).toHaveLength(2);
   });
 
   it('연결이 안 되면 다르게 말한다', () => {
@@ -398,6 +439,37 @@ describe('클립 더 불러오기', () => {
     expect(api.listChannelClips).toHaveBeenLastCalledWith(MINE.channelId, 'p1');
   });
 
+  it('맞는 것이 없는 채 다음 쪽이 실패하면 없다고 하지 않고 다시 시도할 수 있다', async () => {
+    vi.mocked(api.listChannelClips).mockRejectedValueOnce(err('network'));
+    home.tab = 'clips';
+    home.query = 'B';
+    show({ clips: page(['A'], 'p1') });
+    ends[0].on();
+    expect(await screen.findByText(t('home.more.failed'))).toBeInTheDocument();
+    expect(screen.queryByText(t('home.noMatch', { query: 'B' }))).toBeNull();
+    vi.mocked(api.listChannelClips).mockResolvedValueOnce(page(['B'], null));
+    await fireEvent.click(screen.getByRole('button', { name: t('action.retry') }));
+    await waitFor(() => expect(titles()).toEqual(['클립 B']));
+  });
+
+  it('[다시 시도]하는 동안 단추에 초점이 남고, 끝나 사라지면 새로 붙은 첫 카드로 간다', async () => {
+    vi.mocked(api.listChannelClips).mockRejectedValueOnce(err('network'));
+    home.tab = 'clips';
+    show({ clips: page(['A'], 'p1') });
+    ends[0].on();
+    await screen.findByText(t('home.more.failed'));
+    let answer: (v: ChannelClipsDto) => void = () => {};
+    vi.mocked(api.listChannelClips).mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const retry = screen.getByRole('button', { name: t('action.retry') });
+    retry.focus();
+    await fireEvent.click(retry);
+    expect(retry).toHaveFocus();
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    answer(page(['B', 'C'], null));
+    await waitFor(() => expect(titles()).toHaveLength(3));
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^클립 B/));
+  });
+
   it('맞는 것이 아직 없으면 계속 찾는다', async () => {
     home.tab = 'clips';
     home.query = 'B';
@@ -429,6 +501,18 @@ describe('초점', () => {
     await tick();
     await tick();
     expect(document.activeElement?.textContent).toMatch(/^영상 1/);
+  });
+
+  it('띠의 [다시 시도]가 성공해 띠가 사라지면 초점은 목록의 첫 카드로 간다', async () => {
+    vi.mocked(api.listChannelVideos).mockResolvedValue(channelVideos([3, 2, 1]));
+    vi.mocked(api.listChannelClips).mockResolvedValue(channelClips([]));
+    vi.mocked(api.channelLiveStatus).mockResolvedValue({ channelId: MINE.channelId, live: null });
+    show({ error: err('network') });
+    const retry = screen.getByRole('button', { name: t('action.retry') });
+    retry.focus();
+    await fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole('button', { name: t('action.retry') })).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^영상 3/));
   });
 
   it('탭은 화살표로 바로 바뀐다', async () => {

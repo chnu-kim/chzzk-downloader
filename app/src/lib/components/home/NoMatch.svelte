@@ -12,7 +12,7 @@
 
   const query = $derived(home.query.trim());
   const cards = $derived(home.tab === 'clips' ? home.clipCards : home.videoCards);
-  const inAll = $derived(home.tab !== 'live' && home.filter !== 'all' && countCards(cards, query).all > 0);
+  const inAll = $derived(home.tab !== 'live' && home.shownFilter !== 'all' && countCards(cards, query).all > 0);
 
   const clipsWhole = $derived(home.clipsState === 'ok' && channels.clipsDone && !channels.clips?.truncated);
   /** 다른 탭에 맞는 것. 끝까지 불러온 목록만 센다 */

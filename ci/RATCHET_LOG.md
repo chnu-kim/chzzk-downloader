@@ -88,3 +88,5 @@
 | 2026-12-28 | `size.binary.windows-cli` | 10688000 → 11149824 | PR #416 일반 영상 구간 받기·채널 목록·썸네일·직접 그린 고르는 칸(셸·코어 소스 +4,200줄, 새 의존성 없음). PR 실행 52182362036 bundle (windows-latest) 측정값, +4.32%. master 10738176. GUI 바이너리는 허용 안이라 그대로 둔다 |
 | 2026-12-28 | `size.bundle.windows-msi` | 13225984 → 13737984 | PR #416 일반 영상 구간 받기·채널 목록·썸네일·직접 그린 고르는 칸(셸·코어 소스 +4,200줄, 새 의존성 없음). PR 실행 52182362036 bundle (windows-latest) 측정값, +3.87%. master 13271040 |
 | 2026-12-28 | `size.bundle.windows-setup` | 9559248 → 9853730 | PR #416 일반 영상 구간 받기·채널 목록·썸네일·직접 그린 고르는 칸(셸·코어 소스 +4,200줄, 새 의존성 없음). PR 실행 52182362036 bundle (windows-latest) 측정값, +3.08%. master 9517243 |
+| 2026-12-28 | `size.binary.darwin` | 28856016 → 30309744 | 같은 PR #416. bundle (macOS)는 PR에서 돌지 않아 feat/home-parts dispatch 실행 52187009149 bundle (macos-latest) 측정값, +5.04%. master(실행 52170935452)에서 이미 29371072(+1.78%)였다 |
+| 2026-12-28 | `size.bundle.darwin-dmg` | 9337829 → 9748487 | 같은 PR #416. bundle (macOS)는 PR에서 돌지 않아 feat/home-parts dispatch 실행 52187009149 bundle (macos-latest) 측정값, +4.40%. master에서 이미 9447642(+1.18%)였다 |

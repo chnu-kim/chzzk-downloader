@@ -43,8 +43,8 @@
   column-gap: var(--space-12);
 }
 .download-time {
-  /* 큰 글자에서도 두 자리 시(00:00:00)가 다 보인다: 글자 넷 폭 + 칸 여백 */
-  width: max(var(--time-field-w), calc(var(--text-title) * 4 + var(--space-20)));
+  /* 큰 글자와 숫자가 넓은 글꼴(Linux)에서도 두 자리 시(00:00:00)가 다 보인다: 숫자 여섯 + 쌍점 둘(0.6씩) + 칸 여백 */
+  width: max(var(--time-field-w), calc(7.2ch + var(--space-20)));
 }
 /* 테두리 없는 칸: 틀렸을 때와 고대비에서만 선이 보인다 */
 .field.download-time {

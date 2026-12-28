@@ -731,12 +731,25 @@ fn guide_is_done_for_broken_or_unknown() {
     assert_eq!((d.guide, d.segment_concurrency), (GuideState::Done, 7));
 }
 
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
 /// 첫 값을 저장하지 못해도 앱은 열리고 이번 실행에는 그 값이 보인다. 뒤에 저장할 수 있게 되면 함께 적는다.
 #[test]
 fn guide_first_value_survives_write_failure() {
     let t = TempDir::new().unwrap();
-    // 설정 폴더가 놓일 곳을 파일로 막는다. 파일이 없는 것이므로 처음 설치다
+    // 설정 폴더가 놓일 곳을 막는다. 설정 파일이 없는 것이므로 처음 설치다. Unix에서 폴더 자리에 파일을 두면
+    // '없음'이 아니라 읽기 오류라 쓰기 권한을 뺀다
     let blocked = t.path().join("blocked");
+    #[cfg(unix)]
+    {
+        std::fs::create_dir(&blocked).unwrap();
+        set_mode(&blocked, 0o555);
+    }
+    #[cfg(not(unix))]
     std::fs::write(&blocked, b"x").unwrap();
     let svc = open(&blocked);
     assert_eq!(svc.get().guide, GuideState::Installed);
@@ -744,6 +757,9 @@ fn guide_first_value_survives_write_failure() {
     assert!(!e.message.is_empty());
     assert_eq!(svc.get().guide, GuideState::Installed);
 
+    #[cfg(unix)]
+    set_mode(&blocked, 0o755);
+    #[cfg(not(unix))]
     std::fs::remove_file(&blocked).unwrap();
     svc.record_enqueued("720p").unwrap();
     let v = saved_settings(&blocked);

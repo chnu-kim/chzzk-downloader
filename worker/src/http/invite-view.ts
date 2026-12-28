@@ -8,7 +8,7 @@ import { html } from "../core/html";
 import { INVITE_TTL_MS } from "../store/delegation";
 import { COPY } from "./copy";
 import { htmlPage, type Nav } from "./layout";
-import { consentAfter, consentBlock, NEXT, noticePage, statusCard, statusTitle } from "./pages";
+import { loginTerms, NEXT, noticePage, privacyLink, statusCard, statusTitle } from "./pages";
 import { csrfInput, linkButton, notice, postButton } from "./ui";
 
 const DAY_MS = 86_400_000;
@@ -24,7 +24,7 @@ export const inviteGonePage = (config: Config, nav: Nav): Response =>
 export const inviteFullPage = (config: Config, nav: Nav): Response => noticePage(config, 409, COPY.invite.full.title, COPY.invite.full.body, { nav, links: [NEXT.editors] });
 
 /**
- * 비로그인: 무엇을 맡기는지 → 편집자가 되면(할 수 있는 것·없는 것) → 유효 기간 → 고지 네 줄 → [치지직으로 로그인] 하나 → 다른 계정 길.
+ * 비로그인: 무엇을 맡기는지 → 편집자가 되면(할 수 있는 것·없는 것) → 유효 기간 → 약관 한 줄(시행 전) → [치지직으로 로그인] 하나 → 처리방침 링크 → 다른 계정 길.
  * 로그인이 곧 수락이다(delegation.md §5.1). 머리글에 [로그인] 링크를 두지 않는다(nav auth): 이 페이지의 버튼이 로그인이다.
  * 카카오톡 안이면 로그인 전에 기본 브라우저 안내를 미리 보인다(막지 않는다, spec-ia §7.2)
  */
@@ -32,10 +32,10 @@ export function renderInvite(config: Config, m: { ownerName: string; token: stri
   const owner = m.ownerName;
   const sc = COPY.invite.scope;
   const inApp = m.entry.inApp === "kakao" ? notice({ tone: "info", body: COPY.inAppHint, role: "none" }) : "";
-  const body = html`<p>${COPY.invite.body}</p><h2>${COPY.invite.scopeTitle}</h2><ul><li>${sc.can}</li><li>${sc.live}</li><li>${sc.revoke}</li></ul><p>${COPY.invite.validity(Math.round(INVITE_TTL_MS / DAY_MS))}</p>${consentBlock(m.now, COPY.invite.consent.use(owner))}`;
+  const body = html`<p>${COPY.invite.body}</p><h2>${COPY.invite.scopeTitle}</h2><ul><li>${sc.can}</li><li>${sc.live}</li><li>${sc.revoke}</li></ul><p>${COPY.invite.validity(Math.round(INVITE_TTL_MS / DAY_MS))}</p>${loginTerms(m.now)}`;
   const actions = html`<form method="post" action="/invite/${m.token}/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form>`;
   // 버튼 뒤: 다른 계정 길 한 줄 → (카카오톡 안이면) 기본 브라우저 안내(spec-design S15 순서)
-  const after = html`${consentAfter()}<p>${COPY.invite.otherAccount}</p>${inApp}`;
+  const after = html`${privacyLink()}<p>${COPY.invite.otherAccount}</p>${inApp}`;
   // 초대받은 사람은 아직 앱이 없을 수 있다: 설치 파일을 첫 링크로 둔다
   const card = statusCard({ head: html`<h1>${COPY.invite.title(owner)}</h1>`, body, actions, after, links: [NEXT.install, NEXT.editors] });
   return htmlPage(config, 200, COPY.invite.title(owner), card, { shell: "status", nav: { kind: "anon" } });

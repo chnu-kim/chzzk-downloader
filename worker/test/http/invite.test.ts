@@ -103,7 +103,7 @@ async function inviteLogin(browser: Browser, token: string, account: FakeAccount
 }
 
 describe("IV1~IV3 GET /invite/:token 화면", () => {
-  it("IV1 비로그인: 고지 네 줄·폼 하나·채움 버튼 하나·noindex, DO 1회", async () => {
+  it("IV1 비로그인: 처리방침 링크·폼 하나·채움 버튼 하나·noindex, DO 1회", async () => {
     const t = await makeInvite(await ownerAccess());
     const { send, calls } = countingSend();
     const res = await new Browser(send).get(`/invite/${t.token}`);
@@ -112,7 +112,7 @@ describe("IV1~IV3 GET /invite/:token 화면", () => {
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
     const text = await res.text();
     expect(h1Of(text)).toBe(COPY.invite.title(NAME.b2));
-    for (const line of [COPY.landing.consent.collect, COPY.invite.consent.use(NAME.b2), COPY.landing.consent.exclude, COPY.landing.consent.revoke, COPY.invite.scope.can]) expect(text).toContain(line);
+    expect(text).toContain(COPY.invite.scope.can);
     expect(text).toContain('href="/privacy"');
     expect(text.match(/<form /g)).toHaveLength(1);
     expect(text).toContain(`action="/invite/${t.token}/start"`);

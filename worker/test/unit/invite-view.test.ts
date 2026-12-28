@@ -31,7 +31,7 @@ const noActive = (t: string) => {
 };
 
 describe("renderInvite(비로그인)", () => {
-  it("제목 → 본문 → 편집자가 되면(셋) → 유효 기간 → 고지 네 줄·처리방침 → [치지직으로 로그인](채움 lg) 하나 → 다른 계정 길 → 편집자 문서", async () => {
+  it("제목 → 본문 → 편집자가 되면(셋) → 유효 기간 → 약관 한 줄 → [치지직으로 로그인](채움 lg) 하나 → 처리방침 → 다른 계정 길 → 편집자 문서", async () => {
     const res = renderInvite(CONFIG, { ownerName: "합성주인", token: TOKEN, entry: MAC, now: BEFORE });
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
@@ -48,14 +48,10 @@ describe("renderInvite(비로그인)", () => {
       sc.live,
       sc.revoke,
       COPY.invite.validity(7),
-      COPY.landing.consent.collect,
-      COPY.invite.consent.use("합성주인"),
-      COPY.landing.consent.exclude,
-      COPY.landing.consent.revoke,
       'href="/terms"',
       // 주 버튼은 동의 문장 바로 아래, 처리방침은 버튼 아래 보조 줄이다(app-login-primary-buried)
       `>${COPY.loginWithChzzk}</button>`,
-      '<p class="meta"><a href="/privacy">',
+      '<p class="meta privacy-link"><a href="/privacy">',
       COPY.invite.otherAccount,
       'href="/docs/editors"',
     ];

@@ -64,6 +64,64 @@ interface Source {
   fetchedAt: number;
 }
 
+function videoSource(list: ChannelVideosDto | null): Source {
+  const items = (list?.videos ?? []).map((v): Listed => {
+    const secs = v.publishedMs === null ? null : v.publishedMs / 1000;
+    const date = parseKstWall(v.publishDate) ?? (secs === null ? null : wallOf(secs, KST_MIN));
+    return {
+      key: `v${v.videoNo}`,
+      ref: { kind: 'video', videoNo: v.videoNo },
+      title: v.title,
+      kind: v.replay ? 'replay' : 'upload',
+      date,
+      durationSecs: v.durationSecs,
+      thumb: v.thumbnail,
+      published: secs ?? wallSecs(date),
+    };
+  });
+  return { items, fresh: list !== null && list.error === null && !list.truncated, fetchedAt: list?.fetchedAt ?? 0 };
+}
+
+function clipSource(list: ChannelClipsDto | null, done: boolean): Source {
+  const items = (list?.clips ?? []).map((c): Listed => {
+    const date = parseKstWall(c.createdDate);
+    return {
+      key: `c${c.clipId}`,
+      ref: { kind: 'clip', clipId: c.clipId },
+      title: c.title,
+      kind: 'clip',
+      date,
+      durationSecs: c.durationSecs,
+      thumb: c.thumbnail,
+      published: wallSecs(date),
+    };
+  });
+  return { items, fresh: done && list !== null && list.error === null && !list.truncated, fetchedAt: list?.fetchedAt ?? 0 };
+}
+
+/** 기록이 붙을 수 있는 카드. 번호가 바뀐 영상이면 새 번호가 먼저다 */
+function keysOf(r: LibraryRecordDto): string[] {
+  const key = keyOf(r.content);
+  return r.linkedVideo === null ? [key] : [...new Set([`v${r.linkedVideo}`, key])];
+}
+
+function isFrom(r: LibraryRecordDto, channelId: string | undefined): boolean {
+  return r.channelId !== null && r.channelId.toLowerCase() === channelId?.toLowerCase();
+}
+
+/** 목록에 없는 영상이 치지직에서 사라졌는가. 목록을 받은 뒤에 다운로드했으면(`finishedAt`은 가장 최근 것) 그 뒤에 올라온 영상일 수 있다 */
+function goneFrom(src: Source, finishedAt: number): boolean {
+  return src.fresh && finishedAt < src.fetchedAt;
+}
+
+/** 이 기록의 영상이 치지직에서 사라진 것이 분명한가. 카드의 `gone`과 같은 판정이다. `finishedAt`: 같은 영상을 마지막으로 다운로드한 때 */
+export function recordGone(r: LibraryRecordDto, finishedAt: number, videos: ChannelVideosDto | null, clips: ChannelClipsDto | null, clipsDone: boolean): boolean {
+  const clip = r.content.kind === 'clip';
+  const src = clip ? clipSource(clips, clipsDone) : videoSource(videos);
+  const keys = keysOf(r);
+  return isFrom(r, (clip ? clips : videos)?.channelId) && !src.items.some((it) => keys.includes(it.key)) && goneFrom(src, finishedAt);
+}
+
 /** 카드에 보일 작업의 차례. 작을수록 먼저이고, 없으면 카드에 보이지 않는다 */
 const JOB_RANK: Partial<Record<JobStatus, number>> = { running: 0, pausing: 0, failed: 1, paused: 2, interrupted: 2, queued: 3 };
 
@@ -116,19 +174,17 @@ function merge(kind: 'video' | 'clip', src: Source, records: readonly LibraryRec
   const own = new Map<string, LibraryRecordDto[]>();
   const recorded = new Map<string, LibraryRecordDto[]>();
   const absent = new Map<string, LibraryRecordDto[]>();
-  const me = channelId.toLowerCase();
   for (const r of [...(records ?? [])].sort((a, b) => b.finishedAt - a.finishedAt)) {
-    const linked = r.linkedVideo === null ? null : `v${r.linkedVideo}`;
     if (isRecording(r)) {
-      if (linked) push(recorded, linked, r);
+      if (r.linkedVideo !== null) push(recorded, `v${r.linkedVideo}`, r);
       continue;
     }
     if (r.content.kind !== kind) continue;
-    const key = keyOf(r.content);
-    const at = [...new Set([linked, key])].filter((k) => k !== null && listed.has(k)) as string[];
+    const keys = keysOf(r);
+    const at = keys.filter((k) => listed.has(k));
     // 목록에 있는 영상에는 채널을 보지 않고 붙인다: 폴더에서 찾은 파일은 채널을 모른다
     for (const k of at) push(own, k, r);
-    if (at.length === 0 && r.channelId?.toLowerCase() === me) push(absent, linked ?? key, r);
+    if (at.length === 0 && isFrom(r, channelId)) push(absent, keys[0], r);
   }
 
   const work = jobsByContent(jobs, records, readAt);
@@ -159,8 +215,7 @@ function merge(kind: 'video' | 'clip', src: Source, records: readonly LibraryRec
   }
   for (const [key, recs] of absent) {
     const it = fromRecord(key, recs);
-    // 목록을 받은 뒤에 다운로드했으면 그 뒤에 올라온 영상일 수 있다
-    cards.push(card(it, it.published ?? recs[0].finishedAt, recs, src.fresh && recs[0].finishedAt < src.fetchedAt));
+    cards.push(card(it, it.published ?? recs[0].finishedAt, recs, goneFrom(src, recs[0].finishedAt)));
   }
   return sortCards(cards, 'published');
 }
@@ -173,22 +228,7 @@ export function videoCards(
   channelId: string,
   readAt = Infinity,
 ): Card[] {
-  const items = (list?.videos ?? []).map((v): Listed => {
-    const secs = v.publishedMs === null ? null : v.publishedMs / 1000;
-    const date = parseKstWall(v.publishDate) ?? (secs === null ? null : wallOf(secs, KST_MIN));
-    return {
-      key: `v${v.videoNo}`,
-      ref: { kind: 'video', videoNo: v.videoNo },
-      title: v.title,
-      kind: v.replay ? 'replay' : 'upload',
-      date,
-      durationSecs: v.durationSecs,
-      thumb: v.thumbnail,
-      published: secs ?? wallSecs(date),
-    };
-  });
-  const fresh = list !== null && list.error === null && !list.truncated;
-  return merge('video', { items, fresh, fetchedAt: list?.fetchedAt ?? 0 }, records, jobs, channelId, readAt);
+  return merge('video', videoSource(list), records, jobs, channelId, readAt);
 }
 
 /** `done`: 더 부를 쪽이 없다 */
@@ -200,21 +240,7 @@ export function clipCards(
   channelId: string,
   readAt = Infinity,
 ): Card[] {
-  const items = (list?.clips ?? []).map((c): Listed => {
-    const date = parseKstWall(c.createdDate);
-    return {
-      key: `c${c.clipId}`,
-      ref: { kind: 'clip', clipId: c.clipId },
-      title: c.title,
-      kind: 'clip',
-      date,
-      durationSecs: c.durationSecs,
-      thumb: c.thumbnail,
-      published: wallSecs(date),
-    };
-  });
-  const fresh = done && list !== null && list.error === null && !list.truncated;
-  return merge('clip', { items, fresh, fetchedAt: list?.fetchedAt ?? 0 }, records, jobs, channelId, readAt);
+  return merge('clip', clipSource(list, done), records, jobs, channelId, readAt);
 }
 
 export function filterCards(cards: readonly Card[], filter: Filter, query: string): Card[] {

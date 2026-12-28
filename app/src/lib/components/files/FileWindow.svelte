@@ -8,6 +8,7 @@
   import { wallOf } from '../../format/date';
   import { cleanDisplayText, keepSepWithPrev } from '../../format/display';
   import { formatClock } from '../../format/duration';
+  import { recordGone } from '../../home/cards';
   import { isRecording } from '../../library/status';
   import { revealLabel } from '../../platform';
   import { channels } from '../../stores/channels.svelte';
@@ -46,15 +47,10 @@
   function refOf(r: LibraryRecordDto): ContentRef {
     return r.content.kind === 'video' && r.linkedVideo !== null ? { kind: 'video', videoNo: r.linkedVideo } : r.content;
   }
-  /** 치지직에서 지워진 것이 분명한가. 그 채널의 목록을 끝까지 불러왔을 때만 안다 */
+  /** 치지직에서 지워진 것이 분명한가. 홈의 카드와 같은 판정이다 */
   function isGone(r: LibraryRecordDto): boolean {
-    const ref = refOf(r);
-    const { videos, clips } = channels;
-    if (ref.kind === 'video')
-      return !!videos && !channels.videosError && !videos.error && !videos.truncated && videos.channelId === r.channelId && !videos.videos.some((v) => v.videoNo === ref.videoNo);
-    if (ref.kind === 'clip')
-      return !!clips && !channels.clipsError && !clips.error && channels.clipsDone && !clips.truncated && clips.channelId === r.channelId && !clips.clips.some((c) => c.clipId === ref.clipId);
-    return true;
+    const latest = library.byContent(refOf(r))[0] ?? r;
+    return recordGone(r, latest.finishedAt, channels.videos, channels.clips, channels.clipsDone);
   }
   const again = $derived(lost.find((r) => !isRecording(r) && !isGone(r)) ?? null);
 

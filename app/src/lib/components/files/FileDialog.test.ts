@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { libraryRecord as rec } from '../../../test/fixtures';
-import type { AppError, ChannelVideosDto, LibraryFileState, LibraryRecordDto, RelinkResultDto } from '../../bindings';
+import type { AppError, ChannelClipsDto, ChannelVideosDto, LibraryFileState, LibraryRecordDto, RelinkResultDto } from '../../bindings';
 import { t } from '../../copy/ko';
 import { revealLabel } from '../../platform';
 import { channels } from '../../stores/channels.svelte';
@@ -135,10 +135,25 @@ describe('무엇을 보이는가', () => {
     expect(dialog().querySelector('.axis, .band')).toBeNull();
   });
 
-  const videos = (over: Partial<ChannelVideosDto> = {}): ChannelVideosDto => ({ channelId: 'c', videos: [], truncated: false, fetchedAt: 0, error: null, ...over });
+  const videos = (over: Partial<ChannelVideosDto> = {}): ChannelVideosDto => ({ channelId: 'c', videos: [], truncated: false, fetchedAt: 1_800_000_000, error: null, ...over });
   it('치지직에서 사라진 영상이면 [다시 다운로드]를 뺀다', async () => {
     channels.videos = videos();
     await open([rec(1, { channelId: 'c' })], { 1: 'missing' });
+    expect(has(t('file.again'))).toBe(false);
+  });
+  it('목록을 받은 뒤에 다운로드한 영상이면 사라졌다고 보지 않는다. 옛 기록을 봐도 같다', async () => {
+    channels.videos = videos();
+    const content = { kind: 'video', videoNo: 1 } as const;
+    await open([rec(2, { channelId: 'c', content, finishedAt: 1_800_000_000 }), rec(1, { channelId: 'c', content })], { 1: 'missing' });
+    expect(has(t('file.again'))).toBe(true);
+  });
+  it('클립은 끝까지 불러온 목록에 없을 때만 사라졌다고 본다', async () => {
+    const clips = (nextCursor: string | null): ChannelClipsDto => ({ channelId: 'C', clips: [], nextCursor, truncated: false, fetchedAt: 1_800_000_000, error: null });
+    channels.clips = clips('n');
+    await open([rec(1, { channelId: 'c', content: { kind: 'clip', clipId: 'x' } })], { 1: 'missing' });
+    expect(has(t('file.again'))).toBe(true);
+    channels.clips = clips(null);
+    await tick();
     expect(has(t('file.again'))).toBe(false);
   });
   it.each([
@@ -277,7 +292,7 @@ describe('뒤에서 바뀌어 누르던 단추가 사라질 때의 초점', () =
   it('파일은 그대로 없고 목록에서 영상이 지워진 것만 알게 됐을 때도 같다', async () => {
     await open([rec(1, { channelId: 'c' })], { 1: 'missing' });
     btn(t('file.again')).focus();
-    channels.videos = { channelId: 'c', videos: [], truncated: false, fetchedAt: 0, error: null } satisfies ChannelVideosDto;
+    channels.videos = { channelId: 'c', videos: [], truncated: false, fetchedAt: 1_800_000_000, error: null } satisfies ChannelVideosDto;
     await waitFor(() => expect(has(t('file.again'))).toBe(false));
     expect(btn(t('common.close'))).toHaveFocus();
   });

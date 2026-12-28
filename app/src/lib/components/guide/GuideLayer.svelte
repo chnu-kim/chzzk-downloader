@@ -45,7 +45,7 @@
   let host: HTMLElement | null = $state(null);
   let callout: Callout | null = $state(null);
   let spot = $state.raw<Spot | null>(null);
-  /** 손잡이를 누르고 있다 */
+  /** 손잡이(시작이나 끝)를 누르고 있다 */
   let pressing = $state(false);
   let entry: 'focus' | 'announce' = $state('focus');
   /** 마지막으로 보인 단계. 숨었다 다시 보인 것이면 초점을 뺏지 않는다 */
@@ -70,6 +70,13 @@
     if (shown === 'hint') return [{ id: 'ok', label: t('guide.ok'), emphasis: 'strong' as const, onclick: end }];
     if (guide.range) return [{ id: 'next', label: t('guide.next'), emphasis: 'strong' as const, onclick: () => guide.skip() }];
     return [{ id: 'skip', label: t('guide.skip'), onclick: () => guide.skip() }];
+  });
+
+  /** 마침 띠를 그린다. 다운로드 창을 닫아 끝났으면 창이 다 사라진 뒤다: 창이 떨어지면서 초점을 연 카드로 돌려준다 */
+  let finished = $state(false);
+  $effect.pre(() => {
+    if (guide.step !== 'done') finished = false;
+    else if (!ui.downloadOpen) finished = true;
   });
 
   const accountButton = () => document.querySelector<HTMLElement>('[data-guide="account"]');
@@ -190,6 +197,14 @@
     void [shown, place, guide.hidden];
     if (watching) schedule();
   });
+  // 타임라인을 확대하거나 옮기면 손잡이의 자리(style)만 바뀐다
+  $effect(() => {
+    const target = at?.anchor.closest('[data-guide]');
+    if (!target) return;
+    const mo = new MutationObserver(schedule);
+    mo.observe(target, { attributes: true, attributeFilter: ['style'] });
+    return () => mo.disconnect();
+  });
 
   $effect(() => {
     if (shown === 'hint' && guide.menuOpen) guide.closeHint();
@@ -236,7 +251,7 @@
   function onpointerdown(e: PointerEvent) {
     const el = e.target as Element;
     if (guide.step === 'done' && !host?.contains(el)) guide.stop();
-    pressing = shown === 'handle' && !!el.closest('[data-guide="handle"]');
+    pressing = shown === 'handle' && !!el.closest('[data-timeline] [data-side]');
   }
 
   const busy = () => modalLayerDepth() > 0 || !!document.getElementById(URL_STATUS_SLOT_ID)?.hasAttribute('data-open');
@@ -248,7 +263,7 @@
 {#if guide.card}<GuideCard kind={guide.card} />{/if}
 {#if watching || guide.step}
   <div data-guide-layer {@attach layer}>
-    {#if guide.step === 'done'}
+    {#if finished}
       <DonePanel entry={guide.menuOpen ? 'announce' : 'focus'} onclose={end} />
     {:else if at && shown}
       <Callout

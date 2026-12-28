@@ -224,18 +224,54 @@ test.describe('둘러보기', () => {
     await expect(callout(page)).toHaveCount(0);
   });
 
-  test('끄는 중의 Esc는 끌기만 되돌린다', async ({ app }) => {
+  for (const [side, by] of [['start', 100], ['end', -100]] as const)
+    test(`끄는 중의 Esc는 끌기만 되돌린다(${side})`, async ({ app }) => {
+      const { page } = app;
+      await start(app);
+      await toHandle(page);
+      const handle = page.locator(`[data-timeline] [data-side="${side}"]`);
+      const before = await handle.getAttribute('aria-valuenow');
+      const b = (await handle.locator('.face').boundingBox())!;
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + by, b.y + b.height / 2, { steps: 4 });
+      await expect(handle).not.toHaveAttribute('aria-valuenow', before!);
+      await page.keyboard.press('Escape');
+      await expect(handle).toHaveAttribute('aria-valuenow', before!);
+      await expect(callout(page)).toBeVisible();
+      await expect(dialog(page)).toBeVisible();
+      await page.mouse.up();
+    });
+
+  test('타임라인을 확대해 손잡이가 옮겨지면 화살표도 따라간다', async ({ app }) => {
     const { page } = app;
     await start(app);
     await toHandle(page);
-    const b = (await startHandle(page).locator('.face').boundingBox())!;
-    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 4 });
-    await page.keyboard.press('Escape');
-    await expect(callout(page)).toBeVisible();
-    await expect(dialog(page)).toBeVisible();
-    await page.mouse.up();
+    await drag(page, 150);
+    await at(page, 'guide.handleDone.title');
+    const face = startHandle(page).locator('.face');
+    const mid = async (l: ReturnType<Page['locator']>) => {
+      const b = (await l.boundingBox())!;
+      return b.x + b.width / 2;
+    };
+    // 손잡이보다 오른쪽을 붙들고 확대한다: 손잡이는 왼쪽으로 밀린다
+    const track = (await page.locator('[data-timeline] .track').boundingBox())!;
+    await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
+    await page.keyboard.down('Control');
+    const twoFrames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    // 처음 확대하면 범위 막대가 생긴다. 그다음 확대는 손잡이의 자리만 바꾼다
+    await page.mouse.wheel(0, -100);
+    await expect(dialog(page).getByRole('scrollbar')).toBeVisible();
+    for (let i = 0; i < 3; i++) {
+      await twoFrames();
+      const before = await mid(face);
+      await page.mouse.wheel(0, -100);
+      await expect.poll(async () => Math.abs((await mid(face)) - before)).toBeGreaterThan(3);
+      await twoFrames();
+      expect(Math.abs((await mid(callout(page).locator('.callout-arrow'))) - (await mid(face)))).toBeLessThanOrEqual(2);
+    }
+    await expect(startHandle(page)).toHaveAttribute('data-placement', 'inside');
+    await page.keyboard.up('Control');
   });
 
   test('채널이 하나면 세 단계이고 닉네임을 묻지 않는다', async ({ app }) => {
@@ -247,6 +283,33 @@ test.describe('둘러보기', () => {
     await expect(done(page)).toBeFocused();
     await button(page, 'common.close').click();
     await expect(done(page)).toHaveCount(0);
+  });
+
+  test.describe('움직임을 켠 채', () => {
+    test.use({ reducedMotion: 'no-preference' });
+    test('창이 사라진 뒤에도 초점은 마침 띠에 있다', async ({ app }) => {
+      const { page } = app;
+      await start(app, { auth: solo, channels: { [MY_CHANNEL_ID]: base.channels[MY_CHANNEL_ID] } });
+      await toHandle(page);
+      await button(page, 'guide.skip').click();
+      await expect(page.locator('.window')).toHaveCount(0);
+      await expect(done(page)).toBeVisible();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await expect(done(page)).toBeFocused();
+    });
+  });
+
+  test('가장 작은 창의 아주 큰 글자에서도 짚은 카드를 덮지 않는다', async ({ app }) => {
+    const { page } = app;
+    await page.setViewportSize({ width: 720, height: 520 });
+    await start(app, { settings: { textScale: 'x-large' } });
+    await inView(page);
+    await expect(async () => {
+      const [c, a] = [(await callout(page).boundingBox())!, (await page.locator('#card-v9').boundingBox())!];
+      const across = Math.min(c.x + c.width, a.x + a.width) - Math.max(c.x, a.x);
+      const down = Math.min(c.y + c.height, a.y + a.height) - Math.max(c.y, a.y);
+      expect(Math.min(across, down)).toBeLessThanOrEqual(0);
+    }).toPass({ timeout: 5000 });
   });
 
   test('안 받은 영상부터 짚고, 모두 받았으면 첫 영상을 짚는다', async ({ app }) => {

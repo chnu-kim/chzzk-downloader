@@ -39,6 +39,7 @@
   let ringEl: HTMLElement | null = $state(null);
   let arrow: HTMLElement | null = $state(null);
   let side = $state<CalloutPlacement>('below');
+  let flip = $state(false);
   let ringShown = $state(true);
 
   /** 대상을 자르는 스크롤 영역들의 교집합(창 안) */
@@ -54,6 +55,7 @@
     if (!box) return;
     const p = placeCallout(anchor.getBoundingClientRect(), { width: box.offsetWidth, height: box.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, placement);
     side = p.side;
+    flip = p.flip === true;
     box.style.left = `${p.left}px`;
     box.style.top = `${p.top}px`;
     if (arrow) {
@@ -147,6 +149,7 @@
 <div
   class="callout layer-menu"
   data-placement={side}
+  data-flip={flip ? '' : undefined}
   data-move={null}
   {role}
   aria-labelledby="{uid}-title"
@@ -280,6 +283,12 @@
     border: solid var(--separator);
     border-width: 1px 1px 0 0;
     transform: rotate(45deg);
+  }
+  /* 대상의 오른쪽에 섰다 */
+  .callout[data-flip] .callout-arrow {
+    right: auto;
+    left: 0;
+    border-width: 0 0 1px 1px;
   }
   @media (forced-colors: active) {
     .callout {

@@ -212,7 +212,8 @@ export class GuideStore {
 
   /** 설정의 [둘러보기]·카드의 [둘러보기] */
   openTour(): void {
-    if (!this.canTour) return;
+    // 카드가 떠 있는 사이 영상 없는 채널로 바뀌었다: 답한 것으로 치지 않고 물러난다
+    if (!this.canTour) return this.card === null ? undefined : this.yieldCard();
     this.#answer();
     this.start();
   }

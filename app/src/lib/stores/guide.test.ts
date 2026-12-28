@@ -237,6 +237,16 @@ describe('둘러보기', () => {
     expect(saves()).toEqual([]);
   });
 
+  it('카드가 떠 있는 사이 영상 없는 채널로 바뀌면, 카드의 [둘러보기]는 답으로 치지 않고 카드를 닫는다', () => {
+    expect(guide.card).toBe('updated');
+    channels.videos = channelVideos([]);
+    flushSync();
+    guide.openTour();
+    flushSync();
+    expect([guide.card, guide.step]).toEqual([null, null]);
+    expect(saves()).toEqual([]);
+  });
+
   it('모두 받은 채널에서도 볼 수 있다', () => {
     library.records = [3, 2, 1].map((n) => rec(n, { channelId: MINE.channelId }));
     expect(guide.canTour).toBe(true);

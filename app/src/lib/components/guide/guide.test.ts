@@ -40,7 +40,8 @@ const PAGE = `<div class="topbar"><input id="url"><button data-guide="account" d
 <article class="card" data-guide="card" data-status="none"><button data-card-title>새 영상</button></article></main>`;
 /** 다운로드 창의 안 */
 const FORM = `<div><div class="segmented"><button>영상 전체</button><button data-guide="range">구간</button></div>
-<div class="handle" data-guide="handle" role="slider" tabindex="0" aria-valuenow="0"><span class="face"></span></div></div>`;
+<div data-timeline><div class="handle" data-side="start" data-guide="handle" role="slider" tabindex="0" aria-valuenow="0"><span class="face"></span></div>
+<div class="handle" data-side="end" role="slider" tabindex="0" aria-valuenow="9"><span class="face"></span></div></div></div>`;
 
 let page: HTMLElement;
 const el = (s: string) => document.querySelector<HTMLElement>(s)!;
@@ -271,15 +272,16 @@ describe('둘러보기', () => {
     expect(guide.step).toBe('video');
   });
 
-  it('손잡이를 끄는 중의 Esc는 넘긴다', async () => {
+  it.each(['start', 'end'])('손잡이를 끄는 중의 Esc는 넘긴다(%s)', async (side) => {
     await start();
     await openWindow();
     await at('guide.range.title');
     guide.skip();
     await at('guide.handle.title');
     // 앱에서도 누르면 손잡이가 초점을 받는다
-    el('[data-guide="handle"]').focus();
-    await fireEvent.pointerDown(el('[data-guide="handle"]'));
+    const handle = el(`[data-side="${side}"]`);
+    handle.focus();
+    await fireEvent.pointerDown(handle);
     key('Escape');
     expect(guide.step).toBe('handle');
   });

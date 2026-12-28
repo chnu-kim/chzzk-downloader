@@ -28,6 +28,13 @@ describe('placeCallout', () => {
     expect(placeCallout(box(600, 300, 100, 40), size, view, 'side')).toEqual({ side: 'side', left: 600 - GAP - 280, top: 260, arrow: 60 });
     expect(placeCallout(box(290, 300, 100, 40), size, view, 'side')).toMatchObject({ side: 'below' });
   });
+  it('위아래가 모두 모자라면 옆으로 간다: 왼쪽, 모자라면 오른쪽', () => {
+    const low = { width: 720, height: 300 };
+    expect(placeCallout(box(400, 60, 300, 200), size, low, 'below')).toEqual({ side: 'side', left: 400 - GAP - 280, top: 100, arrow: 60 });
+    expect(placeCallout(box(20, 60, 300, 200), size, low, 'above')).toEqual({ side: 'side', flip: true, left: 320 + GAP, top: 100, arrow: 60 });
+    // 옆도 모자라면 창 안에 남는다
+    expect(placeCallout(box(100, 60, 500, 200), size, low, 'below')).toMatchObject({ side: 'below', top: 300 - EDGE - 120 });
+  });
   it('위아래 모두 모자라도 창 안에 남는다', () => {
     const p = placeCallout(box(400, -300, 100, 40), size, view, 'below');
     expect(p.top).toBe(EDGE);

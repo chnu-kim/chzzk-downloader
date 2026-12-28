@@ -85,8 +85,10 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || isImeKey(e)) return;
     if (e.key === 'Escape') {
-      e.preventDefault();
       e.stopPropagation();
+      // 전체 화면을 푸는 Esc는 웹뷰의 것이다: 기본 동작을 막지 않는다
+      if (document.fullscreenElement) return;
+      e.preventDefault();
       // 길게 누른 Esc는 한 층만 닫는다(Dialog와 같다)
       if (!e.repeat) onclose();
       return;

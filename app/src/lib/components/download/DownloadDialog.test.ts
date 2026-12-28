@@ -202,13 +202,17 @@ describe('Esc', () => {
     expect(download.phase).toBe('ready');
   });
 
-  it('전체 화면을 푸는 Esc는 창을 닫지 않는다', async () => {
-    const { user } = await d.openDialog();
+  it('전체 화면을 푸는 Esc는 창을 닫지 않는다. 푸는 것은 웹뷰라 기본 동작은 두고 전파만 막는다', async () => {
+    await d.openDialog();
     Object.defineProperty(document, 'fullscreenElement', { value: document.body, configurable: true });
+    const reached = vi.fn();
+    window.addEventListener('keydown', reached);
     try {
-      await user.keyboard('{Escape}');
+      expect(await fireEvent.keyDown(heading()!, { key: 'Escape' })).toBe(true);
       expect(download.phase).toBe('ready');
+      expect(reached).not.toHaveBeenCalled();
     } finally {
+      window.removeEventListener('keydown', reached);
       Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
     }
   });

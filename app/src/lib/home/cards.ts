@@ -9,7 +9,7 @@ export type HomeSort = 'published' | 'finished';
 export type CardAction = 'download' | 'job' | 'folder' | 'files';
 export type FileStateOf = (id: number) => LibraryFileState | null;
 /** 카드가 작업에서 보는 것. 진행률은 넣지 않는다: 진행 이벤트마다 모든 카드를 다시 계산하지 않게 */
-export type CardJob = Pick<JobDto, 'id' | 'status' | 'content' | 'createdAt'>;
+export type CardJob = Pick<JobDto, 'id' | 'status' | 'content' | 'createdAt' | 'finishedAt'>;
 
 export interface Card {
   /** `v123`·`cABC` */
@@ -67,15 +67,20 @@ interface Source {
 /** 카드에 보일 작업의 차례. 작을수록 먼저이고, 없으면 카드에 보이지 않는다 */
 const JOB_RANK: Partial<Record<JobStatus, number>> = { running: 0, pausing: 0, failed: 1, paused: 2, interrupted: 2, queued: 3 };
 
+/** 막 끝나 아직 기록에 없는 작업. 기록을 다시 읽을 때까지 남긴다: 그 사이 카드가 받지 않은 것으로 보이지 않게 */
+const JUST_DONE = 4;
+
 /** 콘텐츠마다 하나: 급한 것, 같으면 나중에 넣은 것 */
-function jobsByContent(jobs: readonly CardJob[]): Map<string, CardJob> {
+function jobsByContent(jobs: readonly CardJob[], records: readonly LibraryRecordDto[] | null, readAt: number): Map<string, CardJob> {
   const best = new Map<string, CardJob>();
+  const listed = new Set(records?.map((r) => r.jobId));
+  const rankOf = (j: CardJob) => JOB_RANK[j.status] ?? (j.status === 'completed' && (j.finishedAt ?? 0) >= readAt && !listed.has(j.id) ? JUST_DONE : undefined);
   for (const j of jobs) {
-    const rank = JOB_RANK[j.status];
+    const rank = rankOf(j);
     if (rank === undefined) continue;
     const key = keyOf(j.content);
     const cur = best.get(key);
-    const curRank = cur ? JOB_RANK[cur.status]! : Infinity;
+    const curRank = cur ? rankOf(cur)! : Infinity;
     if (rank < curRank || (rank === curRank && j.createdAt >= cur!.createdAt)) best.set(key, j);
   }
   return best;
@@ -104,7 +109,7 @@ function fromRecord(key: string, records: readonly LibraryRecordDto[]): Listed {
   };
 }
 
-function merge(kind: 'video' | 'clip', src: Source, records: readonly LibraryRecordDto[] | null, jobs: readonly CardJob[], channelId: string): Card[] {
+function merge(kind: 'video' | 'clip', src: Source, records: readonly LibraryRecordDto[] | null, jobs: readonly CardJob[], channelId: string, readAt: number): Card[] {
   const listed = new Map<string, Listed>();
   for (const it of src.items) if (!listed.has(it.key)) listed.set(it.key, it);
 
@@ -126,7 +131,7 @@ function merge(kind: 'video' | 'clip', src: Source, records: readonly LibraryRec
     if (at.length === 0 && r.channelId?.toLowerCase() === me) push(absent, linked ?? key, r);
   }
 
-  const work = jobsByContent(jobs);
+  const work = jobsByContent(jobs, records, readAt);
   const card = (it: Listed, order: number, recs: LibraryRecordDto[], gone: boolean): Card => {
     const { published: _, ...rest } = it;
     const j = work.get(it.key);
@@ -160,7 +165,14 @@ function merge(kind: 'video' | 'clip', src: Source, records: readonly LibraryRec
   return sortCards(cards, 'published');
 }
 
-export function videoCards(list: ChannelVideosDto | null, records: readonly LibraryRecordDto[] | null, jobs: readonly CardJob[], channelId: string): Card[] {
+/** `readAt`: `records`를 읽은 때(unix 초). 그 뒤에 끝난 작업은 카드에 남는다 */
+export function videoCards(
+  list: ChannelVideosDto | null,
+  records: readonly LibraryRecordDto[] | null,
+  jobs: readonly CardJob[],
+  channelId: string,
+  readAt = Infinity,
+): Card[] {
   const items = (list?.videos ?? []).map((v): Listed => {
     const secs = v.publishedMs === null ? null : v.publishedMs / 1000;
     const date = parseKstWall(v.publishDate) ?? (secs === null ? null : wallOf(secs, KST_MIN));
@@ -176,7 +188,7 @@ export function videoCards(list: ChannelVideosDto | null, records: readonly Libr
     };
   });
   const fresh = list !== null && list.error === null && !list.truncated;
-  return merge('video', { items, fresh, fetchedAt: list?.fetchedAt ?? 0 }, records, jobs, channelId);
+  return merge('video', { items, fresh, fetchedAt: list?.fetchedAt ?? 0 }, records, jobs, channelId, readAt);
 }
 
 /** `done`: 더 부를 쪽이 없다 */
@@ -186,6 +198,7 @@ export function clipCards(
   records: readonly LibraryRecordDto[] | null,
   jobs: readonly CardJob[],
   channelId: string,
+  readAt = Infinity,
 ): Card[] {
   const items = (list?.clips ?? []).map((c): Listed => {
     const date = parseKstWall(c.createdDate);
@@ -201,7 +214,7 @@ export function clipCards(
     };
   });
   const fresh = done && list !== null && list.error === null && !list.truncated;
-  return merge('clip', { items, fresh, fetchedAt: list?.fetchedAt ?? 0 }, records, jobs, channelId);
+  return merge('clip', { items, fresh, fetchedAt: list?.fetchedAt ?? 0 }, records, jobs, channelId, readAt);
 }
 
 export function filterCards(cards: readonly Card[], filter: Filter, query: string): Card[] {

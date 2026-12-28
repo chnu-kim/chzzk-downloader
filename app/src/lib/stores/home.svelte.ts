@@ -62,15 +62,17 @@ export class HomeStore {
   #jobMap = $derived(jobs.state.jobs);
   #work: CardJob[] = $derived([...this.#jobMap.values()].filter((j) => !jobs.hidden.has(j.id)));
 
-  videoCards: Card[] = $derived(channels.current ? videoCards(channels.videos, library.records, this.#work, channels.current.channelId) : []);
+  videoCards: Card[] = $derived(channels.current ? videoCards(channels.videos, library.records, this.#work, channels.current.channelId, library.readAt) : []);
   clipCards: Card[] = $derived(
-    channels.current ? clipCards(channels.clips, channels.clipsDone, library.records, this.#work, channels.current.channelId) : [],
+    channels.current ? clipCards(channels.clips, channels.clipsDone, library.records, this.#work, channels.current.channelId, library.readAt) : [],
   );
   /** 누르면 다운로드 창이 열리는 영상 카드 수(거르기·찾기 전) */
   downloadable: number = $derived(this.videoCards.filter((c) => cardAction(c, library.fileState.bind(library)) === 'download').length);
   /** 영상 목록 */
   listState: ListState = $derived(listStateOf(channels.videos, channels.videosError));
   clipsState: ListState = $derived(listStateOf(channels.clips, channels.clipsError));
+  /** 실제로 거르는 값. 기록을 못 읽었거나 거르기가 숨은 화면(목록 실패)에서는 고른 것과 상관없이 모두 보인다 */
+  shownFilter: Filter = $derived(library.error || (this.tab === 'clips' ? this.clipsState : this.listState) === 'failed' ? 'all' : this.filter);
 
   /** 새로고침 전에 보던 채널. 그 채널이 열렸는지 한 번 견준다 */
   #restored: string | null = null;

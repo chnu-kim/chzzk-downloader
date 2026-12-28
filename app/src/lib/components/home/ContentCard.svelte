@@ -1,6 +1,6 @@
 <script lang="ts">
   // 영상·클립 카드 한 장(계약 30 가-7·가-8): 카드 계산 결과를 공용 카드의 글과 단추로 옮긴다.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import * as api from '../../api';
   import type { AppError } from '../../bindings';
   import { errorCopy } from '../../copy/errors';
@@ -42,6 +42,8 @@
   const bar = $derived(job ? barView(job, jobProgress, jobs.state.percent.get(job.id) ?? 0) : null);
 
   const downloading = t('job.phase.downloading');
+  const FULL = { tone: 'done', icon: 'check', label: t('home.filter.full') } as const;
+  const PART = { tone: 'part', icon: 'scissors', label: t('home.filter.part') } as const;
   const badge = $derived.by((): VideoCardProps['badge'] => {
     if (job) {
       switch (job.status) {
@@ -51,15 +53,16 @@
             : { tone: 'active', icon: 'download', label: statusWord(job, jobProgress) };
         case 'queued':
           return { tone: 'active', icon: 'clock', label: t('job.status.queued') };
+        case 'completed':
+          // 막 끝났고 기록은 곧 온다. 받은 카드와 같은 배지를 미리 단다
+          return card.kind !== 'clip' && (job.range || job.audioOnly) ? PART : FULL;
         case 'failed':
           return { tone: 'problem', icon: 'circle-x', label: t('card.failed') };
         default:
           return { tone: 'active', icon: 'pause', label: bar?.percent != null ? t('card.paused', { percent: bar.percent }) : t('job.status.paused') };
       }
     }
-    if (card.status === 'full') return { tone: 'done', icon: 'check', label: t('home.filter.full') };
-    if (card.status === 'part') return { tone: 'part', icon: 'scissors', label: t('home.filter.part') };
-    return undefined;
+    return card.status === 'full' ? FULL : card.status === 'part' ? PART : undefined;
   });
   // 멈춘 까닭은 목록에 있다: 실패한 카드는 배지만 둔다
   const progress = $derived(bar?.value != null && job?.status !== 'failed' ? { value: bar.value, state: bar.state } : undefined);
@@ -69,24 +72,25 @@
   const folderDoes = $derived(cardFolder(card, fileState));
   const ids = $derived(card.records.map((r) => r.id));
 
-  let li: HTMLLIElement;
+  let li: HTMLLIElement | undefined;
   /** 글을 끌어 고르다 카드 위에서 뗐다: 누른 것이 아니다. 뒤따르는 click까지만 참이다 */
   let selecting = false;
   onMount(() => {
     const up = () => {
       const s = window.getSelection();
-      selecting = !!s && !s.isCollapsed && s.containsNode(li, true);
+      selecting = !!s && !s.isCollapsed && s.containsNode(li!, true);
       setTimeout(() => (selecting = false));
     };
-    li.addEventListener('pointerup', up);
-    return () => li.removeEventListener('pointerup', up);
+    const el = li!;
+    el.addEventListener('pointerup', up);
+    return () => el.removeEventListener('pointerup', up);
   });
 
   const titleButton = () => document.getElementById(id)?.querySelector<HTMLElement>('[data-card-title]') ?? null;
 
   function openFiles() {
     const active = document.activeElement as HTMLElement | null;
-    const opener = (active && li.contains(active) ? active : titleButton()) ?? undefined;
+    const opener = (active && li?.contains(active) ? active : titleButton()) ?? undefined;
     const lost = (n: number) => ['missing', 'different'].includes(fileState(n) ?? '');
     files.openFile([...ids.filter(lost), ...ids.filter((n) => !lost(n))], { opener, returnTo: titleButton });
   }
@@ -152,6 +156,16 @@
     }
   }
   const notes = $derived(cardNotes(card, fileState).map(noteOf));
+
+  // 누른 폴더 단추나 줄이 사라지면(파일이 없어졌다) 초점은 그 카드의 제목으로. 카드째 사라진 것은 화면이 옮긴다
+  $effect.pre(() => {
+    void [folder, notes];
+    const el = document.activeElement;
+    if (!el || !li?.contains(el)) return;
+    void tick().then(() => {
+      if (!el.isConnected && li?.isConnected && document.activeElement === document.body) titleButton()?.focus();
+    });
+  });
 
   // 카드가 다시 계산돼도 기록이 그대로면 다시 확인하지 않는다
   const watching = $derived(ids.join());

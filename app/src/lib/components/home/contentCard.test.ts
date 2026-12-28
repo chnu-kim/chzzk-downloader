@@ -94,6 +94,19 @@ describe('작업이 있는 카드', () => {
     expect(document.querySelector('.bar') !== null).toBe(bar);
   });
 
+  it('막 끝났으면 기록이 오기 전에도 받은 것으로 보인다. 구간이나 소리만이면 일부만이다', () => {
+    const at = (over: Partial<JobDto>) => {
+      setJobs(mine({ status: 'completed', finishedAt: 200, finalBytes: 9, ...over }));
+      const { unmount } = render(CardGrid, { cards: videoCards(list(), [], [...jobs.state.jobs.values()], MINE.channelId, 100) });
+      const text = document.querySelector('.badge-status')?.textContent?.trim();
+      unmount();
+      return text;
+    };
+    expect(at({})).toBe(t('home.filter.full'));
+    expect(at({ range: { startMs: 0, endMs: 1000 } })).toBe(t('home.filter.part'));
+    expect(at({ audioOnly: true })).toBe(t('home.filter.part'));
+  });
+
   it('누르면 목록의 그 작업으로 간다', async () => {
     const go = vi.spyOn(jobs, 'reveal').mockImplementation(() => {});
     setJobs(mine({ status: 'failed' }));
@@ -139,6 +152,18 @@ describe('받은 카드', () => {
     await fireEvent.click(screen.getByRole('button', { name: new RegExp(reveal()) }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(expect.any(String), 'danger'));
     expect(again).toHaveBeenCalledWith([1]);
+  });
+
+  it('누른 폴더 단추가 파일이 없어져 사라지면 초점은 그 카드의 제목으로 간다', async () => {
+    vi.mocked(api.revealLibraryFile).mockRejectedValueOnce(err('fileMissing'));
+    show([rec(31, { content: { kind: 'video', videoNo: 1 } })]);
+    await waitFor(() => expect(api.checkLibraryFiles).toHaveBeenCalled());
+    const folder = screen.getByRole('button', { name: new RegExp(reveal()) });
+    vi.mocked(api.checkLibraryFiles).mockResolvedValue([{ id: 31, state: 'missing' }]);
+    folder.focus();
+    await fireEvent.click(folder);
+    await waitFor(() => expect(folder).not.toBeInTheDocument());
+    await waitFor(() => expect(titleButton()).toHaveFocus());
   });
 
   it('파일이 여럿이면 파일 창을 연다. 구간은 줄에서 연다', async () => {

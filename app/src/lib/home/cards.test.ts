@@ -96,6 +96,13 @@ describe('카드의 작업 고르기', () => {
     expect(pick([1, 'pausing', 40], [2, 'running', 50])?.id).toBe(2);
   });
 
+  it('막 끝난 작업은 기록을 다시 읽을 때까지 남는다: 그 사이 받지 않은 카드로 보이지 않게', () => {
+    const done = job(1, { status: 'completed', finishedAt: 100, content: { kind: 'video', videoNo: 1 } });
+    const at = (readAt: number) => videoCards(videos([video(1, 5)]), [], [done], CH, readAt)[0].job;
+    expect(at(99.5)).toEqual({ id: 1, status: 'completed' });
+    expect(at(101)).toBeNull();
+  });
+
   it('끝난 작업과 다른 영상의 작업은 고르지 않는다', () => {
     expect(pick([1, 'completed'], [2, 'skipped'])).toBeNull();
     expect(videoCards(videos([video(1, 5)]), [], [job(2, { status: 'running' })], CH)[0].job).toBeNull();

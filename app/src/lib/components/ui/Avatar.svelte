@@ -26,8 +26,9 @@
     display: inline-grid;
     flex: none;
     place-items: center;
-    width: var(--space-24);
-    height: var(--space-24);
+    /* 아주 크게에서는 글자 줄이 원보다 높아진다: 원도 함께 커진다 */
+    width: max(var(--space-24), var(--leading-caption));
+    height: max(var(--space-24), var(--leading-caption));
     overflow: hidden;
     border-radius: var(--radius-pill);
     color: var(--on-stage);

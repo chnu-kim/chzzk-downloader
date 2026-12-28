@@ -63,6 +63,18 @@ describe('Chips', () => {
     expect(onchange).toHaveBeenCalledExactlyOnceWith('none');
     expect(none).toHaveFocus();
   });
+
+  it('꺼진 칩은 눌러도, 화살표로도 고르지 못한다', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(Chips, { label: '거르기', options: [{ id: 'all', label: '모두' }, { id: 'none', label: '안 한 것', disabled: true }], value: 'all', onchange });
+    const none = screen.getByRole('radio', { name: '안 한 것' });
+    expect(none).toBeDisabled();
+    await user.click(none);
+    screen.getByRole('radio', { name: '모두' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(onchange).not.toHaveBeenCalled();
+  });
 });
 
 describe('Segmented', () => {

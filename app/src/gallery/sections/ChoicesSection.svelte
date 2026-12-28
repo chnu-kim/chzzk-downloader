@@ -30,6 +30,7 @@
   <Row label={CHOICES.chips} stack>
     <Chips label={CHOICES.chips} options={CHOICES.chipList} value={chip} onchange={(id) => (chip = id)} />
     <Chips label={CHOICES.chipsPlain} options={CHOICES.chipListPlain} value="none" />
+    <Chips label={CHOICES.chipsOff} options={CHOICES.chipListOff} value="all" />
   </Row>
   <Row label={CHOICES.segmented} stack>
     <Segmented label={CHOICES.segmented} options={CHOICES.segments} value={part} onchange={(id) => (part = id)} />

@@ -6,7 +6,7 @@
   interface Props {
     label: string;
     /** `count`는 라벨 뒤에 보이고 함께 읽힌다. 수를 모르면 넘기지 않는다 */
-    options: ReadonlyArray<{ id: string; label: string; count?: number }>;
+    options: ReadonlyArray<{ id: string; label: string; count?: number; disabled?: boolean }>;
     value: string;
     onchange?: (id: string) => void;
   }
@@ -36,6 +36,7 @@
       role="radio"
       data-chip={option.id}
       aria-checked={option.id === value}
+      disabled={option.disabled}
       tabindex={option.id === stop ? 0 : -1}
       onclick={() => choose(option.id)}
       onkeydown={(e) => onkeydown(e, option.id)}
@@ -43,7 +44,7 @@
       <!-- 고르면 굵어진다: 굵은 글의 자리를 미리 잡아 옆 칩이 밀리지 않게 한다 -->
       <span class="chip-label"><span class="chip-size" data-label={option.label} aria-hidden="true"></span>{option.label}</span>
       {#if option.count !== undefined}
-        {' '}<span class="chip-count num">{option.count}</span>
+        {' '}<span class="chip-label chip-count num"><span class="chip-size" data-label={option.count} aria-hidden="true"></span>{option.count}</span>
       {/if}
     </button>
   {/each}
@@ -68,10 +69,10 @@
     line-height: var(--leading-body);
     white-space: nowrap;
   }
-  .chip:hover {
+  .chip:not([disabled]):hover {
     background: var(--surface-2);
   }
-  .chip:active {
+  .chip:not([disabled]):active {
     background: var(--surface-pressed);
   }
   .chip[aria-checked='true'] {
@@ -79,6 +80,9 @@
     background: var(--accent-soft);
     color: var(--accent-ink);
     font-weight: var(--weight-strong);
+  }
+  .chip[disabled] {
+    color: var(--fg-disabled);
   }
   .chip-label {
     display: inline-grid;
@@ -95,12 +99,15 @@
   }
   .chip-count {
     margin-inline-start: var(--space-4);
-    font-weight: var(--weight-regular);
   }
   @media (forced-colors: active) {
     .chip[aria-checked='true'] {
       border-color: Highlight;
       outline: 1px solid Highlight;
+    }
+    .chip[disabled] {
+      border-color: GrayText;
+      outline-color: GrayText;
     }
   }
 </style>

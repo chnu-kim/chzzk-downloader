@@ -21,6 +21,8 @@
     ringshade?: 'dim' | 'clear';
     placement: CalloutPlacement;
     entry: CalloutEntry;
+    /** 다음으로 넘어가는 안내는 dialog, 알리기만 하는 말은 group */
+    role?: 'dialog' | 'group';
     title: string;
     body?: string;
     /** 진행 점. `now`는 1부터 */
@@ -30,7 +32,7 @@
     actions: (Action & { emphasis?: 'strong' })[];
     onclose: () => void;
   }
-  let { anchor, ring, ringgap = 0, ringshade = 'dim', placement, entry, title, body, progress, close, actions, onclose }: Props = $props();
+  let { anchor, ring, ringgap = 0, ringshade = 'dim', placement, entry, role = 'dialog', title, body, progress, close, actions, onclose }: Props = $props();
 
   const uid = $props.id();
   let box: HTMLElement | null = $state(null);
@@ -140,7 +142,7 @@
   class="callout layer-menu"
   data-placement={side}
   data-move={null}
-  role="dialog"
+  {role}
   aria-labelledby="{uid}-title"
   aria-describedby={body ? `${uid}-body` : undefined}
   tabindex="-1"

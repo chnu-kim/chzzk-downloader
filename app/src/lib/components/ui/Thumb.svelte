@@ -56,7 +56,8 @@
     position: absolute;
     inset-block-end: var(--space-6);
     inset-inline-end: var(--space-6);
-    padding: 0 var(--space-6);
+    /* 배지와 같은 높이(20) */
+    padding: var(--space-2) var(--space-6);
     border-radius: var(--radius-badge);
     background: var(--stage-chip);
     color: var(--on-stage);

@@ -381,12 +381,12 @@ Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 
 **API**
 ```ts
 interface MenuItem { id: string; label: string; icon?: IconName; tone?: 'neutral' | 'danger'; disabled?: boolean; onclick: () => void;
-  checked?: boolean; group?: string; avatar?: { name: string; seed: string }; }
+  checked?: boolean; group?: string; avatar?: string; }
 type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HTMLButtonElement | null; }
   & { trigger?: 'icon'; icon?: 'ellipsis' | 'settings' };
 ```
 
-**고르는 메뉴(ADR-0805)**: `checked`를 준 항목은 `menuitemradio`이고 고른 것 앞에 체크가 선다. 같은 `group`의 항목은 이름 붙은 `role="group"`으로 묶이고, 고르는 묶음이 있으면 폭이 270, 묶음이 길면 그 안(290)에서만 스크롤된다. 글자 트리거와 항목은 `avatar`(§2.42)를 앞에 둘 수 있다. 채널 바꾸기에 쓴다.
+**고르는 메뉴(ADR-0805)**: `checked`를 준 항목은 `menuitemradio`이고 고른 것의 줄 끝에 체크가 선다. `group`은 묶음의 이름(읽는 말)이다: 이어진 같은 이름의 항목이 그 이름의 `role="group"`으로 묶이고, 고르는 묶음이 있으면 폭이 270, 묶음이 길면 그 안(290)에서만 스크롤된다. 글자 트리거와 항목은 `avatar`(채널 ID, §2.42)를 앞에 둘 수 있다. 채널 바꾸기에 쓴다.
 
 **매트릭스(항목)**
 
@@ -876,29 +876,30 @@ Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(
 
 ### 2.37 Tabs (`ui/Tabs.svelte`, ADR-0805)
 
-`label`(묶음 이름) · `tabs: { id, label }[]` · `value`(`$bindable`) · `onchange(id)` · `controls`(탭 판의 id).
+`label`(묶음 이름) · `tabs: { id, label }[]` · `value` · `onchange(id)` · `controls`(탭 판의 id).
 
 - W3C 탭: `tablist` > `tab`, 고른 탭만 Tab 순서에 있고 ←→·Home·End가 옮기면서 고른다(판이 이미 준비돼 있다). 탭의 id는 `{controls}-tab-{id}`이고 판이 `role="tabpanel" aria-labelledby`로 잇는다.
-- 고른 탭: 굵기 + 아래 줄(`--accent-ink`) + `aria-selected`. 글자만 쓴다(아이콘 없음). forced: 줄이 Highlight.
+- 고른 탭: 굵기 + 아래 줄(`--accent`) + `aria-selected`. 글자만 쓴다(아이콘 없음). forced: 줄이 Highlight.
 - 글자 키는 단축키가 아니다. IME 조합 중인 키는 보지 않는다(`isImeKey`).
 
 Worker: 없음(페이지는 링크로 나눈다).
 
 ### 2.38 Chips (`ui/Chips.svelte`, ADR-0805)
 
-`label` · `options: { id, label, count? }[]` · `value`(`$bindable`) · `onchange(id)`.
+`label` · `options: { id, label, count?, disabled? }[]` · `value` · `onchange(id)`.
 
 - 하나를 고르는 거르기다: `radiogroup` > `radio`(`aria-checked`), 화살표 이동이 곧 고르기(APG 라디오). `count`를 모르면 넘기지 않는다: 0으로 보이지 않게.
-- 고른 칩: 반전 면(`--fg` 위 `--bg`) + 굵기. 안 고른 칩은 테두리. 파랑을 쓰지 않는다: 목록에서 파랑은 받은 영상의 배지다(ADR-0806).
+- 고른 칩: 옅은 파란 면(`--accent-soft`)·`--accent-ink` 글자와 테두리 + 굵기. 안 고른 칩은 `--surface` + `--separator` 테두리. 면이 꽉 찬 파랑은 받은 영상의 배지뿐이다(ADR-0806). 굵은 글의 자리를 미리 잡아 고를 때 옆 칩이 밀리지 않는다. forced: 고른 칩만 Highlight 테두리 두 겹.
+- 꺼진 칩은 `disabled`이고 화살표가 건너뛴다(받은 기록을 읽지 못해 거를 수 없을 때).
 
 Worker: 없음.
 
 ### 2.39 Segmented (`ui/Segmented.svelte`, ADR-0805)
 
-`label` · `options: { id, label, disabled?, guide? }[]` · `value`(`$bindable`) · `onchange(id)`.
+`label` · `options: { id, label, disabled?, guide? }[]` · `value` · `onchange(id)`.
 
 - 한 화면의 두 모양을 바꾼다(영상 전체 / 구간). `radiogroup`이고 키보드는 Chips와 같다. 꺼진 선택지는 화살표가 건너뛴다.
-- 고른 자리는 떠오른 면(`--raised` + 그림자)이 옮겨 간다(`--motion-base`, 움직임 줄이기에서는 바로). 2~3개까지다. 설정의 고르기는 지금처럼 RadioGroup·Select다.
+- 고른 자리는 떠오른 면(`--raised` + 1px `--border-strong`, forced는 2px Highlight)이 옮겨 간다(`--motion-base`, 움직임 줄이기에서는 바로). 2~3개까지다. 설정의 고르기는 지금처럼 RadioGroup·Select다.
 
 Worker: 없음.
 
@@ -913,9 +914,11 @@ Worker: 없음.
 
 ### 2.41 StatusBadge (`ui/StatusBadge.svelte`, ADR-0806)
 
-`tone`(`STATUS_BADGE_TONE`: `done`·`part`·`active`·`problem`) · `icon` · `label` · `id?`.
+`tone`(`STATUS_BADGE_TONE`: `done`·`part`·`active`·`problem`) · `icon` · `label` · `lead?` · `id?`.
 
 - 그림 위 왼쪽 위의 상태 하나다. 아이콘과 글자가 늘 함께 있다. `done`만 `--accent` 면이고 나머지는 모두 `--stage-chip`이다. 두 단어까지 쓰고, 상태가 아닌 정보(파일 수)는 카드의 알림 줄에 둔다. 글자 배지 Badge(§2.17)와 다른 부품이다: 저쪽은 종류를 말하고 그림 위에 놓이지 않는다.
+
+- 숫자만 보이는 배지(받는 중 57%)는 `lead`에 무엇의 값인지 적는다. 보이지 않고 먼저 읽힌다.
 
 Worker: 없음.
 
@@ -924,6 +927,8 @@ Worker: 없음.
 `name` · `seed`(채널 ID) · `size` 24 | 44.
 
 - 채널 그림을 받지 않으므로 첫 글자와 색으로 그린다. 색상각만 `seed`에서 나오고 밝기·채도는 고정이라 흰 글자의 대비가 어느 색에서도 4.5:1 이상이다. 늘 이름 옆에 놓이는 장식이다(`aria-hidden`).
+
+- 원은 글자 줄보다 작아지지 않는다: 아주 크게에서는 24가 글자 줄 높이(30)로 커진다.
 
 Worker: 없음.
 
@@ -965,9 +970,9 @@ Worker: 없음.
 
 ### 2.47 Callout (`ui/Callout.svelte`, 자리 계산 `ui/callout.ts`, ADR-0805)
 
-`anchor` · `ring?` · `ringgap?` · `ringshade?`(`dim`·`clear`) · `placement`(`CALLOUT_PLACEMENT`: `below`·`above`·`side`) · `entry`(`CALLOUT_ENTRY`: `focus`·`announce`) · `title` · `body?` · `progress? { label, total, now }` · `close? { label }` · `actions` · `onclose`. `anchor`가 Svelte의 옵션 이름과 겹치므로 시험에서는 `{ props: {…} }`로 감싼다.
+`anchor` · `ring?` · `ringgap?` · `ringshade?`(`dim`·`clear`) · `placement`(`CALLOUT_PLACEMENT`: `below`·`above`·`side`) · `entry`(`CALLOUT_ENTRY`: `focus`·`announce`) · `role?`(`dialog` 기본·`group`) · `title` · `body?` · `progress? { label, total, now }` · `close? { label }` · `actions` · `onclose`. `anchor`가 Svelte의 옵션 이름과 겹치므로 시험에서는 `{ props: {…} }`로 감싼다.
 
-- 짚은 요소 옆의 말풍선이다. 모달이 아니다: 짚은 것을 그대로 누를 수 있다. 자리가 없으면 반대쪽, 그래도 없으면 창 안(8px)으로 밀고 화살표가 대상을 따라간다. 창 크기·스크롤·안쪽 스크롤이 바뀌면 다시 잰다. 대상이 스크롤에 가려지면 숨는다.
+- 짚은 요소 옆의 말풍선이다. 모달이 아니다: 짚은 것을 그대로 누를 수 있다. 자리가 없으면 반대쪽, 그래도 없으면 창 안(8px)으로 밀고 화살표가 대상을 따라간다. 창 크기·스크롤·안쪽 스크롤이 바뀌면 다시 잰다. 대상이 스크롤에 가려지면 고리만 숨고 말풍선은 창 가장자리에 남는다. 다음으로 넘어가는 안내는 `dialog`, 알리기만 하는 말(마침, 채널 바꾸기 귀띔)은 `group`이다.
 - 고리는 대상 둘레의 2px 선이고 `dim`이면 바깥을 어둡게 한다(`--shadow-spotlight`). 고리는 누름을 막지 않는다. forced: 어둠이 없고 선은 Highlight.
 - 제목이 바뀔 때 한 번만 읽는다. Esc는 `onclose`다. 창 안에서 쓸 때 Tab을 함께 도는 일은 쓰는 쪽이 맡는다.
 
@@ -975,11 +980,12 @@ Worker: 없음.
 
 ### 2.48 VideoCard (`ui/VideoCard.svelte`, ADR-0805·ADR-0806)
 
-`title` · `meta` · `thumb { src, fallback?, kind, duration?, spoken? }` · `badge?` · `notes?: CardNote[]` · `action?` · `folder?` · `progress? { value, state }` · `highlighted` · `guide?` · `status?` · `children`.
+`id?` · `title` · `meta` · `thumb { src, fallback?, kind, duration?, spoken? }` · `badge?` · `notes?: CardNote[]` · `action?` · `folder?` · `progress? { value, state }` · `highlighted` · `guide?` · `status?` · `children`.
 
 - **차례**: 그림(배지 왼쪽 위, 길이 오른쪽 아래, 진행 막대 아래 끝) → 제목 두 줄 → 알림 줄들 → 한 줄(`meta`, 카드 맨 아래에서 가지런하다) → `children`.
 - **누르는 자리는 제목 단추 하나**이고 카드 전체로 넓힌다. 한 줄 제목에서도 단추 상자는 `--hit-min` 이상이다(글자 자리는 그대로). 단추 안에 단추를 두지 않는다. Tab은 제목 → 폴더 → 알림 줄 차례다. 제목의 이름은 `제목, 동작`, 설명은 배지 · 한 줄 · 길이다. 진행 퍼센트가 바뀌어도 읽지 않는다.
 - 올리거나 초점이 들어오면 카드 바깥 `--space-6`까지 면이 깔리고 그림 오른쪽 위에 흰 단추가 보인다. 맨 오른쪽은 카드 전체의 동작을 그린 장식이고, 왼쪽의 폴더 단추만 진짜 단추다. `action`이 없으면 셋 모두 없다. 말풍선은 `CARD_TIP_MS` 뒤에 뜬다.
+- 잘린 제목에는 포인터가 올 때 제목 전체를 `title`로 단다(`ui/clipTitle.ts`). 제목 글의 id는 `{id}-title`이라 `children`의 단추가 `aria-labelledby`로 제목을 자기 이름에 넣는다. 말풍선이 떠 있으면 Esc는 말풍선만 없앤다(메뉴·창 안의 Esc는 그쪽이 받는다).
 - 알림 줄은 `CARD_NOTE_TONE`(`plain`·`neutral`·`warning`)이고 `onclick`이 있으면 꺾쇠가 붙은 단추다.
 
 Worker: 없음.

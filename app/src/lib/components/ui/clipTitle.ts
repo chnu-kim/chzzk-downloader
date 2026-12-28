@@ -7,13 +7,15 @@ export function isClipped(el: HTMLElement): boolean {
   return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
 }
 
+/** `box`가 잘렸으면 `el`의 title = 글 전체, 아니면 title을 뗀다. 누르는 자리가 글보다 넓으면(영상 카드) 둘이 다르다 */
+export function setClippedTitle(el: HTMLElement, box: HTMLElement, text: string): void {
+  if (text && isClipped(box)) el.setAttribute('title', text);
+  else el.removeAttribute('title');
+}
+
 /** Svelte action: `<span class="ellipsis" use:clipTitle>`. 잘렸으면 title = 글 전체, 아니면 title을 뗀다 */
 export function clipTitle(el: HTMLElement): { destroy(): void } {
-  const sync = () => {
-    const text = el.textContent?.trim() ?? '';
-    if (text && isClipped(el)) el.setAttribute('title', text);
-    else el.removeAttribute('title');
-  };
+  const sync = () => setClippedTitle(el, el, el.textContent?.trim() ?? '');
   el.addEventListener('pointerenter', sync);
   return {
     destroy() {

@@ -11,7 +11,7 @@
   const noop = () => {};
   let picked = $state('a');
   const choices = $derived([
-    ...MENU.channels.map((c) => ({ id: c.id, label: c.label, avatar: c.id, group: 'channel', checked: picked === c.id, onclick: () => (picked = c.id) })),
+    ...MENU.channels.map((c) => ({ id: c.id, label: c.label, avatar: c.id, group: MENU.group, checked: picked === c.id, onclick: () => (picked = c.id) })),
     { id: 'out', label: MENU.items[3], onclick: noop },
   ]);
   const items = [

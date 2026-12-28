@@ -38,6 +38,12 @@ describe('StatusBadge', () => {
     expect(screen.getByText('다운로드함')).toBeInTheDocument();
     expect(r.container.querySelector('[data-tone="done"]')).not.toBeNull();
   });
+
+  it('숫자만 보이는 배지는 숨은 앞말로 무엇의 값인지 읽는다', () => {
+    const r = render(StatusBadge, { tone: 'active', icon: 'download', label: '57%', lead: '다운로드 중' });
+    expect(r.container.querySelector('.badge-status')).toHaveTextContent('다운로드 중 57%');
+    expect(screen.getByText('다운로드 중')).toHaveClass('sr-only');
+  });
 });
 
 describe('Avatar', () => {
@@ -164,6 +170,61 @@ describe('VideoCard', () => {
     expect(tip()).not.toBeNull();
     await fireEvent.scroll(window);
     expect(tip()).toBeNull();
+  });
+
+  it('말풍선이 떠 있으면 Esc는 말풍선만 없앤다. 메뉴 안의 Esc는 메뉴가 받는다', async () => {
+    vi.useFakeTimers();
+    const r = render(VideoCard, { ...base, action: { label: '다운로드', icon: 'download', onclick: vi.fn() }, folder: { label: '폴더에서 보기', onclick: vi.fn() } });
+    const tip = () => r.container.querySelector('[data-tip]');
+    const folder = screen.getByRole('button', { name: '폴더에서 보기' });
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    const menu = document.body.appendChild(document.createElement('div'));
+    menu.setAttribute('role', 'menu');
+    try {
+      const show = async () => {
+        await fireEvent.pointerLeave(folder);
+        await fireEvent.pointerEnter(folder);
+        vi.advanceTimersByTime(CARD_TIP_MS);
+        await tick();
+        expect(tip()).not.toBeNull();
+      };
+      await show();
+      expect(await fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+      expect(tip()).toBeNull();
+      expect(behind).not.toHaveBeenCalled();
+      await fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(behind).toHaveBeenCalledOnce();
+      await show();
+      expect(await fireEvent.keyDown(menu, { key: 'Escape' })).toBe(true);
+      expect(behind).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener('keydown', behind);
+      menu.remove();
+    }
+  });
+
+  it('제목이 잘렸을 때만 제목 전체를 도움말로 띄운다. 꼬리말은 섞이지 않는다', async () => {
+    const r = render(VideoCard, { ...base, id: 'c1', action: { label: '다운로드', icon: 'download', onclick: vi.fn() } });
+    const button = screen.getByRole('button');
+    const text = r.container.querySelector<HTMLElement>('.clamp-2')!;
+    await fireEvent.pointerEnter(button);
+    expect(button).not.toHaveAttribute('title');
+    Object.defineProperty(text, 'scrollHeight', { configurable: true, value: 60 });
+    Object.defineProperty(text, 'clientHeight', { configurable: true, value: 40 });
+    await fireEvent.pointerEnter(button);
+    expect(button).toHaveAttribute('title', '견본 영상');
+    // 이름도 설명도 그대로다
+    expect(button).toHaveAccessibleName('견본 영상, 다운로드');
+    expect(button).toHaveAccessibleDescription('12. 24.');
+  });
+
+  it('제목 글에 id가 있어 덧붙인 단추가 제목을 이름에 넣는다', async () => {
+    const children = createRawSnippet(() => ({ render: () => '<button id="fin" aria-labelledby="fin c1-title">녹화 마치기</button>' }));
+    const r = render(VideoCard, { ...base, id: 'c1', children });
+    expect(screen.getByRole('button', { name: '녹화 마치기 견본 영상' })).toBeInTheDocument();
+    await r.rerender({ action: { label: '다운로드', icon: 'download', onclick: vi.fn() } });
+    expect(screen.getByRole('button', { name: '녹화 마치기 견본 영상' })).toBeInTheDocument();
   });
 
   it('진행 값이 바뀌어도 제목 단추는 같은 요소다. 멈춤은 회색', async () => {

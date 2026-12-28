@@ -50,6 +50,7 @@
     ringgap={-2}
     placement={callout.placement}
     entry={callout.entry}
+    role={callout.entry === 'announce' ? 'group' : 'dialog'}
     title={WINDOW.calloutTitle}
     body={WINDOW.calloutBody}
     progress={{ label: WINDOW.progress, total: 4, now: 2 }}

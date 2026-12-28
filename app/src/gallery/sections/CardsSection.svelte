@@ -31,7 +31,7 @@
           title={CARDS.titles[(i + 1) % CARDS.titles.length]}
           meta={CARDS.meta}
           thumb={art(i + 1)}
-          badge={{ tone, icon: CARDS.badges[tone].icon, label: CARDS.badges[tone].label }}
+          badge={{ tone, ...CARDS.badges[tone] }}
           progress={tone === 'active' ? { value: 37, state: 'active' } : tone === 'problem' ? { value: 62, state: 'paused' } : undefined}
           {action}
           folder={tone === 'part' ? folder : undefined}

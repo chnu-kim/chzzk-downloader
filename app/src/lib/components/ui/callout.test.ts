@@ -90,6 +90,12 @@ describe('Callout', () => {
     expect(say).toHaveBeenCalledOnce();
   });
 
+  it('누를 것이 없는 알림은 묶음(group)으로 읽는다', () => {
+    render(Callout, { props: { anchor: anchor(), placement: 'below', entry: 'announce', role: 'group', title: '제목', actions: [], onclose: vi.fn() } });
+    expect(screen.getByRole('group', { name: '제목' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('고리는 넘긴 요소를 두르고 말풍선과 함께 사라진다', async () => {
     const ring = anchor();
     const r = render(Callout, { props: { anchor: anchor(), ring, placement: 'above', entry: 'announce', title: '제목', actions: [], onclose: vi.fn() } });

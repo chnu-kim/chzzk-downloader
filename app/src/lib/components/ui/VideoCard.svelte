@@ -12,11 +12,12 @@
   }
 
   export interface VideoCardProps {
+    /** 제목 글의 id는 `{id}-title`이다: 덧붙인 단추가 `aria-labelledby`로 제목을 이름에 넣는다 */
     id?: string;
     title: string;
     meta: string;
     thumb: { src: string | null; fallback?: string | null; kind: ThumbKind; duration?: string; /** 길이를 읽는 말(3시간 7분) */ spoken?: string };
-    badge?: { tone: StatusBadgeTone; icon: IconName; label: string };
+    badge?: { tone: StatusBadgeTone; icon: IconName; label: string; /** 숨은 앞말(StatusBadge) */ lead?: string };
     /** 준 순서대로 보인다. `onclick`이 있으면 단추 */
     notes?: CardNote[];
     /** 카드 전체의 동작. 없으면 단추·올림 면·흰 단추가 모두 없다 */
@@ -40,6 +41,7 @@
   // 폴더 단추·알림 줄·덧붙인 단추는 제목 뒤에 그려져 그 위에 놓인다.
   import type { Snippet } from 'svelte';
   import { CARD_TIP_MS } from '../../timing';
+  import { clipTitle, setClippedTitle } from './clipTitle';
   import { isImeKey } from './focus';
   import Icon from './Icon.svelte';
   import StatusBadge from './StatusBadge.svelte';
@@ -48,6 +50,8 @@
   let { id, title, meta, thumb, badge, notes = [], action, folder, progress, highlighted = false, guide, status, children }: VideoCardProps & { children?: Snippet } = $props();
 
   const uid = $props.id();
+  const titleId = $derived(`${id ?? uid}-title`);
+  let titleText: HTMLElement | null = $state(null);
   /** 제목 단추의 설명: 배지 · 한 줄 · 길이 */
   const describedby = $derived([badge && `${uid}-badge`, `${uid}-meta`, thumb.spoken && `${uid}-length`].filter(Boolean).join(' '));
 
@@ -82,8 +86,13 @@
   }
   $effect(() => {
     if (tip === null) return;
+    // Esc는 말풍선부터 한 층씩 닫는다. 위에 뜬 메뉴·창 안의 Esc는 그쪽 것이다
     const onEsc = (e: KeyboardEvent) => {
-      if (!isImeKey(e) && e.key === 'Escape') hideTip();
+      if (isImeKey(e) || e.key !== 'Escape') return;
+      hideTip();
+      if (e.target instanceof Element && e.target.closest('[role="menu"], [aria-modal="true"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
     };
     window.addEventListener('keydown', onEsc, true);
     window.addEventListener('scroll', hideTip, true);
@@ -123,9 +132,17 @@
   </Thumb>
   <h3 class="title">
     {#if action}
-      <button type="button" class="title-button" data-card-title aria-describedby={describedby} onclick={action.onclick}><span class="clamp-2">{title}<span class="sr-only">, {action.label}</span></span></button>
+      <button
+        type="button"
+        class="title-button"
+        data-card-title
+        aria-describedby={describedby}
+        onclick={action.onclick}
+        onpointerenter={(e) => titleText && setClippedTitle(e.currentTarget, titleText, title)}
+        ><span class="clamp-2" bind:this={titleText}><span id={titleId}>{title}</span><span class="sr-only">, {action.label}</span></span></button
+      >
     {:else}
-      <span class="clamp-2">{title}</span>
+      <span class="clamp-2" id={titleId} use:clipTitle>{title}</span>
     {/if}
   </h3>
   {#if action}

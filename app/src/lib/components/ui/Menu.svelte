@@ -16,7 +16,7 @@
     disabled?: boolean;
     /** 있으면 여럿 가운데 하나를 고르는 항목이다(`menuitemradio`). 메뉴를 열면 고른 항목에 초점이 간다 */
     checked?: boolean;
-    /** 이어진 같은 값끼리 한 묶음이다. 묶음은 길면 그 안에서만 스크롤하고 앞뒤에 선이 있다 */
+    /** 묶음의 이름(읽는 말). 이어진 같은 이름끼리 한 묶음이다. 묶음은 길면 그 안에서만 스크롤하고 앞뒤에 선이 있다 */
     group?: string;
     /** 채널 표시(Avatar)의 채널 ID. 이름은 `label` */
     avatar?: string;
@@ -269,7 +269,7 @@
       {#each chunks as chunk (chunk.key)}
         {#if chunk.line}<hr class="menu-separator" />{/if}
         {#if chunk.group !== undefined}
-          <div class="menu-group" role="group">
+          <div class="menu-group" role="group" aria-label={chunk.group}>
             {#each chunk.items as item (item.id)}{@render row(item)}{/each}
           </div>
         {:else}

@@ -10,11 +10,13 @@
     tone: StatusBadgeTone;
     icon: IconName;
     label: string;
+    /** 보이지 않고 먼저 읽는 말. 숫자만 보이는 배지가 무엇의 값인지 알린다(다운로드 중 57%) */
+    lead?: string;
   }
-  let { id, tone, icon, label }: Props = $props();
+  let { id, tone, icon, label, lead }: Props = $props();
 </script>
 
-<span {id} class="badge-status num" data-tone={tone}><Icon name={icon} size="sm" />{label}</span>
+<span {id} class="badge-status num" data-tone={tone}><Icon name={icon} size="sm" />{#if lead}<span class="sr-only">{lead}{' '}</span>{/if}{label}</span>
 
 <style>
   .badge-status {

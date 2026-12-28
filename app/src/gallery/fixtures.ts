@@ -174,6 +174,7 @@ export const MENU = {
   text: '계정 메뉴',
   items: ['폴더 열기', '주소 복사', '목록에서 지우기', '지금은 쓸 수 없음'],
   choosing: '고르는 메뉴',
+  group: '견본 채널',
   channels: [
     { id: 'a', label: '가온 견본 채널' },
     { id: 'b', label: '이름이 아주 길어서 두 줄로 나뉘는 견본 채널이에요' },
@@ -244,6 +245,9 @@ export const SECTIONS = [
   'empty',
   'surface',
   'toolbar',
+  'choices',
+  'cards',
+  'windows',
   'icons',
 ] as const;
 
@@ -294,6 +298,12 @@ export const CHOICES = {
     { id: 'full', label: '다 한 것', count: 0 },
   ],
   chipsPlain: '거르기 칩, 수 없음',
+  chipsOff: '거르기 칩, 꺼짐',
+  chipListOff: [
+    { id: 'all', label: '모두' },
+    { id: 'none', label: '안 한 것', disabled: true },
+    { id: 'part', label: '일부만', disabled: true },
+  ],
   chipListPlain: [
     { id: 'all', label: '모두' },
     { id: 'none', label: '안 한 것' },
@@ -328,7 +338,7 @@ export const CARDS = {
   badges: {
     done: { icon: 'check', label: '다 했어요' },
     part: { icon: 'scissors', label: '일부만' },
-    active: { icon: 'download', label: '37%' },
+    active: { icon: 'download', label: '37%', lead: '받는 중' },
     problem: { icon: 'triangle-alert', label: '멈춤' },
   },
   notes: { plain: '흐린 알림 줄', neutral: '보통 알림 줄', warning: '경고 알림 줄' },

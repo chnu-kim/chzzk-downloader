@@ -38,15 +38,13 @@ async fn until(what: &str, mut f: impl FnMut() -> bool) {
     panic!("기다린 조건이 되지 않음: {what}");
 }
 
-/// 본문 일부가 `dir` 안의 `.part`에 닿기를 기다린다(느린 CI에서는 시간만 재면 아직 비어 있다).
-async fn until_part_has_bytes(dir: &std::path::Path) {
-    until(".part에 본문이 쓰임", || {
-        ls(dir)
-            .iter()
-            .filter(|n| n.ends_with(".part"))
-            .any(|n| std::fs::read(dir.join(n)).is_ok_and(|b| !b.is_empty()))
+/// 서버가 첫 본문을 보낸 뒤 그것이 `.part`에 닿을 시간을 준다. 받기 시작부터 재면 느린 CI에서는 아직 연결 전이다.
+async fn until_first_body(raw: &RawMedia) {
+    until("첫 본문 보내기", || {
+        raw.sent_first.load(Ordering::SeqCst)
     })
     .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
 }
 
 // ---------------------------------------------------------------- 게이트(§4.3)
@@ -547,7 +545,7 @@ async fn ctrl_c_pauses_keeps_part_and_next_run_resumes() {
                     .any(|j| j.status == JobStatus::Running)
             })
             .await;
-            until_part_has_bytes(std::path::Path::new(&out)).await;
+            until_first_body(&raw).await;
             tx.send(()).unwrap();
         };
         let (r, ()) = tokio::join!(fut, press);
@@ -608,7 +606,12 @@ async fn second_ctrl_c_quits_immediately() {
 }
 
 /// 첫 연결에서 멈추는 서버로 `args`를 돌리다가 받기 시작하면 Ctrl+C를 한 번 눌러 `paused`를 만든다.
-async fn pause_first_run(app: &chzzk_shell::App, args: &[&str], cwd: &std::path::Path) -> Ran {
+async fn pause_first_run(
+    raw: &RawMedia,
+    app: &chzzk_shell::App,
+    args: &[&str],
+    cwd: &std::path::Path,
+) -> Ran {
     let (tx, mut rx) = ctrl();
     let fut = run_with(app, args, cwd, &mut rx, None, None);
     let press = async {
@@ -619,7 +622,7 @@ async fn pause_first_run(app: &chzzk_shell::App, args: &[&str], cwd: &std::path:
                 .any(|j| j.status == JobStatus::Running)
         })
         .await;
-        until_part_has_bytes(&cwd.join("out")).await;
+        until_first_body(raw).await;
         tx.send(()).unwrap();
     };
     let (r, ()) = tokio::join!(fut, press);
@@ -636,6 +639,7 @@ async fn paused_job_of_another_quality_is_not_resumed() {
     let app = open_cli(t.path(), &api, None);
     let out = out_dir(&t);
     let first = pause_first_run(
+        &raw,
         &app,
         &["download", &url(), "--out", &out, "--quality", "720p"],
         t.path(),
@@ -674,7 +678,13 @@ async fn ctrl_c_stops_the_remaining_urls() {
     let app = open_cli(t.path(), &api, None);
     let out = out_dir(&t);
     let second = "https://chzzk.naver.com/video/9999999";
-    let r = pause_first_run(&app, &["download", &url(), second, "--out", &out], t.path()).await;
+    let r = pause_first_run(
+        &raw,
+        &app,
+        &["download", &url(), second, "--out", &out],
+        t.path(),
+    )
+    .await;
     assert_eq!(r.code, exit::INTERRUPTED, "{r:?}");
     assert_eq!(job_statuses(t.path()), vec!["paused"]);
     assert_eq!(count(&api, "/service/v2/videos/9999999").await, 0);
@@ -718,7 +728,7 @@ async fn resuming_a_paused_job_is_judged_again() {
     let args = ["download", &url(), "--out", &out];
     {
         let app = open_cli(t.path(), &api, Some(&worker));
-        let first = pause_first_run(&app, &args, t.path()).await;
+        let first = pause_first_run(&raw, &app, &args, t.path()).await;
         assert_eq!(first.code, exit::INTERRUPTED, "{first:?}");
     }
     assert_eq!(job_statuses(t.path()), vec!["paused"]);

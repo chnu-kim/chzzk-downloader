@@ -5,7 +5,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -164,6 +164,8 @@ pub struct RawMedia {
     /// 받은 요청의 `Range` 시작 위치(없으면 None), 연결 순서대로
     pub ranges: Arc<Mutex<Vec<Option<u64>>>>,
     pub accepted: Arc<AtomicUsize>,
+    /// 첫 연결에 본문 일부를 다 보냈는가
+    pub sent_first: Arc<AtomicBool>,
 }
 
 impl RawMedia {
@@ -172,14 +174,15 @@ impl RawMedia {
         let addr = l.local_addr().unwrap();
         let ranges: Arc<Mutex<Vec<Option<u64>>>> = Arc::default();
         let accepted = Arc::new(AtomicUsize::new(0));
-        let (r2, a2) = (ranges.clone(), accepted.clone());
+        let sent_first = Arc::new(AtomicBool::new(false));
+        let (r2, a2, s2) = (ranges.clone(), accepted.clone(), sent_first.clone());
         tokio::spawn(async move {
             loop {
                 let Ok((mut s, _)) = l.accept().await else {
                     return;
                 };
                 let nth = a2.fetch_add(1, Ordering::SeqCst);
-                let r3 = r2.clone();
+                let (r3, s3) = (r2.clone(), s2.clone());
                 tokio::spawn(async move {
                     let mut head = Vec::new();
                     let mut buf = [0u8; 1024];
@@ -213,6 +216,7 @@ impl RawMedia {
                         // 처음 연결: 일부만 보내고 멈춘다(받는 중에 Ctrl+C를 누르는 상황)
                         let _ = s.write_all(&vec![1u8; first_partial]).await;
                         let _ = s.flush().await;
+                        s3.store(true, Ordering::SeqCst);
                         tokio::time::sleep(Duration::from_secs(120)).await;
                     } else {
                         let _ = s.write_all(&vec![1u8; rest]).await;
@@ -226,6 +230,7 @@ impl RawMedia {
             addr,
             ranges,
             accepted,
+            sent_first,
         }
     }
 

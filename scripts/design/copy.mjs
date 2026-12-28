@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // design-copy gate(docs/design/system/governance.md §2.4, DC1~DC14).
-// 문구 원천(copy deck)인 app/src/lib/copy/ko.ts·errors.ts, worker/src/http/copy.ts와 help/*.md·site/**/*.md를 읽어
+// 문구 원천(copy deck)인 app/src/lib/copy/ko.ts(와 조각 KO_PARTS)·errors.ts, worker/src/http/copy.ts와 help/*.md·site/**/*.md를 읽어
 // 용어집·어미·조사·구두점·키 규칙을 검사한다. deck은 둘이다(ADR-0034): 앱 deck(ko.ts·errors.ts, 해요체)과
 // 웹 deck(copy.ts·help·site, 본문 합쇼체·요청만 ~하세요·제목 명사형). terms.json rules의 deck 값이 규칙을 한쪽에만 건다. 기계 원천은 design/copy/terms.json이고,
 // 사람 원천 content.md §4 용어집 표와 양방향 패리티를 본다(허용 목록 없이 통과해야 한다).
@@ -18,6 +18,11 @@ export const FILES = {
   errors: 'app/src/lib/copy/errors.ts',
   worker: 'worker/src/http/copy.ts',
 };
+/**
+ * 앱 deck `ko`의 조각 파일(레인별로 나눈 문구). `ko.ts`가 펼쳐 한 객체로 만든다. 글자 규칙은 파일마다 보고,
+ * 겹친 키·겹친 값·안 쓰는 키·녹화 묶음처럼 deck 전체를 보는 규칙은 조각을 합쳐서 본다
+ */
+export const KO_PARTS = ['download', 'files', 'home', 'live', 'guide'].map((n) => `app/src/lib/copy/${n}.ts`);
 export const TERMS_PATH = 'design/copy/terms.json';
 const CONTENT_MD = 'docs/design/system/content.md';
 const DOC_FILES = ['docs/design/system/patterns.md', 'docs/design/system/web.md'];
@@ -949,7 +954,9 @@ function referencedChecker(root, deck) {
   if (refCache.has(cacheKey)) return refCache.get(cacheKey);
   const isWorker = deck.kind === 'worker';
   const base = join(root, isWorker ? 'worker/src' : 'app/src');
-  const files = walk(base, (n) => /\.(?:ts|svelte)$/.test(n) && !/\.test\.ts$/.test(n)).filter((p) => resolve(p) !== resolve(join(root, deck.rel)));
+  // deck 원천 파일의 키 선언은 참조가 아니다(앱 deck은 조각 파일까지 뺀다)
+  const sources = new Set([deck.rel, ...(isWorker ? [] : KO_PARTS)].map((rel) => resolve(join(root, rel))));
+  const files = walk(base, (n) => /\.(?:ts|svelte)$/.test(n) && !/\.test\.ts$/.test(n)).filter((p) => !sources.has(resolve(p)));
   // 앱 deck의 OS 알림·전원 사유 키(notify.*·power.reason)는 Rust 대조 테스트(app/src-tauri/src)가 참조한다
   if (!isWorker) files.push(...walk(join(root, 'app/src-tauri/src'), (n) => /\.rs$/.test(n)));
   const texts = files.map((p) => readFileSync(p, 'utf8'));
@@ -988,7 +995,7 @@ function keyViolations(deck, ctx) {
   const perKey = new Map();
   for (const e of entries) perKey.set(e.key, (perKey.get(e.key) ?? 0) + 1);
   const single = entries.filter((e) => perKey.get(e.key) === 1);
-  const v = (e, msg, rule = 'DC11') => out.push({ rule, file: deck.rel, line: e.line, text: e.key, msg });
+  const v = (e, msg, rule = 'DC11') => out.push({ rule, file: e.rel ?? deck.rel, line: e.line, text: e.key, msg });
   const isRef = ctx.checkRefs ? referencedChecker(ctx.root, deck) : null;
   const seen = new Set();
   for (const e of entries) {
@@ -998,6 +1005,11 @@ function keyViolations(deck, ctx) {
       seen.add(e.key);
       if (isRef && !isRef(e.key)) v(e, `DC11 참조가 없는 키다(지운다): ${e.key}`);
     }
+  }
+  const firstRel = new Map();
+  for (const e of entries) {
+    if (!firstRel.has(e.key)) firstRel.set(e.key, e.rel);
+    else if (firstRel.get(e.key) !== e.rel) v(e, `DC11 같은 키가 두 파일에 있다(${firstRel.get(e.key)}): ${e.key}`);
   }
   for (const e of single) {
     if (/^\s*[,，、·;:)\]|/]/.test(e.value)) v(e, `DC11 값이 쉼표·구분자로 시작한다(조각 금지): ${e.key}`);
@@ -1068,10 +1080,10 @@ export function liveGroupViolations(deck) {
   const out = [];
   const es = deck.entries.filter((e) => !e.synthetic && (LIVE_KEY_PREFIXES.some((p) => e.key.startsWith(p)) || LIVE_KEYS.includes(e.key)));
   for (const e of es) {
-    if (e.value.includes('다운로드')) out.push({ rule: 'DC12', file: deck.rel, line: e.line, text: e.key, msg: `DC12 생방송 키에 '다운로드'를 쓰지 않는다(UI 개편 DC-26 ②, '녹화'): ${e.key}` });
+    if (e.value.includes('다운로드')) out.push({ rule: 'DC12', file: e.rel ?? deck.rel, line: e.line, text: e.key, msg: `DC12 생방송 키에 '다운로드'를 쓰지 않는다(UI 개편 DC-26 ②, '녹화'): ${e.key}` });
   }
   if (es.length > 0 && !es.some((e) => e.value.includes('녹화'))) {
-    out.push({ rule: 'DC12', file: deck.rel, line: es[0].line, text: es[0].key, msg: `DC12 생방송 키 묶음(${LIVE_KEY_PREFIXES.join('·')})에 '녹화'가 하나도 없다(UI 개편 DC-26 ②)` });
+    out.push({ rule: 'DC12', file: es[0].rel ?? deck.rel, line: es[0].line, text: es[0].key, msg: `DC12 생방송 키 묶음(${LIVE_KEY_PREFIXES.join('·')})에 '녹화'가 하나도 없다(UI 개편 DC-26 ②)` });
   }
   return out;
 }
@@ -1080,7 +1092,7 @@ export function liveGroupViolations(deck) {
 export function watchTermViolations(deck) {
   return deck.entries
     .filter((e) => !e.synthetic && e.key.startsWith('watch.') && /프리뷰|재생|미리보기/u.test(e.value))
-    .map((e) => ({ rule: 'DC12', file: deck.rel, line: e.line, text: e.key, msg: `DC12 미리 보기 키에 '프리뷰'·'재생'·'미리보기'(붙여 씀)를 쓰지 않는다(UI 개편 DC-38, 명사 '미리 보기'·단추 '영상 보기', ADR-0603): ${e.key}` }));
+    .map((e) => ({ rule: 'DC12', file: e.rel ?? deck.rel, line: e.line, text: e.key, msg: `DC12 미리 보기 키에 '프리뷰'·'재생'·'미리보기'(붙여 씀)를 쓰지 않는다(UI 개편 DC-38, 명사 '미리 보기'·단추 '영상 보기', ADR-0603): ${e.key}` }));
 }
 
 /**
@@ -1098,7 +1110,7 @@ export function keepAwakeSubjectViolations(deck) {
   const m = /(\S+?)[이가] 잠들/u.exec(toggle.value);
   if (!m) return [];
   if (line.value.includes(`${m[1]}가 잠들`) || line.value.includes(`${m[1]}이 잠들`)) return [];
-  return [{ rule: 'DC11', file: deck.rel, line: line.line, text: line.key, msg: `DC11 잠자기 방지 표시 줄의 주어가 설정 토글(‘${m[1]}’)과 다르다(DC-58 T58.2): ${line.key}` }];
+  return [{ rule: 'DC11', file: line.rel ?? deck.rel, line: line.line, text: line.key, msg: `DC11 잠자기 방지 표시 줄의 주어가 설정 토글(‘${m[1]}’)과 다르다(DC-58 T58.2): ${line.key}` }];
 }
 
 /**
@@ -1109,16 +1121,25 @@ export const ENGINE_FIX_COMMANDS = /\b(apt|apt-get|dnf|yum|pacman|zypper|sudo)\b
 export function engineFixViolations(deck) {
   return deck.entries
     .filter((e) => e.key === 'platform.linux.engineFix' && ENGINE_FIX_COMMANDS.test(e.value))
-    .map((e) => ({ rule: 'DC11', file: deck.rel, line: e.line, text: e.key, msg: `DC11 엔진 경고 Linux 문장에 배포판 명령이 있다(DC-66 T66.2, 명령은 help/engine.md로): ${e.key}` }));
+    .map((e) => ({ rule: 'DC11', file: e.rel ?? deck.rel, line: e.line, text: e.key, msg: `DC11 엔진 경고 Linux 문장에 배포판 명령이 있다(DC-66 T66.2, 명령은 help/engine.md로): ${e.key}` }));
+}
+
+/** 앱 deck 조각을 합친 deck. 항목마다 제 파일(`rel`)을 갖는다 */
+function mergedKoDeck(decks) {
+  const parts = decks.filter((d) => d.kind === 'ko');
+  if (parts.length === 0) return null;
+  return { kind: 'ko', rel: FILES.ko, entries: parts.flatMap((d) => d.entries) };
 }
 
 function loadDecks(root) {
   const decks = [];
-  for (const [kind, rel] of Object.entries(FILES)) {
+  const sources = [...Object.entries(FILES), ...KO_PARTS.map((rel) => ['ko', rel])];
+  for (const [kind, rel] of sources) {
     const text = readText(root, rel);
     if (text === null) continue;
     const toks = tokenize(text);
     const entries = kind === 'errors' ? parseErrors(toks) : parseDeck(toks);
+    for (const e of entries) e.rel = rel;
     decks.push({ kind, rel, text, toks, entries, literals: allStrings(toks) });
   }
   return decks;
@@ -1479,11 +1500,12 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   const ctx = { terms, rules: compileRules(terms), root, checkRefs, appValues, appEntries, webValues };
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));
-    if (deck.kind === 'ko' || deck.kind === 'worker') out.push(...keyViolations(deck, ctx));
-    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck), ...engineFixViolations(deck), ...liveGroupViolations(deck), ...watchTermViolations(deck));
+    if (deck.kind === 'worker') out.push(...keyViolations(deck, ctx));
     if (!deck.help) out.push(...sourceViolations(deck));
   }
-  out.push(...sharedViolations(decks));
+  const app = mergedKoDeck(decks);
+  if (app) out.push(...keyViolations(app, ctx), ...keepAwakeSubjectViolations(app), ...engineFixViolations(app), ...liveGroupViolations(app), ...watchTermViolations(app));
+  out.push(...sharedViolations(app ? [app, ...decks.filter((d) => d.kind !== 'ko')] : decks));
   out.push(...docViolations(root, decks));
   out.push(...linkParticleViolations(root));
   out.push(...loginPairViolations(root, decks, terms));

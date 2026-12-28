@@ -763,3 +763,41 @@ test('저장소: M20 규칙(받 금지·생방송 묶음·미리 보기 키) 위
   const v = check(ROOT).filter((x) => /받' 금지|죽은 허용|생방송 키|미리 보기 키/.test(x.msg ?? ''));
   assert.deepEqual(v, []);
 });
+
+// ---------------------------------------------------------------------------
+// 앱 deck 조각 파일(ko.ts + download·files·home·live·guide): 겹친 값·안 쓰는 키는 조각을 합쳐 본다
+// ---------------------------------------------------------------------------
+
+const part = (name, body) => ({ [`app/src/lib/copy/${name}.ts`]: `export const ${name}Copy = {\n${body}\n} as const;\n` });
+
+test('조각: 두 조각에 같은 값이 있으면 DC11이고 뒤쪽 조각 파일에 건다', () => {
+  const v = run({ ...ko("  'a.one': '하나',"), ...part('download', "  'b.two': '같은 값',"), ...part('files', "  'c.three': '같은 값',") });
+  const dup = v.filter((x) => x.rule === 'DC11' && /값이 같은 키/.test(x.msg));
+  assert.deepEqual(dup.map((x) => [x.file, x.text]), [['app/src/lib/copy/files.ts', 'c.three']]);
+});
+
+test('조각: ko.ts와 조각 사이의 같은 값도 DC11이다', () => {
+  const v = run({ ...ko("  'a.one': '같은 값',"), ...part('home', "  'b.two': '같은 값',") });
+  assert.ok(v.some((x) => x.rule === 'DC11' && x.file === 'app/src/lib/copy/home.ts' && x.text === 'b.two'));
+});
+
+test('조각: 같은 키가 두 파일에 있으면 DC11이다(펼치기가 조용히 덮는다)', () => {
+  const v = run({ ...ko("  'a.one': '하나',"), ...part('live', "  'a.one': '둘',") });
+  assert.ok(v.some((x) => x.rule === 'DC11' && x.file === 'app/src/lib/copy/live.ts' && /두 파일/.test(x.msg)));
+});
+
+test('조각: 조각에만 있는 안 쓰는 키는 DC11이고, 조각의 키 선언은 참조로 치지 않는다', () => {
+  const files = {
+    ...ko("  'a.one': '하나',"),
+    ...part('guide', "  'guide.unused': '둘',\n  'guide.used': '셋',"),
+    'app/src/lib/other.ts': "export const k = ['a.one', 'guide.used'];\n",
+  };
+  const v = check(mkRoot(files), { checkRefs: true });
+  const unused = v.filter((x) => x.rule === 'DC11' && /참조가 없는 키/.test(x.msg));
+  assert.deepEqual(unused.map((x) => [x.file, x.text]), [['app/src/lib/copy/guide.ts', 'guide.unused']]);
+});
+
+test('조각: 글자 규칙 위반은 그 조각 파일과 줄에 건다', () => {
+  const v = run({ ...ko("  'a.one': '하나',"), ...part('download', "  'b.body': '여기를 클릭해 주세요.',") });
+  assert.ok(v.some((x) => x.rule === 'DC1' && x.file === 'app/src/lib/copy/download.ts' && x.line === 2));
+});

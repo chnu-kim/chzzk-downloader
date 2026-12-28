@@ -461,6 +461,12 @@ export const GATES = {
     needs: ['gh'],
     steps: [{ cmd: ['node', S('repo-settings.mjs'), '--check'] }],
   },
+  'rerun-unassigned': {
+    desc: '러너를 배정받지 못해 취소된 작업만 다시 돌린다(rerun-unassigned.yml, GH_TOKEN). 진짜 실패가 섞이면 그대로 둔다',
+    ciOnly: true,
+    needs: ['gh'],
+    steps: [{ cmd: ['node', S('rerun-unassigned.mjs')] }],
+  },
   'private-scan': {
     desc: '비공개 denylist(nightly, 환경 audit의 secret PRIVATE_DENYLIST, env로 받는다)로 추적 트리와 공개 이력 전체를 검사. 위치만 찍는다. secret이 없거나 해시 목록이 아니면 실패',
     ciOnly: true,

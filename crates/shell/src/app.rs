@@ -854,7 +854,9 @@ impl App {
         };
         let me = auth.signer().ok_or_else(AppError::not_logged_in)?;
         let st = auth.status();
+        let now = crate::jobs::now_secs();
         let mut out = vec![MyChannelDto {
+            photo: self.thumbs.learn_channel(&me.channel_id, now),
             channel_name: st.channel_name.unwrap_or_default(),
             channel_id: me.channel_id,
             own: true,
@@ -862,6 +864,7 @@ impl App {
         for d in st.delegated_channels {
             if is_own_channel(Some(&d.channel_id), &out[0].channel_id) != Some(true) {
                 out.push(MyChannelDto {
+                    photo: self.thumbs.learn_channel(&d.channel_id, now),
                     channel_id: d.channel_id,
                     channel_name: d.channel_name,
                     own: false,

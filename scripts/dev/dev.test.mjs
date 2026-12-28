@@ -104,3 +104,18 @@ test('스킬이 가리키는 스크립트가 있고 이름이 폴더와 같다',
     for (const [, file] of text.matchAll(/scripts\/dev\/([\w.-]+\.(?:mjs|sh))/g)) readFileSync(join(HERE, file));
   }
 });
+
+test('ci-wait: 맥만 남으면 끝난 것으로 보고, 진짜 실패와 밀려난 실행을 가른다', async () => {
+  const { judge } = await import('./ci-wait.mjs');
+  const j = (name, conclusion, status = conclusion ? 'completed' : 'queued') => ({ name, status, conclusion: conclusion ?? null });
+  const going = { status: 'in_progress' };
+  const ended = { status: 'completed' };
+  const mac = judge(going, [j('lint', 'success'), j('ci-ok', 'success'), j('macos')]);
+  assert.deepEqual([mac.done, mac.code], [true, 0]);
+  assert.match(mac.lines.join(), /맥 +macos: queued/);
+  // ci-ok가 아직이거나 관찰 작업이 돌면 기다린다
+  assert.equal(judge(going, [j('lint', 'success'), j('macos')]).done, false);
+  assert.equal(judge(going, [j('ci-ok', 'success'), j('e2e-web')]).done, false);
+  assert.equal(judge(ended, [j('ci-ok', 'success'), j('design-shots', 'failure')]).code, 1);
+  assert.equal(judge(ended, [j('ci-ok', 'failure'), j('rust (ubuntu-24.04)', 'cancelled'), j('e2e-web', 'cancelled')]).code, 2);
+});

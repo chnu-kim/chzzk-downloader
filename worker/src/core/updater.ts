@@ -5,7 +5,17 @@
 //   - latest > current → update(platforms[*].url의 출처가 이미 origin이면 같은 바이트 객체를 그대로, 아니면 출처만 origin으로 바꾼 본문.
 //     앱은 컴파일된 Worker 출처와 다른 url을 거부하므로 두 Worker가 한 R2를 읽는 전환기(구현 중 변경 103)에 응답하는 Worker에 맞춘다)
 //   - 그 밖 → none
+// 맥 줄(구현 중 변경 138): 맥 앱은 ?os=darwin으로 맥 줄만 본다. os를 보내지 않는 옛 앱(0.25.0 이하)에게는 두 줄의 버전이 같을 때만
+// 맥 항목을 합쳐 준다(mergeMac). 버전이 다른데 합치면 맥 앱이 받은 버전과 적힌 버전이 어긋난다.
 import { compareVersions, parseVersion, type Version } from "./semver";
+
+/** 매니페스트 platforms에서 맥 항목의 키 */
+export const MAC_PLATFORM = "darwin-aarch64";
+
+export type UpdateOs = "darwin" | "windows" | "linux";
+
+/** ?os= 값(플러그인의 {{target}}). 없거나 모르는 값은 null: 옛 앱과 같이 다룬다 */
+export const parseUpdateOs = (v: string | null): UpdateOs | null => (v === "darwin" || v === "windows" || v === "linux" ? v : null);
 
 /** 경로 조각(플러그인이 +를 퍼센트 인코딩한다)을 디코드해 semver로. 디코드 실패·semver 아님은 null(400) */
 export function parseCurrentVersion(segment: string): Version | null {
@@ -24,19 +34,47 @@ const INVALID: UpdateDecision = { kind: "invalid_latest" };
 const NONE: UpdateDecision = { kind: "none" };
 
 // UTF-8 fatal·BOM 유지(BOM이 있으면 JSON이 아니다: 앱 플러그인의 serde_json과 같이 닫힌 쪽)
-function latestVersion(bytes: Uint8Array): Version | null {
+function parseManifest(bytes: Uint8Array): Record<string, unknown> | null {
   let json: unknown;
   try {
     json = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
   } catch {
     return null;
   }
-  if (json === null || typeof json !== "object" || Array.isArray(json)) return null;
-  const v = (json as Record<string, unknown>).version;
+  return asObject(json);
+}
+
+const asObject = (v: unknown): Record<string, unknown> | null => (v === null || typeof v !== "object" || Array.isArray(v) ? null : (v as Record<string, unknown>));
+
+function latestVersion(bytes: Uint8Array): Version | null {
+  const v = parseManifest(bytes)?.version;
   return typeof v === "string" ? parseVersion(v) : null;
 }
 
-/** `/releases/` 아래 https url의 출처만 origin으로. 해석 못 하거나 그 밖 경로면 null(건드리지 않는다) */
+/** 쓸 수 있는 맥 항목(서명 문자열 + 해석되는 url). 앱 플러그인은 항목 하나만 틀려도 매니페스트 전체를 버리므로 합치기 전에 본다 */
+function macEntry(manifest: Record<string, unknown> | null): Record<string, unknown> | null {
+  const e = asObject(asObject(manifest?.platforms)?.[MAC_PLATFORM]);
+  return e !== null && typeof e.signature === "string" && typeof e.url === "string" && URL.canParse(e.url) ? e : null;
+}
+
+/** 매니페스트에 쓸 수 있는 맥 항목이 있는가 */
+export const hasMac = (latest: Uint8Array): boolean => macEntry(parseManifest(latest)) !== null;
+
+export type MacMerge = { readonly kind: "merged"; readonly body: Uint8Array } | { readonly kind: "other_version" } | { readonly kind: "invalid" };
+
+/** 기본 줄 매니페스트에 맥 줄의 맥 항목을 합친다. 버전 문자열이 똑같을 때만이다. 기본 줄은 해석되는 것이어야 한다(decideUpdate가 update) */
+export function mergeMac(main: Uint8Array, mac: Uint8Array): MacMerge {
+  const m = parseManifest(mac);
+  if (m === null || typeof m.version !== "string" || parseVersion(m.version) === null) return { kind: "invalid" };
+  const base = parseManifest(main);
+  if (base === null || base.version !== m.version) return { kind: "other_version" };
+  const entry = macEntry(m);
+  if (entry === null) return { kind: "invalid" };
+  const platforms = { ...asObject(base.platforms), [MAC_PLATFORM]: entry };
+  return { kind: "merged", body: new TextEncoder().encode(JSON.stringify({ ...base, platforms })) };
+}
+
+/** `/releases/`·`/releases-mac/` 아래 https url의 출처만 origin으로. 해석 못 하거나 그 밖 경로면 null(건드리지 않는다) */
 function withOrigin(url: unknown, origin: string): string | null {
   if (typeof url !== "string") return null;
   let u: URL;
@@ -45,7 +83,7 @@ function withOrigin(url: unknown, origin: string): string | null {
   } catch {
     return null;
   }
-  if (u.protocol !== "https:" || u.origin === origin || !u.pathname.startsWith("/releases/")) return null;
+  if (u.protocol !== "https:" || u.origin === origin || !/^\/releases(?:-mac)?\//.test(u.pathname)) return null;
   return origin + u.pathname + u.search + u.hash;
 }
 

@@ -1027,7 +1027,7 @@ jobs:
   # needs는 ci.yml의 다른 모든 작업이다(parity가 강제).
   ci-ok:
     name: ci-ok
-    needs: [changes, lint, scripts-windows, supply, rust, frontend, worker, tauri-clippy, tauri, macos, coverage, bundle-linux, bundle-windows, smoke-install-linux, bundle]
+    needs: [changes, lint, scripts-windows, supply, rust, frontend, worker, tauri-clippy, tauri, coverage, bundle-linux, bundle-windows, smoke-install-linux]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1035,7 +1035,7 @@ jobs:
       contents: read # checkout
     steps:
       # 저장소 코드를 받기 전에 식만으로 판정한다. run.mjs(PR이 고칠 수 있는 코드)가 망가져도 이 단계가 막는다.
-      # push·dispatch는 skipped를 하나도 허용하지 않는다. pull_request는 macOS bundle(MASTER_ONLY_JOBS)의 skipped와,
+      # push·dispatch는 skipped를 하나도 허용하지 않는다. pull_request는
       # 그 작업의 영역 출력(CODE_GATED_JOBS)이 'false'일 때 무거운 작업의 skipped만 허용한다. 이 식은 parity가 글자 그대로 요구한다.
       - name: guard
         if: >-
@@ -1044,7 +1044,7 @@ jobs:
           || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
           || (github.event_name != 'pull_request' && contains(needs.*.result, 'skipped'))
           || (needs.changes.outputs.app != 'false'
-          && (needs.supply.result == 'skipped' || needs.rust.result == 'skipped' || needs.tauri-clippy.result == 'skipped' || needs.tauri.result == 'skipped' || needs.macos.result == 'skipped' || needs.coverage.result == 'skipped' || needs.bundle-linux.result == 'skipped' || needs.smoke-install-linux.result == 'skipped'))
+          && (needs.supply.result == 'skipped' || needs.rust.result == 'skipped' || needs.tauri-clippy.result == 'skipped' || needs.tauri.result == 'skipped' || needs.coverage.result == 'skipped' || needs.bundle-linux.result == 'skipped' || needs.smoke-install-linux.result == 'skipped'))
           || (needs.changes.outputs.frontend != 'false'
           && (needs.frontend.result == 'skipped'))
           || (needs.changes.outputs.worker != 'false'
@@ -1070,7 +1070,7 @@ jobs:
   report:
     name: report
     # e2e-web·design-shots·design-worker·e2e-native(linux·windows)·worker-e2e는 D14 관찰 중이라 ci-ok에 없지만 master에서 실패하면 이 작업이 master-failure 이슈를 연다
-    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e]
+    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]
     if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/master') || (github.event_name == 'workflow_dispatch' && inputs.loop_test))
     runs-on: ubuntu-24.04
     timeout-minutes: 10

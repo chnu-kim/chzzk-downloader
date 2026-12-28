@@ -179,7 +179,9 @@ test('설치 스모크 최악 시간 < CI 시간 제한(안쪽 명령 제한이 
   const relStep = /- name: smoke-install\n(?: {8}.*\n)*? {8}timeout-minutes: (\d+)/.exec(jobBody(rel, 'build'));
   assert.ok(relStep, 'release.yml build 작업의 smoke-install 단계에 timeout-minutes가 없다');
   assert.ok(installBudgetMs('linux') + margin <= relLinux * 60_000);
-  for (const os of ['darwin', 'windows']) assert.ok(installBudgetMs(os) + margin <= Number(relStep[1]) * 60_000, `release ${os}`);
+  assert.ok(installBudgetMs('windows') + margin <= Number(relStep[1]) * 60_000, 'release windows');
+  const relMac = /- name: smoke-install\n(?: {8}.*\n)*? {8}timeout-minutes: (\d+)/.exec(jobBody(rel, 'build-mac'));
+  assert.ok(relMac && installBudgetMs('darwin') + margin <= Number(relMac[1]) * 60_000, 'release darwin');
 });
 
 // ---- 패키지 명령(cicd.md 구현 중 변경 113) ----

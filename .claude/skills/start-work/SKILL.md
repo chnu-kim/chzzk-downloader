@@ -28,3 +28,8 @@ description: 이 저장소에서 새 작업·단계·위임을 시작할 때 쓴
 ## 명령 도구
 - `sh scripts/dev/x.sh <명령>`: node와 pnpm을 찾아 넣고 돌린다. 백그라운드 명령에도 쓴다.
 - `node scripts/dev/commit.mjs --title "..." [--body "..."] [--trailer "..."] -- <경로>...`: 적은 경로만 커밋한다.
+- `node scripts/dev/ci-wait.mjs <실행 id | 커밋 sha>`: GitHub 실행이 끝날 때까지 기다린다(백그라운드로). 대기 명령을 새로 짜지 않는다.
+
+## 배포 전
+- 앱이 커졌으면 병합 전에 `gh workflow run ci.yml --ref <브랜치>`로 맥 번들까지 돌린다. PR 검사는 맥 번들을 만들지 않아 크기 초과가 병합 뒤에야 나왔다.
+- 화면을 찍는 검사는 실패한 장 수까지 본다. 병합을 막지 않는 검사도 배포 전에 빨간 이유를 말할 수 있어야 한다.

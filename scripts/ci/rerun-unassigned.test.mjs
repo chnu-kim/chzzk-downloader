@@ -77,6 +77,6 @@ test('이름 표가 워크플로의 표시 이름과 맞는다', () => {
     const at = text.indexOf(`\n  ${id}:\n`);
     return at < 0 ? undefined : /\n    name: (.+)/.exec(text.slice(at))?.[1].replace(/^"|"$/g, '');
   };
-  assert.deepEqual(new Set(OBSERVED), new Set(Object.keys(OBSERVED_JOBS).map((id) => nameOf(ci, id))));
+  assert.deepEqual(new Set(OBSERVED), new Set(Object.keys(OBSERVED_JOBS).map((id) => nameOf(ci, id).replace('${{ matrix.os }}', 'macos-latest'))));
   assert.deepEqual(new Set(DERIVED), new Set([nameOf(ci, 'ci-ok'), nameOf(ci, 'report'), nameOf(release, 'report')]));
 });

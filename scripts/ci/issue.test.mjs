@@ -588,6 +588,8 @@ test('release report: 태그 실행은 release 고리, 리허설은 stage까지 
   assert.deepEqual(releaseStatus('tag', needs({ 'worker-bundle': ok, prune: { result: 'failure' } })), { loop: 'release', status: 'fail', jobs: ['prune'] });
   assert.deepEqual(releaseStatus('tag', needs({ 'worker-bundle': ok, prune: ok, 'deploy-worker': { result: 'failure' } })).jobs, ['deploy-worker']);
   assert.equal(releaseStatus('tag', needs({ 'worker-bundle': ok, prune: ok })).status, 'ok');
+  assert.deepEqual(releaseStatus('tag', needs({ 'build-mac': ok, 'sign-publish-mac': skip })).jobs, ['sign-publish-mac']);
+  assert.equal(releaseStatus('rehearsal', needs({ 'build-mac': ok, 'sign-publish-mac': skip, 'sign-publish': skip, verify: skip })).status, 'ok');
   assert.throws(() => releaseStatus('x', needs({})));
   assert.throws(() => releaseStatus('tag', '{}'));
   assert.deepEqual(releaseScope('refs/tags/v0.2.0'), { test: false });

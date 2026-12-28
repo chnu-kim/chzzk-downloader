@@ -3,4 +3,4 @@
 /**
  * 처음 안내 카드의 상태.
  */
-export type GuideState = "installed" | "updated" | "done";
+export type GuideState = "installed" | "updated" | "noticed" | "done";

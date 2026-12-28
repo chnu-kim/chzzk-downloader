@@ -1733,18 +1733,32 @@ fn spawn_auth_tasks_refreshes_a_saved_session_at_startup() {
 /// `GET /update/…`에 답하는 Worker. 200이면 매니페스트(플랫폼 키는 이 빌드의 `target()`)를 주고, `download_origin`이
 /// 없으면 자기 주소를 다운로드 출처로 쓴다. 401은 Worker 형식 JSON 오류다.
 fn update_server(status: u16, download_origin: Option<&str>) -> MockServer {
+    update_server_for(
+        status,
+        download_origin,
+        "releases",
+        &tauri_plugin_updater::target().unwrap(),
+    )
+}
+
+/// `dir` = 산출물 폴더(맥 줄은 `releases-mac`), `platform` = 매니페스트에 하나 있는 플랫폼 키
+fn update_server_for(
+    status: u16,
+    download_origin: Option<&str>,
+    dir: &str,
+    platform: &str,
+) -> MockServer {
     tauri::async_runtime::block_on(async {
         let s = MockServer::start().await;
         let origin = download_origin.map_or_else(|| s.uri(), str::to_string);
         let resp = match status {
             200 => {
-                let target = tauri_plugin_updater::target().unwrap();
                 let body = json!({
                     "version": "99.0.0",
                     "notes": "n",
                     "pub_date": "2030-01-01T00:00:00Z",
-                    "platforms": { target: {
-                        "url": format!("{origin}/releases/99.0.0/app.bin"),
+                    "platforms": { platform: {
+                        "url": format!("{origin}/{dir}/99.0.0/app.bin"),
                         "signature": "c2ln",
                     } },
                 });
@@ -1804,6 +1818,46 @@ fn update_check_reports_available_with_bearer() {
     assert_eq!(
         invoke(&f.main, "update_available", json!({})).unwrap(),
         r["info"]
+    );
+}
+
+/// 플러그인이 쿼리의 `{{target}}`을 실제로 채우는가(worker.md 구현 중 변경 138). 받는 폴더가 맥 줄이어도 출처가 같으면 받는다
+#[test]
+fn update_check_sends_the_os_and_accepts_the_mac_folder() {
+    let target = tauri_plugin_updater::target().unwrap();
+    let worker = update_server_for(200, None, "releases-mac", &target);
+    let f = update_fixture(&worker);
+    let r = invoke(&f.main, "update_check", json!({})).unwrap();
+    assert_eq!(r["result"], json!("available"));
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    };
+    let reqs = update_requests(&worker);
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].url.query(), Some(format!("os={os}").as_str()));
+    assert!(!reqs[0].url.path().contains(['{', '%']));
+}
+
+/// 이 OS의 항목이 없는 매니페스트(맥이 뒤처진 동안 옛 맥 앱이 받는 응답): 수동 확인은 실패, 자동 확인은 알리지 않는다
+#[test]
+fn update_check_without_this_platform_is_failed_and_silent_when_automatic() {
+    let worker = update_server_for(200, None, "releases", "other-platform");
+    let f = update_fixture(&worker);
+    assert_eq!(
+        invoke(&f.main, "update_check", json!({})).unwrap(),
+        json!({"result":"failed"})
+    );
+    let got: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = got.clone();
+    f.main.listen(UPDATE_AVAILABLE, move |e| {
+        seen.lock().unwrap().push(e.payload().to_string());
+    });
+    assert!(tauri::async_runtime::block_on(auto_update_check(f.app.handle().clone())).is_none());
+    assert!(got.lock().unwrap().is_empty());
+    assert_eq!(
+        invoke(&f.main, "update_available", json!({})).unwrap(),
+        Value::Null
     );
 }
 
@@ -3438,10 +3492,15 @@ fn channel_lists_and_thumbnails_over_ipc() {
     thumb_protocol::configure(&state, None);
     let f = fixture_with(dir, state);
 
+    let mut mine = invoke(&f.main, "list_channels", json!({})).unwrap();
+    let photo = mine[0]["photo"].take();
     assert_eq!(
-        invoke(&f.main, "list_channels", json!({})).unwrap(),
-        json!([{ "channelId": CH, "channelName": "채널", "own": true }])
+        mine,
+        json!([{ "channelId": CH, "channelName": "채널", "own": true, "photo": null }])
     );
+    let base = thumb_protocol::thumb_base_for(cfg!(windows));
+    let photo = photo.as_str().unwrap();
+    assert!(photo.starts_with(&format!("{base}/p/{CH}?")), "{photo}");
     let id = json!({ "channelId": CH });
     let videos = invoke(&f.main, "list_channel_videos", id.clone()).unwrap();
     assert_eq!(videos["channelId"], json!(CH));
@@ -3477,7 +3536,6 @@ fn channel_lists_and_thumbnails_over_ipc() {
         .iter()
         .find_map(|v| v["thumbnail"].as_str())
         .unwrap();
-    let base = thumb_protocol::thumb_base_for(cfg!(windows));
     assert!(src.starts_with(&format!("{base}/v/")), "{src}");
     let get = |label: &str| {
         tauri::async_runtime::block_on(thumb_protocol::serve(

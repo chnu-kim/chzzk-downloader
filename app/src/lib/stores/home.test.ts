@@ -10,8 +10,8 @@ import { jobs } from './jobs.svelte';
 import { emptyJobs } from './jobs.apply';
 import { library } from './library.svelte';
 
-const A: MyChannelDto = { channelId: 'a', channelName: '가', own: true };
-const B: MyChannelDto = { channelId: 'b', channelName: '나', own: false };
+const A: MyChannelDto = { channelId: 'a', channelName: '가', own: true, photo: null };
+const B: MyChannelDto = { channelId: 'b', channelName: '나', own: false, photo: null };
 const videos = (nos: number[], over: Partial<ChannelVideosDto> = {}): ChannelVideosDto => ({
   channelId: 'a',
   videos: nos.map((videoNo) => ({ videoNo, title: `영상 ${videoNo}`, replay: true, publishedMs: videoNo * 1000, publishDate: null, durationSecs: 10, adult: false, thumbnail: null })),

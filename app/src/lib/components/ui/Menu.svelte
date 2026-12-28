@@ -20,6 +20,8 @@
     group?: string;
     /** 채널 표시(Avatar)의 채널 ID. 이름은 `label` */
     avatar?: string;
+    /** 채널 표시의 프로필 사진 주소 */
+    photo?: string | null;
     onclick: () => void;
   }
 
@@ -39,13 +41,15 @@
     /** 열릴 때 한 번 */
     onopen?: () => void;
   } & (
-      | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never; avatar?: never }
+      | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never; avatar?: never; photo?: never }
       | {
           trigger: 'text';
           text: string;
           icon?: never;
           /** 글 앞의 채널 표시(채널 ID) */
           avatar?: string;
+          /** 채널 표시의 프로필 사진 주소 */
+          photo?: string | null;
         }
     );
 </script>
@@ -66,6 +70,7 @@
     trigger = 'icon',
     text = '',
     avatar,
+    photo,
     triggerAttrs = {},
     tabindex,
     arrowOpens = true,
@@ -243,7 +248,7 @@
     aria-disabled={item.disabled ? 'true' : undefined}
     onclick={() => select(item)}
   >
-    {#if item.avatar !== undefined}<Avatar name={item.label} seed={item.avatar} size={24} />{/if}
+    {#if item.avatar !== undefined}<Avatar name={item.label} seed={item.avatar} src={item.photo} size={24} />{/if}
     {#if item.icon}<Icon name={item.icon} size="sm" />{/if}
     <span class="menu-item-text">{item.label}</span>
     {#if item.checked}<Icon name="check" size="sm" />{/if}
@@ -265,7 +270,7 @@
       onclick={() => (open ? hide() : show(0))}
       onkeydown={onTriggerKey}
     >
-      {#if avatar !== undefined}<Avatar name={text} seed={avatar} size={24} />{/if}
+      {#if avatar !== undefined}<Avatar name={text} seed={avatar} src={photo} size={24} />{/if}
       <span class="menu-text">{text}</span>
       <Icon name="chevron-down" size="sm" />
     </Button>

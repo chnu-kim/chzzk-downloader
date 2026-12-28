@@ -3,6 +3,9 @@
 import * as api from '../api';
 import type { AppError, ChannelClipsDto, ChannelLiveDto, ChannelVideosDto, MyChannelDto } from '../bindings';
 
+/** 셸이 프로필 사진을 다시 받는 간격(하루)과 같다 */
+const CHANNELS_FRESH_MS = 24 * 60 * 60 * 1000;
+
 export class ChannelsStore {
   list: MyChannelDto[] = $state.raw([]);
   /** 채널 목록을 한 번이라도 읽었다. 빈 목록이면 로그인 없는 빌드다 */
@@ -37,6 +40,8 @@ export class ChannelsStore {
   lost = $state(false);
 
   #gen = 0;
+  /** 채널 목록을 마지막으로 읽은 때(ms) */
+  #listedAt = 0;
   /** 채널 목록을 부른 차례. 마지막에 부른 답만 쓴다(잠그면 가던 것도 버린다) */
   #listSeq = 0;
   /** 거부된 채널에서 옮기는 중인 차례(#gen) */
@@ -64,11 +69,17 @@ export class ChannelsStore {
       this.list = list;
       this.listError = null;
       this.ready = true;
+      this.#listedAt = Date.now();
       return list;
     } catch (e) {
       if (seq === this.#listSeq) this.listError = e as AppError;
       return null;
     }
+  }
+
+  /** 채널 목록을 읽은 지 하루가 지났다 */
+  get stale(): boolean {
+    return Date.now() - this.#listedAt > CHANNELS_FRESH_MS;
   }
 
   #own(): MyChannelDto | undefined {

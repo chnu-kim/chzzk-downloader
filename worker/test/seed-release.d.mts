@@ -17,8 +17,12 @@ export interface BuildOptions {
   readonly base?: string;
   readonly pubDate?: string;
   readonly size?: number;
+  /** R2 최상위 폴더(기본 releases, 맥 줄은 releases-mac) */
+  readonly dir?: string;
+  /** 담을 운영체제(기본 OSES 전부) */
+  readonly oses?: readonly string[];
 }
-export declare function expectedArtifacts(table: ExpectedTable, version: string): ArtifactRow[];
+export declare function expectedArtifacts(table: ExpectedTable, version: string, oses?: readonly string[]): ArtifactRow[];
 export declare function expectedFiles(table: ExpectedTable, version: string): Set<string>;
 export declare function verifyKeys(table: ExpectedTable, version: string, latest: boolean): string[];
 export declare function fakeBytes(file: string, size?: number): Uint8Array;

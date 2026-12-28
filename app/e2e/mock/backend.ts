@@ -211,6 +211,8 @@ export type Scenario = {
    * 오프라인은 `error`를 채운 목록으로, 저장한 것도 없는 실패는 `fail`로 흉내 낸다. `clips`는 쪽 배열이고 뒤 쪽의 커서는 `p1`·`p2`…다
    */
   channels?: Record<string, ChannelScenario>;
+  /** 채널 ID → 프로필 사진 주소. 없으면 사진 없음(셸은 없는 사진에도 404인 주소를 주지만, 브라우저가 못 읽는 주소라 null로 흉내 낸다) */
+  photos?: Record<string, string>;
   /** 이 채널들의 목록·방송 상태는 releaseHold(채널 ID) 전까지 답하지 않는다(채널을 바꾼 뒤 늦게 온 응답). 한 번 풀면 그 뒤로는 바로 답한다 */
   channelHold?: string[];
   /** 받은 기록. 셸처럼 `jobs`의 완료 작업은 기록이 없으면(`jobId`로 견준다) 여기에 채운다 */
@@ -902,7 +904,7 @@ export function install(scenario: Scenario = {}): E2EController {
     list_channels: (): MyChannelDto[] =>
       auth.channelId == null
         ? []
-        : [{ channelId: auth.channelId, channelName: auth.channelName ?? '', own: true }, ...auth.delegatedChannels.map((d) => ({ ...d, own: false }))],
+        : [{ channelId: auth.channelId, channelName: auth.channelName ?? '', own: true, photo: scenario.photos?.[auth.channelId] ?? null }, ...auth.delegatedChannels.map((d) => ({ ...d, own: false, photo: scenario.photos?.[d.channelId] ?? null }))],
     list_channel_videos: (a) =>
       forChannel(
         a.channelId,

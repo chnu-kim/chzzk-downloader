@@ -58,7 +58,7 @@ beforeEach(() => {
   api.getSettings.mockResolvedValue(settingsDto());
   api.checkLibraryFiles.mockResolvedValue([]);
   channels.reset();
-  channels.current = { channelId: MY_CHANNEL_ID, channelName: '내 채널', own: true };
+  channels.current = { channelId: MY_CHANNEL_ID, channelName: '내 채널', own: true, photo: null };
   channels.live = status().live;
   channels.liveCheckedAt = Date.now();
   jobs.state = emptyJobs();
@@ -217,7 +217,7 @@ describe('record', () => {
 
     channels.live = status().live;
     await live.record();
-    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '맡은 채널', own: false };
+    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '맡은 채널', own: false, photo: null };
     flushSync();
     expect(live.startError).toBeNull();
   });
@@ -260,7 +260,7 @@ describe('녹화가 끝나면 상태를 다시 묻는다', () => {
   });
 
   it('맡은 채널이면 어떤 길로도 묻지 않는다', async () => {
-    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '맡은 채널', own: false };
+    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '맡은 채널', own: false, photo: null };
     channels.liveCheckedAt = null;
     flushSync();
     put(recording(1, { channelId: OTHER_CHANNEL_ID }));
@@ -328,7 +328,7 @@ describe('다시 묻기', () => {
     api.channelLiveStatus.mockReturnValueOnce(slow.promise);
     p = live.recheck();
     channels.reset();
-    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '다른 채널', own: true };
+    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '다른 채널', own: true, photo: null };
     channels.live = null;
     channels.liveCheckedAt = Date.now();
     slow.resolve(status());

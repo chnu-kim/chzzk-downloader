@@ -13,7 +13,7 @@
 export const GARBAGE_BEARER = "not-a-token";
 
 export const DEPLOY_CONTRACT = [
-  { id: "update-latest", path: "/update/0.0.0", cred: "ci", status: 200, body: "latest", deploy: true },
+  { id: "update-latest", path: "/update/0.0.0?os=windows", cred: "ci", status: 200, body: "latest", deploy: true },
   { id: "update-current", path: "/update/{version}", cred: "ci", status: 204, deploy: true },
   { id: "releases-latest-ci", path: "/releases/latest.json", cred: "ci", status: 200, body: "latest", deploy: true },
   // /admin은 W6부터 세션 없음 = 303 /(CI 토큰은 웹 경로에서 쓰레기 Bearer와 같다, 구현 중 변경 32 (다)).

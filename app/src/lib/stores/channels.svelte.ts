@@ -39,7 +39,8 @@ export class ChannelsStore {
   #gen = 0;
   /** 채널 목록을 부른 차례. 마지막에 부른 답만 쓴다(잠그면 가던 것도 버린다) */
   #listSeq = 0;
-  #losing: string | null = null;
+  /** 거부된 채널에서 옮기는 중인 차례(#gen) */
+  #losing: number | null = null;
 
   /** 채널 목록을 읽고, 고른 채널이 없거나 사라졌으면 고른다(`preferId` → 본인 → 첫째) */
   async load(preferId?: string): Promise<void> {
@@ -221,11 +222,14 @@ export class ChannelsStore {
   #lose(e: AppError): boolean {
     const cur = this.current;
     if (e.code !== 'notOwnContent' || !cur || cur.own) return false;
-    if (this.#losing === cur.channelId) return true;
-    this.#losing = cur.channelId;
+    const gen = this.#gen;
+    if (this.#losing === gen) return true;
+    this.#losing = gen;
+    // 목록을 못 읽었거나 더 새 부름이 대신했어도 옮긴다: 남으면 오류도 목록도 없는 빈 화면이다
     void this.#readList().then(async () => {
-      this.#losing = null;
-      if (this.current?.channelId !== cur.channelId) return;
+      if (this.#losing === gen) this.#losing = null;
+      // 그사이 다른 채널에 다녀왔으면 이 거부는 지난 일이다
+      if (gen !== this.#gen) return;
       // 다시 부른 목록에 아직 있어도 머물지 않는다: 방금 거부됐다
       const to = this.list.find((c) => c.own) ?? this.list.find((c) => c.channelId !== cur.channelId) ?? null;
       this.lost = true;

@@ -252,6 +252,47 @@ describe('볼 수 없게 된 채널', () => {
     expect([s.current?.channelId, s.lost]).toEqual(['me', true]);
   });
 
+  it('거부된 뒤 다른 채널에 갔다 돌아오면 늦은 목록이 다시 내보내지 않는다', async () => {
+    const s = await open('b');
+    const slow = later<MyChannelDto[]>();
+    api.listChannels.mockReturnValueOnce(slow.promise);
+    api.listChannelVideos.mockRejectedValueOnce(appError('notOwnContent'));
+    await s.refresh();
+    await s.select('c');
+    await s.select('b');
+    slow.resolve([ch('me', true), ch('b'), ch('c')]);
+    await flush();
+    expect([s.current?.channelId, s.lost, s.videos?.channelId]).toEqual(['b', false, 'b']);
+  });
+
+  it('돌아온 채널이 다시 거부되면 앞의 늦은 목록과 상관없이 옮긴다', async () => {
+    const s = await open('b');
+    const [first, second] = [later<MyChannelDto[]>(), later<MyChannelDto[]>()];
+    api.listChannels.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    api.listChannelVideos.mockRejectedValueOnce(appError('notOwnContent'));
+    await s.refresh();
+    await s.select('c');
+    api.listChannelVideos.mockRejectedValueOnce(appError('notOwnContent'));
+    await s.select('b');
+    first.resolve([ch('me', true), ch('b'), ch('c')]);
+    await flush();
+    second.resolve([ch('me', true), ch('c')]);
+    await flush();
+    expect([s.current?.channelId, s.lost, s.videosError]).toEqual(['me', true, null]);
+  });
+
+  it('다시 부른 목록을 더 늦게 부른 load가 대신해도 거부된 채널에 남지 않는다', async () => {
+    const s = await open('b');
+    const slow = later<MyChannelDto[]>();
+    api.listChannels.mockReturnValueOnce(slow.promise);
+    api.listChannelVideos.mockRejectedValueOnce(appError('notOwnContent'));
+    await s.refresh();
+    await s.load();
+    slow.resolve([ch('b')]);
+    await flush();
+    expect([s.current?.channelId, s.lost]).toEqual(['me', true]);
+  });
+
   it('본인 채널이 거부되면 옮길 곳이 없어 오류만 단다', async () => {
     api.listChannelVideos.mockRejectedValue(appError('notOwnContent'));
     const s = await open();

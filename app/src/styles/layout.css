@@ -110,6 +110,10 @@
     flex-basis: 100%;
     order: 1;
   }
+  /* 단추의 안쪽 여백만큼 당긴다: 글이 썸네일·옆 줄의 상태 글과 같은 선에서 시작한다 */
+  .file-state > .file-alert {
+    margin-inline-start: calc(0px - var(--space-6));
+  }
   .topbar-name {
     position: absolute;
     clip-path: inset(50%);
@@ -353,6 +357,9 @@
 :root[data-text-scale="x-large"] .file-state {
   flex-basis: 100%;
   order: 1;
+}
+:root[data-text-scale="x-large"] .file-state > .file-alert {
+  margin-inline-start: calc(0px - var(--space-6));
 }
 :root[data-text-scale="x-large"] .topbar-name {
   position: absolute;

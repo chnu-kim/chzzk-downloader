@@ -16,7 +16,7 @@
   const action = { label: CARDS.folder, icon: 'folder' as const, onclick: noop };
   const art = (i: number) => ({ src: thumbArt(i), kind: 'video' as const, duration: RECORDED.duration });
   const plain = (text: string): CardNote[] => [{ text, tone: 'plain' }];
-  const warning = (text: string, onclick?: () => void): CardNote[] => [{ text, tone: 'warning', icon: 'triangle-alert', onclick }];
+  const warning = (text: string, onclick: () => void): CardNote[] => [{ text, tone: 'warning', icon: 'triangle-alert', onclick }];
 </script>
 
 <Section name="live" heading={TITLE.live}>
@@ -31,6 +31,6 @@
     </VideoCard>
     <VideoCard title={RECORDED.titles[3]} {meta} thumb={{ src: null, kind: 'video' }} badge={{ tone: 'active', icon: 'clock', label: t('job.status.queued') }} />
     <VideoCard title={RECORDED.titles[4]} {meta} thumb={art(3)} notes={warning(t('file.notFound'), noop)} />
-    <VideoCard title={RECORDED.titles[5]} {meta} thumb={art(4)} notes={warning(t('file.drive', { drive: RECORDED.drive }))} />
+    <VideoCard title={RECORDED.titles[5]} {meta} thumb={art(4)} notes={plain(t('file.drive', { drive: RECORDED.drive }))} />
   </div>
 </Section>

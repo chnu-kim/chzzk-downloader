@@ -355,7 +355,10 @@ describe('녹화한 방송', () => {
     states[1] = 'driveMissing';
     library.records = [recorded(1, { drive: 'E:' })];
     render(LiveTab);
-    expect(await screen.findByText(t('file.drive', { drive: 'E:' }))).toBeInTheDocument();
+    // 문제가 아니다: 영상 카드·내 파일처럼 회색 글이고 경고 그림이 없다(ADR-0808)
+    const note = (await screen.findByText(t('file.drive', { drive: 'E:' }))).closest('.note-line')!;
+    expect(note).toHaveAttribute('data-tone', 'plain');
+    expect(note.querySelector('svg')).toBeNull();
     expect(within(cardOf('녹화 1')).queryByRole('button')).toBeNull();
   });
 

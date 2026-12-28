@@ -8,7 +8,8 @@ import { ERROR_CODES } from '../src/lib/copy/errors';
 import { job } from '../src/test/jobFixtures';
 import { resolved } from '../src/test/fixtures';
 import { actionLabel, errorCopy, helpLinkLabel, t } from './copy';
-import { expect, test } from './fixtures';
+import { expect, openWithJobs, test } from './fixtures';
+import { windowOf } from './window';
 import { jobRowName } from '../src/test/jobRow';
 
 const err = (code: ErrorCode, stage: AppError['stage']): AppError => ({ code, message: `e2e ${code}`, stage, resumable: false, payload: null });
@@ -49,7 +50,7 @@ test('작업 오류: 모든 코드의 실패 항목이 copy deck대로 그려진
   const jobs: JobDto[] = ERROR_CODES.map((c, i) =>
     job(i + 1, { title: `오류 ${c}`, status: 'failed', error: err(c, 'download'), partialBytes: i % 2 ? 1024 : null, finishedAt: 100 + i }),
   );
-  await app.open({ jobs });
+  await openWithJobs(app, { jobs });
   for (const j of jobs) {
     const item = page.getByRole('article', { name: jobRowName(j.title) });
     const want = errorCopy(j.error as AppError, { place: 'job', partialBytes: j.partialBytes, cookiesEnabled: false });
@@ -75,7 +76,7 @@ test('작업 오류: 모든 코드의 실패 항목이 copy deck대로 그려진
   }
 });
 
-test('불러오기 오류의 [다시 시도]는 같은 주소로 다시 부르고, 성공하면 카드가 뜬다', async ({ app }) => {
+test('불러오기 오류의 [다시 시도]는 같은 주소로 다시 부르고, 성공하면 다운로드 창이 열린다', async ({ app }) => {
   const r = resolved();
   const { page } = app;
   await app.open({ resolve: { [r.url]: { error: err('network', 'resolve') } } });
@@ -86,6 +87,6 @@ test('불러오기 오류의 [다시 시도]는 같은 주소로 다시 부르�
   // 시나리오를 바꾼다: 다음 resolve는 성공
   await app.ctl((c, view) => c.setResolve(view.url, view), r);
   await page.getByRole('button', { name: actionLabel('retry'), exact: true }).click();
-  await expect(page.getByRole('region', { name: r.meta.title })).toBeVisible();
+  await expect(windowOf(page)).toHaveAccessibleName(r.meta.title);
   expect(await app.args('resolve')).toEqual([{ url: r.url }, { url: r.url }]);
 });

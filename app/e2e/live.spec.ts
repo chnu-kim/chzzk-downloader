@@ -1,12 +1,13 @@
-// 생방송 녹화(ADR-0025): 주소 → 카드(생방송 배지·안내, 크기 예상 없음) → [녹화하기] → 녹화 중(막대 없이 글자만) → [녹화 마치기] → 완료.
+// 생방송 녹화(ADR-0025): 주소 → 다운로드 창(생방송·안내, 크기 예상 없음) → [녹화하기] → 녹화 중(막대 없이 글자만) → [녹화 마치기] → 완료.
 // 가짜 백엔드는 시간을 쓰지 않으므로 녹화 진행은 테스트가 window.__e2e로 일으킨다. 화면 글자는 e2e/copy.ts에서 가져온다.
 import type { ChannelLiveDto, JobDto, LibraryRecordDto } from '../src/lib/bindings';
 import { libraryRecord, liveResolved } from '../src/test/fixtures';
 import { err, job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, signedInAs } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { errorCopy, formatFileSize, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS, t, tRegex, type CopyKey } from './copy';
-import { expect, openJobs, test, type App } from './fixtures';
+import { expect, openDownload, openJobs, test, type App } from './fixtures';
 import type { Scenario } from './mock/backend';
+import { expectReady, goOf, qualityOf, whenOf, windowOf } from './window';
 
 const GB = 1024 ** 3;
 
@@ -15,21 +16,23 @@ test('생방송 주소를 불러와 녹화하고 [녹화 마치기]로 마친다
   const { page } = app;
   await app.open({ resolve: { [r.url]: r } });
 
-  await page.getByLabel(t('url.label')).fill(r.url);
-  await page.getByRole('button', { name: t('common.load') }).click();
-  const card = page.getByRole('region', { name: r.meta.title });
-  await expect(card).toBeVisible();
-  await expect(card.locator('.badge').filter({ hasText: t('kind.live') })).toBeVisible();
+  const card = await openDownload(app, r.url);
+  await expect(card).toHaveAccessibleName(r.meta.title);
+  await expect(card.locator('.meta')).toContainText(t('kind.live'));
+  // 지금 시작할 수밖에 없고, 언제 끝날지 몰라 크기도 모른다
+  await expect(whenOf(page)).toHaveCount(0);
+  await expect(qualityOf(page)).toContainText(t('quality.sizeUnknown'));
   // 방송 중 안내: [녹화하기]를 누르면 방송이 끝나거나 [녹화 마치기]를 누를 때까지 녹화한다
   await expect(card.getByText(t('card.live.body'))).toBeVisible();
   // T26.6(2.5.3): 주 단추 이름이 보이는 라벨을 품는다. 생방송은 [다운로드]가 아니라 [녹화하기](DC-26 ②)
-  await expect(card.getByRole('button', { name: t('card.live.start') })).toContainText(t('card.live.start'));
+  await expect(goOf(page)).toHaveAccessibleName(t('card.live.start'));
+  await expect(goOf(page)).toContainText(t('card.live.start'));
   await expect(card.getByRole('button', { name: t('card.download'), exact: true })).toHaveCount(0);
-  await expect(card.getByRole('button', { name: t('card.live.start') })).not.toHaveAttribute('aria-disabled', 'true');
-  await app.axe('생방송 카드');
+  await expectReady(page);
+  await app.axe('생방송 창');
 
-  await card.getByRole('button', { name: t('card.live.start') }).click();
-  await expect(card).toBeHidden();
+  await goOf(page).click();
+  await expect(windowOf(page)).toHaveCount(0);
   const enq = (await app.args('enqueue')) as { req: { content: unknown; expectedKind: string } }[];
   expect(enq).toHaveLength(1);
   expect(enq[0].req.content).toEqual(r.content);
@@ -76,11 +79,10 @@ test('방송이 다시 시작되어 끝난 녹화는 [다시 녹화]로 그 주�
   const { page } = app;
   await app.open({ resolve: { [r.url]: r } });
 
-  await page.getByLabel(t('url.label')).fill(r.url);
-  await page.getByRole('button', { name: t('common.load') }).click();
-  const card = page.getByRole('region', { name: r.meta.title });
-  await card.getByRole('button', { name: t('card.live.start') }).click();
-  await expect(card).toBeHidden();
+  await openDownload(app, r.url);
+  await expectReady(page);
+  await goOf(page).click();
+  await expect(windowOf(page)).toHaveCount(0);
 
   await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
@@ -91,11 +93,11 @@ test('방송이 다시 시작되어 끝난 녹화는 [다시 녹화]로 그 주�
   await expect(item).not.toContainText(t('job.live.gaps', { n: 0 }));
   await app.axe('재시작으로 끝난 녹화');
 
-  // [다시 녹화]: 그 주소를 다시 불러와 카드가 뜬다. [녹화하기]는 사용자가 누른다(자동으로 시작하지 않는다)
+  // [다시 녹화]: 그 주소를 다시 불러와 다운로드 창이 열린다. [녹화하기]는 사용자가 누른다(자동으로 시작하지 않는다)
   await item.getByRole('button', { name: t('action.recordAgain') }).click();
   await expect(page.getByLabel(t('url.label'))).toHaveValue(r.url);
-  const again = page.getByRole('region', { name: r.meta.title });
-  await expect(again).toBeVisible();
+  const again = windowOf(page);
+  await expect(again).toHaveAccessibleName(r.meta.title);
   await expect(again.getByText(t('card.live.body'))).toBeVisible();
   expect(await app.args('enqueue')).toHaveLength(1);
 });
@@ -156,10 +158,11 @@ test('방송 중이 아니라 실패한 녹화는 [다시 시도] 대신 [다시
   await expect(item.getByRole('button', { name: t('action.retry') })).toHaveCount(0);
   await app.axe('방송 중 아님으로 실패한 녹화');
 
-  // 그 주소를 다시 불러와 카드의 [녹화하기]로 새 녹화를 시작한다(옛 제목·시각 파일로 이어 쓰지 않는다)
+  // 그 주소를 다시 불러와 창의 [녹화하기]로 새 녹화를 시작한다(옛 제목·시각 파일로 이어 쓰지 않는다)
   await item.getByRole('button', { name: t('action.recordAgain') }).click();
   await expect(page.getByLabel(t('url.label'))).toHaveValue(r.url);
-  await expect(page.getByRole('region', { name: r.meta.title })).toBeVisible();
+  await expect(windowOf(page)).toHaveAccessibleName(r.meta.title);
+  await expect(goOf(page)).toHaveText(t('card.live.start'));
   expect(await app.cmds()).not.toContain('resume_job');
 });
 
@@ -252,38 +255,28 @@ test('마치지 않은 녹화가 있는 이름이면 번호 이름으로 녹화�
     resolve: { [r.url]: r },
     outputs: { [r.suggestedFileName]: { partial: { bytes: 5, sameJob: false, recording: true }, freeFileName: free } },
   });
-  await page.getByLabel(t('url.label')).fill(r.url);
-  await page.getByRole('button', { name: t('common.load') }).click();
-  const card = page.getByRole('region', { name: r.meta.title });
+  const card = await openDownload(app, r.url);
   // 마치지 않은 녹화는 지우지 않고 번호 이름으로 녹화한다: 처음부터 다시 다운로드 안내는 없다
   await expect(card.getByText(t('conflict.partialRecording.title'))).toBeVisible();
   await expect(card.getByText(t('conflict.partialRecording.body', { name: free }))).toBeVisible();
   await expect(card.getByRole('button', { name: t('action.restartFresh') })).toHaveCount(0);
   await app.axe('마치지 않은 녹화');
 
-  // T26.9(R26-3, DC-26 ③): 생방송 안내는 카드 경고 묶음(.warnings)의 첫 자식이고, 파일 이름 칸 ↔ 생방송 안내 간격 = 안내 ↔ 다음 안내 간격(±1px)
-  const gaps = await card.locator('.warnings').evaluate((w) => {
-    const first = w.firstElementChild as HTMLElement;
-    const notices = [...w.querySelectorAll<HTMLElement>('.notice')];
-    const fields = w.previousElementSibling as HTMLElement;
+  // T26.9(R26-3, DC-26 ③): 생방송 안내가 첫 알림이고, 안내 ↔ 설정 줄 간격 = 설정 줄 ↔ 다음 알림 간격(±1px)
+  const gaps = await card.locator('.download-side').evaluate((side) => {
+    const notices = [...side.querySelectorAll<HTMLElement>('.notice')];
+    const rows = side.querySelector('.settings')!.getBoundingClientRect();
     const box = (el: Element) => el.getBoundingClientRect();
-    return {
-      firstIsLive: first.matches('.notice.live-note'),
-      firstText: first.textContent?.trim() ?? '',
-      fieldsIsFields: fields.matches('.fields'),
-      n: notices.length,
-      above: box(notices[0]).top - box(fields).bottom,
-      between: box(notices[1]).top - box(notices[0]).bottom,
-    };
+    return { firstText: notices[0].textContent?.trim() ?? '', n: notices.length, above: rows.top - box(notices[0]).bottom, below: box(notices[1]).top - rows.bottom };
   });
-  expect(gaps.firstIsLive).toBe(true);
   expect(gaps.firstText).toBe(t('card.live.body'));
-  expect(gaps.fieldsIsFields).toBe(true);
   expect(gaps.n).toBeGreaterThanOrEqual(2);
   expect(gaps.above).toBeGreaterThan(0);
-  expect(Math.abs(gaps.above - gaps.between)).toBeLessThanOrEqual(1);
+  expect(Math.abs(gaps.above - gaps.below)).toBeLessThanOrEqual(1);
 
-  await card.getByRole('button', { name: t('card.live.start') }).click();
+  await expectReady(page);
+  await goOf(page).click();
+  await expect(windowOf(page)).toHaveCount(0);
   const enq = (await app.args('enqueue')) as { req: { fileName: string; restart: boolean } }[];
   expect(enq).toHaveLength(1);
   expect(enq[0].req.fileName).toBe(free);

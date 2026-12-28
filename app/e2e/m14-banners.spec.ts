@@ -75,7 +75,7 @@ test('T04.3·T04.5·T04.6·T04.7: 오프라인 배너 하나(툴바 글자 0), �
   await app.axe('오프라인 배너');
 });
 
-test('T33.2: 이어받을 영상이 하나면 [이어받기], 배너는 주소 칸 위 열의 첫 요소이고 영상 제목이 없다', async ({ app }) => {
+test('T33.2: 이어받을 영상이 하나면 [이어받기], 배너는 위 막대 바로 아래 열의 첫 요소이고 영상 제목이 없다', async ({ app }) => {
   const { page } = app;
   await app.open({ jobs: [job(1, { status: 'interrupted', title: '합성 제목 하나' })] });
   const b = slot(page);
@@ -83,8 +83,10 @@ test('T33.2: 이어받을 영상이 하나면 [이어받기], 배너는 주소 �
   await expect(b.getByText(t('banner.resumable', { n: 1 }))).toBeVisible();
   await expect(b.getByRole('button', { name: t('action.resume'), exact: true })).toBeVisible();
   await expect(b).not.toContainText('합성 제목 하나');
-  const [bannerBox, urlBox] = await Promise.all([b.boundingBox(), page.getByLabel(t('url.label')).boundingBox()]);
-  expect(bannerBox!.y + bannerBox!.height).toBeLessThanOrEqual(urlBox!.y);
+  // 주소 칸은 위 막대에 있다(ADR-0809): 배너는 막대 아래, 홈의 내용 위다
+  const [barBox, bannerBox, homeBox] = await Promise.all([page.locator('.topbar').boundingBox(), b.boundingBox(), page.locator('.home').boundingBox()]);
+  expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(bannerBox!.y);
+  expect(bannerBox!.y + bannerBox!.height).toBeLessThanOrEqual(homeBox!.y);
   expect(await b.evaluate((el) => el.parentElement?.firstElementChild === el)).toBe(true);
 });
 

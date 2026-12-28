@@ -2,7 +2,8 @@
 import type { AuthStatusDto } from '../src/lib/bindings';
 import { resolved } from '../src/test/fixtures';
 import { actionLabel, errorCopy, revealLabel, t } from './copy';
-import { expect, test } from './fixtures';
+import { expect, openDownload, test } from './fixtures';
+import { cancelOf, expectName, windowOf } from './window';
 import { pick } from './select';
 
 const signedIn: AuthStatusDto = {
@@ -51,9 +52,10 @@ test('설정: 값을 바꾸면 바로 저장하고, 쿠키는 저장 뒤 다시 
   await expect(page.getByRole('switch', { name: t('settings.cookie.use') })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByLabel('NID_AUT', { exact: true })).toHaveValue('');
 
-  // 뒤로 → 홈, 입력줄로 포커스
+  // 뒤로 → 홈, 포커스는 눌렀던 [설정]
   await page.getByRole('button', { name: t('header.back') }).click();
-  await expect(page.getByLabel(t('url.label'))).toBeFocused();
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.getByRole('button', { name: t('header.settings') })).toBeFocused();
 });
 
 test('T06.4: 즉시 저장한 설정 값이 새로고침 뒤에도 남는다', async ({ app }) => {
@@ -310,7 +312,7 @@ test('예전 설정 알림: 설정에서 폴더를 골라 가져오면 홈으로
   await expect(page.locator('.legacy-notice')).toHaveCount(0);
 });
 
-test('파일 이름 규칙: 기본 문자열 · 예시 · 저장 때만 오류 · 저장 · 기본값으로 · 카드 제안 이름', async ({ app }) => {
+test('파일 이름 규칙: 기본 문자열 · 예시 · 저장 때만 오류 · 저장 · 기본값으로 · 다운로드 창의 제안 이름', async ({ app }) => {
   const { page } = app;
   const r = resolved();
   await app.open({ resolve: { [r.url]: r } });
@@ -348,12 +350,12 @@ test('파일 이름 규칙: 기본 문자열 · 예시 · 저장 때만 오류 �
   await expect(save).toHaveCount(0);
   expect(await app.args('update_settings')).toEqual([{ patch: { fileNameTemplate: '{date}_{channel}_{title}' } }]);
 
-  // ⑤ 저장 뒤 영상을 불러오면 카드의 제안 이름이 새 규칙을 따른다
+  // ⑤ 저장 뒤 영상을 불러오면 창의 제안 이름이 새 규칙을 따른다
   await page.getByRole('button', { name: t('header.back') }).click();
-  await page.getByLabel(t('url.label')).fill(r.url);
-  await page.getByRole('button', { name: t('common.load') }).click();
-  const card = page.getByRole('region', { name: r.meta.title });
-  await expect(card.getByLabel(t('filename.label'))).toHaveValue('261003_채널이름_금요 노가리 방송 - 신작 게임 해보기');
+  await openDownload(app, r.url);
+  await expectName(page, '261003_채널이름_금요 노가리 방송 - 신작 게임 해보기.mp4');
+  await cancelOf(page).click();
+  await expect(windowOf(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: t('header.settings') }).click();
   await reset.click();

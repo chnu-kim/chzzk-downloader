@@ -1,0 +1,39 @@
+name: rerun-unassigned
+
+# 러너를 배정받지 못해 취소된 작업을 다시 돌린다(docs/design/cicd.md 구현 중 변경 142, 판정은 scripts/ci/rerun-unassigned.mjs).
+# 진짜 실패가 섞인 실행은 건드리지 않는다. 끝난 실행에 반응하는 트리거(workflow_run)는 이 저장소에서 쓰지 않으므로 예약으로 훑는다.
+# 기본 브랜치의 코드만 받아 돌리고 다른 실행의 산출물은 읽지 않는다.
+
+on:
+  schedule:
+    - cron: "9,29,49 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rerun-unassigned
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: rerun unassigned
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout
+      actions: write # 실행·작업 읽기, 다시 돌리기
+      checks: read # 취소된 이유(작업 알림) 읽기
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: rerun-unassigned
+        run: node scripts/ci/run.mjs rerun-unassigned
+        env:
+          GH_TOKEN: ${{ github.token }}

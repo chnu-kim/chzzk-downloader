@@ -26,14 +26,14 @@
     "dist_gz": 321331,
     "binary": {
       "linux": 43846888,
-      "darwin": 30309744,
+      "darwin": 31695232,
       "windows": 27302912,
       "windows-cli": 11149824
     },
     "bundle": {
       "linux-AppImage": 88558072,
       "linux-deb": 13197542,
-      "darwin-dmg": 9748487,
+      "darwin-dmg": 10162507,
       "windows-setup": 10158136,
       "windows-msi": 14225408
     },

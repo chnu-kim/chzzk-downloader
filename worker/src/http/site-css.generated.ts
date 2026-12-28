@@ -433,10 +433,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   color: var(--on-accent);
 }
 
-.text-link-muted {
-  color: var(--fg-muted);
-}
-
 .field {
   width: 100%;
   min-width: 0;
@@ -2865,4 +2861,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "88638569fabca50a";
+export const SITE_CSS_HASH = "4dfcc069ec6a5de9";

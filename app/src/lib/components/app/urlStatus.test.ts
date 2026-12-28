@@ -282,6 +282,31 @@ describe('오류', () => {
     expect(vi.mocked(api.resolve).mock.calls).toEqual([[URL], [URL]]);
   });
 
+  it('[다시 시도]를 눌러 면이 바뀌면 초점은 칸으로 온다', async () => {
+    show();
+    await fail();
+    vi.mocked(api.resolve).mockReturnValue(new Promise(() => {}));
+    const retry = screen.getByRole('button', { name: t('action.retry') });
+    retry.focus();
+    await fireEvent.click(retry);
+    await waitFor(() => expect(input()).toHaveFocus());
+  });
+
+  it('펼친 다운로드 목록 안에 초점이 있으면 Esc는 면보다 목록이 먼저다', async () => {
+    show();
+    await fail();
+    const bar = document.body.appendChild(document.createElement('section'));
+    bar.className = 'download-bar';
+    bar.append(document.createElement('button'));
+    bar.querySelector('button')!.focus();
+    jobs.panelOpen = true;
+    expect(ui.escape()).toBe(false);
+    expect(resolver.state.kind).toBe('error');
+    jobs.panelOpen = false;
+    expect(ui.escape()).toBe(true);
+    bar.remove();
+  });
+
   it('로그인 정보 오류의 [켜기]는 설정의 스위치로 간다', async () => {
     settings.dto = settingsDto({ naverCookiesSaved: true, useNaverCookies: false });
     show();

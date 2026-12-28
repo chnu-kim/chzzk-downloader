@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "chzzk-app"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "block2",
  "chzzk-core",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "chzzk-core"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "bytes",
  "crc32fast",
@@ -569,7 +569,7 @@ dependencies = [
 
 [[package]]
 name = "chzzk-shell"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "base64 0.23.1",
  "chzzk-core",
@@ -5924,7 +5924,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "base64 0.23.1",
  "hex",

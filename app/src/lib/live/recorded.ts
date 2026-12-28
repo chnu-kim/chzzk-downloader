@@ -2,6 +2,7 @@
 import type { JobDto, LibraryRecordDto } from '../bindings';
 import { t } from '../copy/ko';
 import { formatMonthDay, formatTimeOfDay, parseKstDay, parseKstWall, wallOf, type Wall } from '../format/date';
+import { cleanDisplayText } from '../format/display';
 import { formatSpan } from '../format/duration';
 import { isFinishing, isRecordingOf } from './nowState';
 
@@ -36,13 +37,13 @@ export function recordedCards(
     if (!isRecordingOf(j, channelId) || !(isLeftover(j) || settling.has(j.id)) || madeBy(j)) continue;
     const key = `job:${j.id}`;
     taken.add(key);
-    cards.push({ key, title: j.title, record: null, job: j });
+    cards.push({ key, title: cleanDisplayText(j.title), record: null, job: j });
   }
   for (const r of recs) {
     const own = `job:${r.jobId}`;
     const key = r.jobId === null || taken.has(own) ? `rec:${r.id}` : own;
     taken.add(key);
-    cards.push({ key, title: r.title, record: r, job: null });
+    cards.push({ key, title: cleanDisplayText(r.title), record: r, job: null });
   }
   return cards.sort((a, b) => broadcastSecs(b) - broadcastSecs(a) || startSecs(b) - startSecs(a) || (a.key < b.key ? 1 : -1));
 }

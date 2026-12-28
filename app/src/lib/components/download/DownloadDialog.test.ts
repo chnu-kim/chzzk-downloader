@@ -53,6 +53,24 @@ afterEach(() => {
   auth.status = null;
 });
 
+describe('치지직이 준 글', () => {
+  it('제목과 채널 이름의 방향 제어·보이지 않는 글자를 지우고, 제목은 따로 가둔다', async () => {
+    const view = d.fresh();
+    channels.current = { channelId: 'x', channelName: '내 채널', own: true };
+    await d.openDialog({ ...view, meta: { ...view.meta, title: '겨울\u202E밤\u200B 노래', channelName: '이웃\u202E 채널' } });
+    expect(heading()!.querySelector('bdi')?.textContent).toBe('겨울밤 노래');
+    expect(d.dialog()).toHaveAccessibleName('겨울밤 노래');
+    expect(screen.getByRole('button', { name: t('watch.start.a11y', { title: '겨울밤 노래' }) })).toBeInTheDocument();
+    expect(meta()).toMatch(/^이웃 채널 · /);
+  });
+
+  it('지우고 나면 빈 제목은 종류로 부른다', async () => {
+    const view = d.fresh();
+    await d.openDialog({ ...view, meta: { ...view.meta, title: '\u200B' } });
+    expect(heading()!.textContent).toMatch(new RegExp(`^(${t('kind.upload')}|${t('kind.replay')})$`));
+  });
+});
+
 describe('불러오는 중', () => {
   it('아는 것부터 보이고 초점은 제목이다. 답이 오면 그 자리에서 채운다', async () => {
     await fromCard({ known: true });

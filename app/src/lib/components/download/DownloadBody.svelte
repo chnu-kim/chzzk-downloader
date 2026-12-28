@@ -6,6 +6,7 @@
   import { actionLabel, errorCopy, errorTone, type ActionId } from '../../copy/errors';
   import { t } from '../../copy/ko';
   import { formatShortDate, parseKstDay, wallOf } from '../../format/date';
+  import { cleanDisplayText } from '../../format/display';
   import { formatClock } from '../../format/duration';
   import { noticeHelp } from '../../help';
   import { copyReport } from '../../report';
@@ -46,7 +47,6 @@
   let last: ResolvedDto | null = null;
   const view = $derived((last = download.view ?? (download.target ? null : last)));
   const preview = $derived(download.preview);
-  const title = $derived(view?.meta.title ?? preview?.title ?? null);
 
   // ---- 메타: 카드와 같은 이름, 같은 날짜 ----
   const kind = $derived.by(() => {
@@ -55,10 +55,14 @@
     if (preview?.kind) return t(preview.kind === 'upload' ? 'kind.upload' : 'kind.replay');
     return view ? t(view.meta.liveOpenDate ? 'kind.replay' : 'kind.upload') : null;
   });
+  const title = $derived.by(() => {
+    const raw = view?.meta.title ?? preview?.title;
+    return raw === undefined ? null : cleanDisplayText(raw) || kind;
+  });
   const meta = $derived.by(() => {
     const day = parseKstDay(preview?.date ?? view?.meta.liveOpenDate ?? view?.meta.publishDate);
     const secs = view?.meta.durationSecs ?? preview?.durationSecs;
-    const other = view && channels.current && view.meta.channelId !== channels.current.channelId ? view.meta.channelName : null;
+    const other = view && channels.current && view.meta.channelId !== channels.current.channelId ? cleanDisplayText(view.meta.channelName) : null;
     return dotted([
       other,
       other && view?.ownership === 'delegated' ? t('delegated.title') : null,
@@ -156,7 +160,7 @@
 
 {#snippet head()}
   <div class="head">
-    <h2 id={title ? titleId : undefined} class="video-title" tabindex="-1" data-focus-container data-keep="title" bind:this={titleEl} use:clipTitle>{title ?? ''}</h2>
+    <h2 id={title ? titleId : undefined} class="video-title" tabindex="-1" data-focus-container data-keep="title" bind:this={titleEl} use:clipTitle>{#if title}<bdi>{title}</bdi>{/if}</h2>
     {#if meta}
       <p class="meta num">{#if adult}<Badge kind="adult" />{' '}{/if}{meta}</p>
     {/if}
@@ -167,7 +171,7 @@
 <div class="download" data-wait={view ? undefined : ''} bind:this={root} {onkeydown}>
   {#if view && download.source.state.kind === 'ready'}
     {#key download.source.state.gen}
-      <DownloadForm bind:this={form} {view} {head} {onclose} onfocustitle={() => titleEl?.focus({ preventScroll: true })} />
+      <DownloadForm bind:this={form} {view} title={title ?? ''} {head} {onclose} onfocustitle={() => titleEl?.focus({ preventScroll: true })} />
     {/key}
   {:else}
     <div class="download-stage">

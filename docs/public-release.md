@@ -10,7 +10,7 @@
   - 원문 집합(2026-10-05에 이력 전체 blob을 뽑아 대조한 결과). fixture·삭제 경로 **밖**의 옛 blob에 남아 있어 `--replace-text`로만 지워지는 것들이다:
     - 영상 번호: 설계 문서 "구현 중 변경"의 스모크 기록(`docs/design/core.md` 5개, `docs/spec/core-behavior.md` 3개), 옛 코어 테스트·`model.rs`·`crates/shell/tests/secrets.rs`의 fixture 영상 번호 2개, OAuth 조사의 영상 번호 1개. 재생 정보의 `liveId`·`streamSeq`(8자리)도 영상 번호와 같이 다룬다.
     - 32자리 채널 ID 10개(`info.rs`·`ownership.rs`·spec·OAuth 조사), 36자리 영상 ID 4개, 클립 ID 4개(`url.rs`·`clip_test.go`·OAuth 조사 포함), inKey 3개(`V1…` 모양, `info.rs`·`resolve.rs`), hmac 64자리와 그 앞부분 조각(`hls.rs`·`core.md` 인용), `st=`/`exp=` 시각, 스트림 경로 키(30자리), 세그먼트 이름(`144p_…_…`).
-    - 채널 이름 3개와 제목 4개(`naming.rs`·`info.rs`·`resolve.rs`·spec·`core.md`), 미디어·CDN 호스트 6개(비공개 원문 목록에만 적는다)와 썸네일 URL의 base64 경로 조각, 형제 프로젝트 이름(`chzzk-oauth.md`·`ROADMAP.md`), 암호화 키 주소(`core.md`·spec).
+    - 채널 이름 3개와 제목 4개(`naming.rs`·`info.rs`·`resolve.rs`·spec·`core.md`), 미디어·CDN 호스트 6개(비공개 원문 목록에만 적는다. 그 뒤 썸네일 서버 셋은 공개해도 되는 값으로 정했다: cicd.md 구현 중 변경 139, `public-scan.mjs PUBLIC_HOSTS`)와 썸네일 URL의 base64 경로 조각, 형제 프로젝트 이름(`chzzk-oauth.md`·`ROADMAP.md`), 암호화 키 주소(`core.md`·spec).
     - 작성자 이메일 `chanuuuu@naver.com`은 공개 이력에 그대로 두기로 했다. 검사기·테스트(`scripts/ci/`)에도 이 주소가 있으므로 치환 파일과 원문 목록에 넣지 않는다(넣으면 현재 트리가 바뀌어 `same-tree`와 원문 대조가 실패한다).
     - 치환 파일을 만든 뒤에는 아래 "확인"의 원문 대조 명령으로 이력에서 한 번 더 찾는다.
   - `private-denylist.txt`: 위 원문들(채널 이름·영상 번호·클립 ID·제목 구절·미디어 호스트·세그먼트 번호·태그 등)의 해시. `printf '%s\n' '<원문>' | node scripts/ci/public-scan.mjs --hash`로 만든다. 공개 `scripts/ci/public-denylist.txt`에는 되돌릴 수 없는 `blob:` 해시만 둔다(salt가 공개돼 있어 짧은 원문의 해시는 사전 대입으로 풀린다).

@@ -233,13 +233,27 @@ export function entriesFor(raw) {
   return [...new Set(out)];
 }
 
+/**
+ * 공개해도 되는 값으로 정한 치지직 썸네일 서버 셋(사용자 결정 2026-12-28, cicd.md 구현 중 변경 139). 비공개 denylist에는 다른
+ * 미디어 호스트와 함께 이 셋도 들어 있어, 목록을 읽을 때 이 호스트를 가리키는 항목만 뺀다. 나머지 항목은 그대로 막는다.
+ * 여기에 더하려면 사용자에게 공개해도 되는지 먼저 묻는다.
+ */
+export const PUBLIC_HOSTS = ['livecloud-thumb.akamaized.net', 'video-phinf.pstatic.net', 'nng-phinf.pstatic.net'];
+// 호스트 전체와 그 앞 토큰 2~3개("video phinf")까지다. 뒤쪽 조각("pstatic net")이나 낱말 하나는 빼지 않는다
+const PUBLIC_HOST_ENTRIES = new Set(
+  PUBLIC_HOSTS.flatMap((h) => {
+    const t = tokenize(h);
+    return [2, 3, 4].map((n) => hashCandidate(t.slice(0, n).join(' ')));
+  }),
+);
+
 export function loadDenylist(paths = DEFAULT_LISTS) {
   const set = new Set();
   for (const path of [].concat(paths)) {
     if (!existsSync(path)) continue;
     for (const raw of readFileSync(path, 'utf8').split('\n')) {
       const line = raw.replace(/#.*/, '').trim();
-      if (line) set.add(line);
+      if (line && !PUBLIC_HOST_ENTRIES.has(line)) set.add(line);
     }
   }
   return set;

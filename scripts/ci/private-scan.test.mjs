@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 import { ROOT } from './gates.mjs';
 import { parseList, verdict } from './private-scan.mjs';
-import { entriesFor } from './public-scan.mjs';
+import { entriesFor, loadDenylist, PUBLIC_HOSTS, scanText } from './public-scan.mjs';
 import { gitEnv, gitOk } from './test-git.mjs';
 
 const H = 'a'.repeat(64);
@@ -26,6 +26,27 @@ test('verdict: 오류가 있으면 unknown(2), 발견이면 leak(1), 둘 다 0�
   assert.deepEqual(verdict([0, 1]), [1, 'leak']);
   assert.deepEqual(verdict([1, 2]), [2, 'unknown']);
   assert.deepEqual(verdict([null, 0]), [2, 'unknown']);
+});
+
+test('공개로 정한 썸네일 서버 셋만 denylist에서 빠지고, 같은 도메인의 다른 호스트와 조각은 그대로 막는다', () => {
+  const d = mkdtempSync(join(tmpdir(), 'private-scan-hosts-'));
+  try {
+    const file = join(d, 'deny.txt');
+    const load = (...raw) => {
+      writeFileSync(file, raw.flatMap((r) => entriesFor(r)).join('\n') + '\n');
+      return loadDenylist([file]);
+    };
+    assert.deepEqual(PUBLIC_HOSTS, ['livecloud-thumb.akamaized.net', 'video-phinf.pstatic.net', 'nng-phinf.pstatic.net']);
+    assert.equal(load(...PUBLIC_HOSTS, 'video-phinf').size, 0);
+    const deny = load(...PUBLIC_HOSTS, 'other-phinf.pstatic.net', 'zqvx private channel');
+    assert.equal(deny.size, 2);
+    for (const h of PUBLIC_HOSTS) assert.deepEqual(scanText(`"https://${h}/a.jpg"`, deny), []);
+    assert.equal(scanText('https://other-phinf.pstatic.net/a.jpg', deny).length, 1);
+    assert.equal(scanText('https://video-phinf.pstatic.net/zqvx/private/channel.jpg', deny).length, 1, '같은 줄의 다른 비공개 값은 잡는다');
+    assert.equal(load('pstatic.net', 'phinf', 'livecloud').size, 3);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
 });
 
 test('private-scan.mjs: secret 없음·형식 오류·발견·깨끗함, 로그와 GITHUB_OUTPUT에 원문·해시가 없다', () => {

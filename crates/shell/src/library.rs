@@ -19,7 +19,7 @@
 //!   결과가 나온 뒤에 쓴다: 확정되지 않은 변경이 다른 저장에 섞이지 않는다.
 //! - **알림**: 기록이 바뀌면 관찰자를 잠금 밖에서 부른다([`Library::set_observer`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -502,7 +502,7 @@ impl Library {
             return false;
         };
         let mut st = self.lock();
-        let changed = st.insert(new);
+        let changed = st.record(new);
         if changed {
             self.submit(&mut st);
         }
@@ -552,7 +552,12 @@ impl Library {
 
     /// 표시를 푼다.
     pub fn undo(&self, id: u64) {
-        let changed = self.lock().held.remove(&id);
+        let changed = {
+            let mut st = self.lock();
+            // 저장을 기다리는 다시 잇기의 사본에는 이 기록이 빠져 있을 수 있다
+            st.dirty |= st.editing;
+            st.held.remove(&id)
+        };
         if changed {
             self.notify();
         }
@@ -590,13 +595,14 @@ impl Library {
     ) -> Result<Applied, AppError> {
         let done = self.edit(|st| {
             let mut done = Applied::default();
+            let mut owners = Owners::of(&st.records);
             for l in relinks {
-                if st.relink(l) {
+                if st.relink(l, &mut owners) {
                     done.relinked.push(l.id);
                 }
             }
             for r in &new {
-                done.added += u32::from(st.insert_linked(r.clone()));
+                done.added += u32::from(st.insert_linked(r.clone(), &mut owners));
             }
             (!done.relinked.is_empty() || done.added > 0).then_some(done)
         })?;
@@ -717,13 +723,24 @@ fn next_id(records: &Records) -> u64 {
 }
 
 impl State {
-    /// 새로 적었으면 `true`.
-    fn insert(&mut self, mut new: LibraryRecord) -> bool {
-        if self
-            .records
+    fn has(&self, new: &LibraryRecord) -> bool {
+        self.records
             .iter()
             .any(|r| r.job_id == new.job_id && r.finished_at == new.finished_at)
-        {
+    }
+
+    /// 방금 끝난 완료를 적는다. PC 시계가 뒤로 갔을 수 있어 시각을 견주지 않는다: 늘 그 파일의 새 주인이다.
+    fn record(&mut self, new: LibraryRecord) -> bool {
+        if self.has(&new) {
+            return false;
+        }
+        self.take_over(new);
+        true
+    }
+
+    /// 목록에 남아 있던 완료를 적는다. 새로 적었으면 `true`.
+    fn insert(&mut self, mut new: LibraryRecord) -> bool {
+        if self.has(&new) {
             return false;
         }
         if self.removed.iter().any(|g| g.covers(&new)) {
@@ -737,37 +754,52 @@ impl State {
         }
         let key = output_key(&new.output);
         let same_file = |r: &LibraryRecord| output_key(&r.output) == key;
-        // 같은 파일의 더 늦은 기록이 이미 있다(목록에 남은 옛 완료를 옮길 때)
-        if let Some(later) = self
+        // 같은 파일의 더 늦은 기록이 이미 있다
+        let mut later = self
             .records
             .iter()
-            .rev()
-            .find(|r| r.finished_at > new.finished_at && same_file(r))
-        {
-            if later.same_content(&new.content, new.range) {
-                return false;
+            .filter(|r| r.finished_at > new.finished_at && same_file(r))
+            .peekable();
+        if later.peek().is_none() {
+            drop(later);
+            self.take_over(new);
+            return true;
+        }
+        if later.any(|r| r.same_content(&new.content, new.range)) {
+            return false;
+        }
+        new.replaced = true;
+        self.push(new);
+        true
+    }
+
+    /// 그 파일의 주인으로 적는다. 같은 영상의 앞선 기록은 이것이 대신하고, 다른 영상의 기록은 '바뀐 파일'이 된다.
+    fn take_over(&mut self, mut new: LibraryRecord) {
+        let key = output_key(&new.output);
+        let same_file = |r: &LibraryRecord| output_key(&r.output) == key;
+        // 대신한 기록이 맡던 옛 자리의 완료도 새 기록이 맡는다
+        let mut earlier = Vec::new();
+        let mut removed = Vec::new();
+        self.records.retain(|r| {
+            let over =
+                same_file(r) && (r.same_content(&new.content, new.range) || r.found_as(&new));
+            if over {
+                earlier.extend_from_slice(&r.earlier);
+                // 시계가 뒤로 갔다: 다음 시작에 그 완료가 더 늦은 것으로 보여 이 기록을 밀어내지 않게 한다
+                if r.finished_at >= new.finished_at {
+                    removed.push(Removed::of(r));
+                }
             }
-            new.replaced = true;
-        } else {
-            // 대신한 기록이 맡던 옛 자리의 완료도 새 기록이 맡는다
-            let mut earlier = Vec::new();
-            self.records.retain(|r| {
-                let over =
-                    same_file(r) && (r.same_content(&new.content, new.range) || r.found_as(&new));
-                if over {
-                    earlier.extend_from_slice(&r.earlier);
-                }
-                !over
-            });
-            new.earlier = distinct(earlier, &new.output);
-            for r in &mut self.records {
-                if !r.replaced && same_file(r) {
-                    Arc::make_mut(r).replaced = true;
-                }
+            !over
+        });
+        self.removed.append(&mut removed);
+        new.earlier = distinct(earlier, &new.output);
+        for r in &mut self.records {
+            if !r.replaced && same_file(r) {
+                Arc::make_mut(r).replaced = true;
             }
         }
         self.push(new);
-        true
     }
 
     fn push(&mut self, mut new: LibraryRecord) {
@@ -776,27 +808,22 @@ impl State {
         self.records.push(Arc::new(new));
     }
 
-    /// 다른 기록(`except` 제외)이 이 파일을 가지고 있는가. 다른 영상으로 바뀐 기록은 그 파일의 주인이 아니다.
-    fn owned(&self, output: &Path, except: Option<u64>) -> bool {
-        let key = output_key(output);
-        self.records
-            .iter()
-            .any(|r| Some(r.id) != except && !r.replaced && output_key(&r.output) == key)
-    }
-
     /// 폴더에서 찾은 기록을 더한다. `job_id`가 모두 0이라 `insert`의 첫 검사를 타지 않고, 같은 경로만 막는다.
-    fn insert_linked(&mut self, new: LibraryRecord) -> bool {
+    fn insert_linked(&mut self, new: LibraryRecord, owners: &mut Owners) -> bool {
         debug_assert_eq!((new.origin, new.job_id), (Origin::Linked, 0));
-        if self.owned(&new.output, None) {
+        let key = output_key(&new.output);
+        if owners.others(&key, None) {
             return false;
         }
+        owners.0.entry(key).or_default().push(self.next_id);
         self.push(new);
         true
     }
 
     /// 이었으면 `true`.
-    fn relink(&mut self, l: &Relink) -> bool {
-        if self.held.contains(&l.id) || self.owned(&l.output, Some(l.id)) {
+    fn relink(&mut self, l: &Relink, owners: &mut Owners) -> bool {
+        let key = output_key(&l.output);
+        if self.held.contains(&l.id) || owners.others(&key, Some(l.id)) {
             return false;
         }
         let Some(r) = self.records.iter_mut().find(|r| r.id == l.id) else {
@@ -809,11 +836,36 @@ impl State {
         }
         let r = Arc::make_mut(r);
         let old = std::mem::replace(&mut r.output, l.output.clone());
+        if let Some(ids) = owners.0.get_mut(&output_key(&old)) {
+            ids.retain(|id| *id != l.id);
+        }
+        owners.0.entry(key).or_default().push(l.id);
         r.earlier.push(old);
         r.earlier = distinct(std::mem::take(&mut r.earlier), &r.output);
         r.bytes = Some(l.bytes);
         r.replaced = false;
         true
+    }
+}
+
+/// 파일마다 주인인 기록의 번호. 다른 영상으로 바뀐 기록은 그 파일의 주인이 아니다. 여럿을 잇거나 더할 때 한 번만 만든다:
+/// 파일마다 모든 기록의 경로를 견주면 상한만큼 찾았을 때 수십 초가 걸린다.
+struct Owners(HashMap<String, Vec<u64>>);
+
+impl Owners {
+    fn of(records: &Records) -> Self {
+        let mut all: HashMap<String, Vec<u64>> = HashMap::new();
+        for r in records.iter().filter(|r| !r.replaced) {
+            all.entry(output_key(&r.output)).or_default().push(r.id);
+        }
+        Self(all)
+    }
+
+    /// `except` 말고 이 파일을 가진 기록이 있는가.
+    fn others(&self, key: &str, except: Option<u64>) -> bool {
+        self.0
+            .get(key)
+            .is_some_and(|ids| ids.iter().any(|id| Some(*id) != except))
     }
 }
 
@@ -1145,7 +1197,11 @@ mod tests {
                         bytes: 3,
                         seen: None,
                     };
-                    assert!(l.lock().relink(&c));
+                    {
+                        let mut st = l.lock();
+                        let mut owners = Owners::of(&st.records);
+                        assert!(st.relink(&c, &mut owners));
+                    }
                 },
                 &[(1, "c", false)],
             ),
@@ -1264,5 +1320,111 @@ mod tests {
         assert!(l.lock().insert(older(2)), "다른 영상");
         done(&l, 6, 1, "b");
         assert_eq!(l.records().len(), 3);
+    }
+
+    fn at(job_id: u64, no: u64, output: &str, finished_at: u64) -> LibraryRecord {
+        LibraryRecord {
+            job_id,
+            content: ContentRef::Video { video_no: no },
+            finished_at,
+            origin: Origin::Downloaded,
+            ..found(output)
+        }
+    }
+
+    /// PC 시계가 뒤로 가도 방금 끝난 완료는 그 파일의 기록이 되고, 목록에 남은 옛 완료가 다시 켤 때 밀어내지 않는다.
+    #[test]
+    fn a_fresh_completion_is_recorded_when_the_clock_went_back() {
+        for (removed, moved, no) in [
+            (false, false, 1),
+            (true, false, 1),
+            (false, true, 1),
+            (false, false, 2),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let l = Library::open(dir.path());
+            let (old, new) = (at(1, 1, "a", 10_000), at(2, no, "a", 5_000));
+            assert!(l.lock().record(old.clone()));
+            if removed {
+                l.remove(&[1]).unwrap();
+            }
+            if moved {
+                let to = Relink {
+                    id: 1,
+                    output: "b".into(),
+                    bytes: 1,
+                    seen: None,
+                };
+                l.apply(&[to], vec![]).unwrap();
+            }
+            {
+                let mut st = l.lock();
+                assert!(st.record(new.clone()));
+                l.submit(&mut st);
+            }
+            l.flush();
+            let l = Library::open(dir.path());
+            for r in [new, old] {
+                l.lock().insert(r);
+            }
+            let own: Vec<u64> = l
+                .records()
+                .iter()
+                .filter(|r| !r.replaced && r.output == Path::new("a"))
+                .map(|r| r.job_id)
+                .collect();
+            assert_eq!(own, [2], "{removed} {moved} {no}");
+            assert_eq!(l.records().len(), if moved || no == 2 { 2 } else { 1 });
+        }
+    }
+
+    /// 같은 파일을 세 번 받은 뒤 다시 켜도, 이미 대신한 완료가 '바뀐 파일'로 더 생기지 않는다.
+    #[test]
+    fn a_superseded_completion_does_not_come_back_behind_another_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = Library::open(dir.path());
+        let jobs = [at(1, 1, "a", 10), at(2, 1, "a", 20), at(3, 2, "a", 30)];
+        for r in &jobs {
+            assert!(l.lock().record(r.clone()));
+        }
+        let before = shape(&l);
+        for r in jobs {
+            assert!(!l.lock().insert(r));
+        }
+        assert_eq!(shape(&l), before);
+    }
+
+    /// 다시 잇기를 저장하는 사이 지우기 표시를 풀면, 메모리와 디스크가 같은 자리를 가리킨다.
+    #[test]
+    fn undoing_a_removal_while_relinking_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (l, gate) = gated(dir.path());
+        done(&l, 1, 1, "a");
+        done(&l, 2, 2, "b");
+        l.flush();
+        l.hold(2).unwrap();
+        let to = |id, output: &str| Relink {
+            id,
+            output: output.into(),
+            bytes: 1,
+            seen: None,
+        };
+        let relink = || {
+            l.apply(&[to(1, "x"), to(2, "y")], vec![]).unwrap();
+        };
+        save_while(&l, &gate, true, relink, || l.undo(2));
+        l.flush();
+        assert_eq!(shape(&Library::open(dir.path())), shape(&l));
+    }
+
+    /// 한 번에 찾는 상한만큼 더해도 기록 수의 제곱으로 느려지지 않는다.
+    #[test]
+    fn linking_many_files_stays_fast() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = Library::open(dir.path());
+        let new = (0..5_000).map(|i| found(&format!("D:/Videos/{i}.mp4")));
+        let t = std::time::Instant::now();
+        assert_eq!(l.apply(&[], new.collect()).unwrap().added, 5_000);
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
     }
 }

@@ -137,7 +137,7 @@ export const COPY = {
     featuresTitle: "주요 기능",
     // 기능 셋: 제목 + 한 문장
     features: {
-      range: { title: "필요한 구간만", body: "빠른 다시보기에서 시작과 끝을 정해 그 부분만 받습니다." },
+      range: { title: "필요한 구간만", body: "빠른 다시보기와 일반 VOD에서 시작과 끝을 정해 그 부분만 받습니다." },
       resume: { title: "끊겨도 이어서", body: "받던 곳부터 이어받습니다." },
       editors: { title: "편집자와 함께", body: "초대한 편집자도 내 채널 영상을 받습니다." },
     },

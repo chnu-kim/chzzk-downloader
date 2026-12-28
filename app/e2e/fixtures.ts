@@ -73,7 +73,18 @@ export async function openDownload(app: App, url: string): Promise<void> {
   await app.page.locator('#url-input').press('Enter');
 }
 
-/** 다운로드 목록을 보이게 한다. 지금은 홈에 늘 펼쳐져 있어 할 일이 없다(레인 H가 아래 막대를 펼치는 줄을 더한다) */
-export async function openJobs(_app: App): Promise<void> {}
+/** 다운로드 목록을 보이게 한다: 창 아래 막대의 [다운로드 n]을 누른다. 이미 펼쳐져 있으면 그대로 둔다 */
+export async function openJobs(app: App): Promise<void> {
+  const toggle = app.page.locator('[aria-controls="download-panel"]');
+  await toggle.waitFor();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** 작업이 있는 시나리오로 열고 다운로드 목록까지 펼친다 */
+export async function openWithJobs(app: App, scenario: Scenario): Promise<void> {
+  await app.open(scenario);
+  await openJobs(app);
+}
 
 export { expect };

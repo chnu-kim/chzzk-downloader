@@ -3,7 +3,8 @@
 import type { Page } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
 import { resolved } from '../src/test/fixtures';
-import { err, job } from '../src/test/jobFixtures';
+import { channelVideos } from '../src/test/channelFixtures';
+import { err, job, MY_CHANNEL_ID } from '../src/test/jobFixtures';
 import { installHook } from '../e2e-verify/ipc-hook';
 import { actionLabel, rangeChip, t } from './copy';
 import { expect, test } from './fixtures';
@@ -60,23 +61,25 @@ test('설정에서 계정 메뉴: 뷰·설정 루트 노드 그대로, 메뉴가
   expect(await page.evaluate(() => (document.querySelector('[data-settings-root]') as HTMLElement & { __mark?: number }).__mark)).toBe(1);
 });
 
-test('툴바 끝 칸 = [계정 단추, ⚙], 로그인 화면은 비고, 로그인 없는 빌드는 [⚙]만(T03.7)', async ({ app }) => {
+test('툴바 끝 칸 = [내 파일, 계정 단추, ⚙], 로그인 화면은 비고, 로그인 없는 빌드는 계정 단추만 없다(T03.7)', async ({ app }) => {
   const { page } = app;
   const endControls = () =>
     page.evaluate(() => [...document.querySelectorAll('header .toolbar-end button')].map((b) => (b.hasAttribute('data-account-button') ? 'account' : b.getAttribute('aria-label') ?? b.textContent?.trim())));
   await app.open({ auth: base });
   await expect(accountBtn(page)).toBeVisible();
-  expect(await endControls()).toEqual(['account', t('header.settings')]);
+  expect(await endControls()).toEqual([t('files.title'), 'account', t('header.settings')]);
   await app.ctl((c, s) => c.setAuth(s), signedOut);
   await expect(page.locator('[data-login-primary]')).toBeVisible();
   expect(await endControls()).toEqual([]);
 });
 
-test('로그인 없는 빌드(disabled)의 툴바 끝 칸은 [⚙] 하나(T03.7)', async ({ app }) => {
+test('로그인 없는 빌드(disabled)의 툴바 끝 칸은 [내 파일, ⚙](T03.7)', async ({ app }) => {
   const { page } = app;
   await app.open();
   await expect(gear(page)).toBeVisible();
-  await expect(page.locator('header .toolbar-end button')).toHaveCount(1);
+  const end = page.locator('header .toolbar-end button');
+  await expect(end).toHaveCount(2);
+  await expect(end.first()).toHaveAccessibleName(t('files.title'));
 });
 
 test('계정 메뉴: 오프라인이면 [다시 연결]이 [로그아웃…] 앞, [로그아웃…]은 확인 대화상자를 연다(app.md 구현 중 변경 960)', async ({ app }) => {
@@ -94,9 +97,10 @@ test('계정 메뉴: 오프라인이면 [다시 연결]이 [로그아웃…] 앞
 test('목표 절 없는 설정 진입(⚙ 클릭·⚙ Enter·Mod+,·macOS 설정…) → 첫 tick에 설정 첫 조작 요소(T07.1)', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: base });
+  // 목표 절 없이 들어갔다 나오면 들어간 단추로 돌아온다
   const back = async () => {
     await page.keyboard.press('Escape');
-    await expect(urlInput(page)).toBeFocused();
+    await expect(gear(page)).toBeFocused();
   };
   await gear(page).click();
   await expect(firstSettingsControl(page)).toBeFocused();
@@ -156,16 +160,22 @@ test('목표 절 진입: …에 관하여 → 정보 절 h2, 쿠키가 필요한
 
 });
 
-test('Esc·[←] → 주소 칸, 잠김 → 로그인 첫 화면 주 단추, 잠김 풀림 → 주소 칸(T07.3)', async ({ app }) => {
+test('Esc·[←] → [설정], 내 파일에서 Esc → [내 파일], 잠김 → 로그인 첫 화면 주 단추, 잠김 풀림 → 주소 칸(T07.3)', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: base });
   await expect(urlInput(page)).toBeFocused();
   await gear(page).click();
   await page.getByRole('button', { name: t('header.back') }).click();
-  await expect(urlInput(page)).toBeFocused();
+  await expect(gear(page)).toBeFocused();
   await gear(page).click();
   await page.keyboard.press('Escape');
-  await expect(urlInput(page)).toBeFocused();
+  await expect(gear(page)).toBeFocused();
+  const filesBtn = page.getByRole('banner').getByRole('button', { name: t('files.title') });
+  await filesBtn.click();
+  await expect(filesBtn).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+  await expect(filesBtn).not.toHaveAttribute('aria-current');
+  await expect(filesBtn).toBeFocused();
   await app.ctl((c, s) => c.setAuth(s), signedOut);
   await expect(page.locator('[data-login-primary]')).toBeFocused();
   await app.ctl((c, s) => c.setAuth(s), base);
@@ -248,14 +258,14 @@ test('배너 밖에 포커스가 있었으면 배너가 사라져도 포커스�
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
 });
 
-test('툴바 계정 단추에 포커스가 있어도 뷰 진입 포커스가 돈다: 설정 Esc → 주소 칸, 홈 Mod+, → 첫 조작 요소(T07.1·T07.3)', async ({ app }) => {
+test('툴바 계정 단추에 포커스가 있어도 뷰 진입 포커스가 돈다: 설정 Esc → [설정], 홈 Mod+, → 첫 조작 요소(T07.1·T07.3)', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: base });
   await gear(page).click();
   await expect(firstSettingsControl(page)).toBeFocused();
   await accountBtn(page).focus();
   await page.keyboard.press('Escape');
-  await expect(urlInput(page)).toBeFocused();
+  await expect(gear(page)).toBeFocused();
   await accountBtn(page).focus();
   await page.keyboard.press('Control+Comma');
   await expect(firstSettingsControl(page)).toBeFocused();
@@ -293,8 +303,8 @@ test('설정 왕복: 홈 스크롤 복원, ⚙ 다시 열면 맨 위, 설정의 
       };
     }
   });
-  const jobs = Array.from({ length: 20 }, (_, i) => job(i + 1, { status: 'queued', title: `기다리는 영상 ${i + 1}` }));
-  await app.open({ auth: base, jobs });
+  await app.open({ auth: { ...base, channelId: MY_CHANNEL_ID }, channels: { [MY_CHANNEL_ID]: { videos: channelVideos(Array.from({ length: 30 }, (_, i) => i + 1)) } } });
+  await expect(page.getByRole('article')).toHaveCount(30);
   const len0 = await page.evaluate(() => history.length);
   const main = page.locator('main.main');
   await main.evaluate((m) => (m.scrollTop = 400));
@@ -312,7 +322,8 @@ test('설정 왕복: 홈 스크롤 복원, ⚙ 다시 열면 맨 위, 설정의 
   await expect(settingsH1(page)).toBeVisible();
   expect(await main.evaluate((m) => m.scrollTop)).toBe(before);
   await page.getByRole('button', { name: t('header.back') }).click();
-  await expect(urlInput(page)).toBeFocused();
+  // 들어온 단추로 돌아온다
+  await expect(gear(page)).toBeFocused();
   expect(Math.abs((await main.evaluate((m) => m.scrollTop)) - top0)).toBeLessThanOrEqual(1);
   // 다시 ⚙: 맨 위
   await gear(page).click();
@@ -467,7 +478,7 @@ test('설정 › 정보 절 머리 행: 720×520에서 마크·이름·동작 �
   }
 });
 
-test('툴바 앱 이름: 자리가 글자 둘 + 말줄임표보다 좁으면 잘린 한 글자 대신 그리지 않고(접근 트리에는 남음), 넓으면 그린다(M5 리뷰 10)', async ({ app }) => {
+test('위 막대 앱 이름: 창 폭 800 이하·아주 크게면 그리지 않고(접근 트리에는 남음), 넓으면 잘리지 않게 그린다(M5 리뷰 10, app.md 구현 중 변경 991)', async ({ app }) => {
   const { page } = app;
   const state = () =>
     page.evaluate(() => {
@@ -485,6 +496,7 @@ test('툴바 앱 이름: 자리가 글자 둘 + 말줄임표보다 좁으면 잘
   expect(s.hidden).toBe(true);
   await expect(page.getByRole('banner')).toContainText(s.text!);
   await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate(() => (document.documentElement.dataset.textScale = 'default'));
   await expect.poll(async () => (await state()).hidden).toBe(false);
   s = await state();
   expect(s.width).toBeGreaterThan(3 * s.fs);

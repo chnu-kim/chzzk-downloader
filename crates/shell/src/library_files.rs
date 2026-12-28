@@ -23,6 +23,7 @@ use chzzk_core::naming::{RangeTail, is_audio_output, range_suffix, split_range_s
 use chzzk_core::{ContentRef, Platform, PlaybackKind, ReadTags, TimeRange};
 use icu_normalizer::ComposingNormalizerBorrowed;
 
+use drive::drive_of_dir;
 pub use drive::{Drive, drive_of};
 pub use probe::{Disk, Entries, Entry, EntryKind, FileProbe, FileStat};
 
@@ -156,9 +157,22 @@ struct FoundFile {
 
 /// 드라이브 열쇠. 드라이브로 가릴 수 없는 경로는 모두 하나로 묶는다.
 fn lane_key(path: &Path) -> String {
-    drive_of(path, Platform::current())
-        .map(|d| output_key(&d.root))
-        .unwrap_or_default()
+    key_of(drive_of(path, Platform::current()))
+}
+
+/// 폴더의 드라이브 열쇠. 같은 드라이브의 파일과 같은 열쇠다.
+fn dir_lane_key(dir: &Path) -> String {
+    key_of(drive_of_dir(dir, Platform::current()))
+}
+
+fn key_of(drive: Option<Drive>) -> String {
+    drive.map(|d| output_key(&d.root)).unwrap_or_default()
+}
+
+/// 여럿을 찾는 일이 상한에 닿은 뒤 스레드가 보던 파일을 마치기를 기다리는 시간. 멈추지 않은 드라이브를 멈춘 것으로 표시하면
+/// 바로 이어지는 확인이 모두 '모름'이 된다.
+fn grace(limits: Limits, limit: Duration) -> Duration {
+    limits.path.min(limit)
 }
 
 /// 다운로드·녹화 파일의 확장자인가. 다른 것은 열지도 잇지도 않는다.
@@ -623,7 +637,7 @@ impl<B: Backend> LibraryFiles<B> {
         let (probe, target) = (Arc::clone(&self.inner.probe), dir.to_path_buf());
         self.inner
             .lanes
-            .one(&lane_key(dir), self.inner.limits.path, move || {
+            .one(&dir_lane_key(dir), self.inner.limits.path, move || {
                 probe
                     .stat(&target)
                     .is_ok_and(|s| s.is_dir)
@@ -750,20 +764,23 @@ impl<B: Backend> LibraryFiles<B> {
         let names: HashSet<String> = records.iter().filter_map(|r| name_key(&r.output)).collect();
         let sizes: HashSet<u64> = records.iter().filter_map(|r| r.bytes).collect();
         let (probe, target) = (Arc::clone(&self.inner.probe), dir.to_path_buf());
-        let max = self.inner.limits.folder_files;
+        let limits = self.inner.limits;
+        let max = limits.folder_files;
+        let deadline = Instant::now() + limits.folder;
         let seen = self.inner.lanes.many(
-            &lane_key(dir),
-            self.inner.limits.folder,
+            &dir_lane_key(dir),
+            limits.folder + grace(limits, limits.folder),
             move |run, tx: &Sender<Seen>| {
+                let stop = || run.abandoned() || Instant::now() >= deadline;
                 let Ok(entries) = probe.read_dir(&target) else {
                     return;
                 };
                 let media = entries
-                    .take_while(|_| !run.abandoned())
+                    .take_while(|_| !stop())
                     .flatten()
                     .filter(|e| e.kind == EntryKind::File && is_media(&e.path));
                 for e in media.take(max) {
-                    if run.abandoned() {
+                    if stop() {
                         return;
                     }
                     let Some(name) = name_key(&e.path) else {
@@ -853,10 +870,11 @@ impl<B: Backend> LibraryFiles<B> {
         let limits = self.inner.limits;
         let (probe, target) = (Arc::clone(&self.inner.probe), dir.to_path_buf());
         let deadline = Instant::now() + limits.scan;
+        let wait = limits.scan + grace(limits, limits.scan);
         let found = self
             .inner
             .lanes
-            .many(&lane_key(dir), limits.scan, move |run, tx| {
+            .many(&dir_lane_key(dir), wait, move |run, tx| {
                 walk(&*probe, target, &owned, limits, deadline, run, tx);
             });
         let Some((found, finished)) = found else {
@@ -880,7 +898,7 @@ impl<B: Backend> LibraryFiles<B> {
                 Found::Truncated => out.truncated = true,
             }
         }
-        let (moves, new) = self.place(library, files);
+        let (moves, new) = self.place(library, files, finished);
         let (relinked, added) = self.apply(&moves, new);
         out.linked = relinked.len() as u32 + added;
         tracing::info!(
@@ -894,11 +912,15 @@ impl<B: Backend> LibraryFiles<B> {
     }
 
     /// 찾은 파일을 기존 기록에 이을 것과 새로 더할 것으로 나눈다.
+    ///
+    /// 찾다가 드라이브가 멈췄으면(`finished`가 거짓) 그 드라이브에 있던 기록의 파일이 옮겨진 것인지 볼 수 없다. 그런 기록과
+    /// 맞는 파일은 더하지 않는다: 다음에 찾을 때 이을 수 있고, 지금 더하면 한 파일을 가리키던 기록이 둘이 된다.
     #[allow(clippy::type_complexity)] // 이을 것(기록·새 자리·크기)과 새 기록의 짝이다
     fn place(
         &self,
         library: &Library,
         files: Vec<FoundFile>,
+        finished: bool,
     ) -> (Vec<(Arc<LibraryRecord>, PathBuf, u64)>, Vec<LibraryRecord>) {
         /// 크기나 이름이 맞는 정도. 둘 다 맞는 것을 먼저 잇는다
         fn score(r: &LibraryRecord, f: &FoundFile) -> usize {
@@ -931,17 +953,18 @@ impl<B: Backend> LibraryFiles<B> {
         wanted.dedup();
         let candidates: Vec<Arc<LibraryRecord>> =
             wanted.iter().map(|&i| Arc::clone(&records[i])).collect();
-        let missing: HashSet<usize> = wanted
-            .into_iter()
-            .zip(self.states(&candidates))
-            .filter(|(_, s)| *s == LibraryFileState::Missing)
-            .map(|(i, _)| i)
+        let states: HashMap<usize, LibraryFileState> =
+            wanted.into_iter().zip(self.states(&candidates)).collect();
+        let unsure: HashSet<usize> = pairs
+            .iter()
+            .filter(|(_, ri, _)| !finished && states.get(ri) == Some(&LibraryFileState::Unknown))
+            .map(|(.., fi)| *fi)
             .collect();
         // 잘 맞는 것, 최근 기록부터
         pairs.sort_by_key(|&(n, ri, fi)| std::cmp::Reverse((n, ri, std::cmp::Reverse(fi))));
         let (mut by_record, mut by_file) = (HashSet::new(), HashMap::new());
         for (n, ri, fi) in pairs {
-            if (n == 3 || missing.contains(&ri))
+            if (n == 3 || states.get(&ri) == Some(&LibraryFileState::Missing))
                 && !by_file.contains_key(&fi)
                 && by_record.insert(ri)
             {
@@ -953,6 +976,7 @@ impl<B: Backend> LibraryFiles<B> {
         for (fi, f) in files.into_iter().enumerate() {
             match by_file.get(&fi) {
                 Some(&ri) => moves.push((Arc::clone(&records[ri]), f.path, f.stat.len)),
+                None if unsure.contains(&fi) => {}
                 None => new.push(f.into_record(now)),
             }
         }

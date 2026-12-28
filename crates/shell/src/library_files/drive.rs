@@ -36,6 +36,12 @@ pub fn drive_of(path: &Path, platform: Platform) -> Option<Drive> {
     }
 }
 
+/// 폴더 `dir`이 놓인 드라이브. [`drive_of`]에 외장 드라이브의 맨 위 폴더를 그대로 주면 그 이름을 파일로 보아 내장 디스크가 된다.
+pub fn drive_of_dir(dir: &Path, platform: Platform) -> Option<Drive> {
+    let dir = dir.to_str()?;
+    drive_of(Path::new(&format!("{dir}/_")), platform)
+}
+
 fn windows(path: &str) -> Option<Drive> {
     let s = path.replace('/', "\\");
     let (s, verbatim) = match s.strip_prefix(r"\\?\") {
@@ -160,6 +166,30 @@ mod tests {
         ] {
             assert_eq!(of(p), None, "{p}");
         }
+    }
+
+    #[test]
+    fn the_top_folder_of_a_drive_is_on_that_drive() {
+        let of = |dir: &str, p| {
+            drive_of_dir(Path::new(dir), p).map(|d| d.root.to_str().unwrap().to_string())
+        };
+        let same = |s: &str| Some(s.to_string());
+        for (dir, p) in [
+            (r"D:\", Platform::Windows),
+            (r"\\서버\공유", Platform::Windows),
+            ("/Volumes/외장", Platform::MacOs),
+            ("/mnt/disk", Platform::Linux),
+            ("/media/me/usb", Platform::Linux),
+            ("/run/media/me/usb", Platform::Linux),
+        ] {
+            assert_eq!(of(dir, p), same(dir));
+        }
+        assert_eq!(
+            of("/Volumes/외장/영상", Platform::MacOs),
+            same("/Volumes/외장")
+        );
+        assert_eq!(of("/Users/me/영상", Platform::MacOs), None);
+        assert_eq!(of("/home/me", Platform::Linux), None);
     }
 
     #[test]

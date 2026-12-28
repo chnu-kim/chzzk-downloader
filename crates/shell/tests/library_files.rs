@@ -119,6 +119,8 @@ struct Probe {
     released: Condvar,
     calls: AtomicUsize,
     waiting: AtomicUsize,
+    /// 파일 하나의 태그를 읽는 데 걸리는 시간
+    slow_tags: Mutex<Duration>,
 }
 
 impl Probe {
@@ -173,6 +175,7 @@ impl FileProbe for SharedProbe {
         Disk.stat(&self.0.real(path)?)
     }
     fn read_tags(&self, path: &Path) -> io::Result<Option<ReadTags>> {
+        std::thread::sleep(*self.0.slow_tags.lock().unwrap());
         Disk.read_tags(&self.0.real(path)?)
     }
     fn read_dir(&self, path: &Path) -> io::Result<Entries> {
@@ -501,6 +504,33 @@ async fn a_stuck_drive_does_not_pile_up_threads() {
         lab.state(1) == LibraryFileState::Present
     })
     .await;
+}
+
+/// 외장 드라이브의 맨 위 폴더를 고른 찾기가 멈춰도 내장 디스크의 파일은 확인한다.
+#[tokio::test(start_paused = true)]
+async fn a_stuck_drive_root_does_not_block_the_internal_disk() {
+    let t = TempDir::new().unwrap();
+    let body = video(1, "제목", 0);
+    let here = t.path().join("a.mp4");
+    put(&here, &body);
+    let lab = Lab::with(
+        Limits {
+            path: Duration::from_millis(400),
+            scan: SHORT,
+            ..LIMITS
+        },
+        [
+            record(1, &here, body.len()),
+            record(2, drive('P').join("b.mp4"), 1),
+        ],
+    );
+    lab.plug('P');
+    lab.probe.stick(drive('P'));
+    let got = lab.scan(&drive('P'));
+    assert_eq!((got.linked, got.truncated), (0, true));
+    assert_eq!(lab.probe.waiting(), 1);
+    assert_eq!(lab.state(1), LibraryFileState::Present);
+    assert_eq!(lab.state(2), LibraryFileState::Unknown);
 }
 
 /// 다운로드 목록의 '파일 없음'은 확실할 때만 바뀐다. 드라이브를 뺀 것으로는 바뀌지 않는다.
@@ -922,6 +952,29 @@ async fn finding_others_stops_at_its_file_limit() {
     assert!((2..=3).contains(&others), "{others}");
 }
 
+/// 느린 폴더에서 상한이 지나도 그때까지 찾은 것은 잇는다.
+#[tokio::test(start_paused = true)]
+async fn finding_others_keeps_what_it_found_in_time() {
+    let old = |i: u64| drive('P').join(format!("옛/{i}.mp4"));
+    let lab = Lab::with(
+        Limits {
+            folder: Duration::from_millis(400),
+            ..LIMITS
+        },
+        (1..=40).map(|i| record(i, old(i), 1)),
+    );
+    let real = lab.plug('P');
+    for i in 1..=40 {
+        put(&real.join(format!("새/{i}.mp4")), &video(i, "제목", 0));
+    }
+    *lab.probe.slow_tags.lock().unwrap() = Duration::from_millis(40);
+    let picked = drive('P').join("새/1.mp4");
+    let RelinkResultDto::Linked { others } = lab.files.relink(1, &picked).unwrap() else {
+        panic!("이어야 한다");
+    };
+    assert!((1..39).contains(&others), "{others}");
+}
+
 /// 이은 뒤 같은 폴더가 멈춰도 상한 안에 돌아온다.
 #[tokio::test(start_paused = true)]
 async fn finding_others_gives_up_on_a_stuck_folder() {
@@ -1261,6 +1314,62 @@ async fn scan_skips_hidden_folders_and_links() {
         assert!(made.status.success());
     }
     assert_eq!(lab.scan(&dir), found(1, 0, 0));
+}
+
+/// 느리지만 멈추지 않은 드라이브에서 파일을 읽는 사이 상한이 지났다. 그래도 옮긴 파일은 있던 기록에 잇는다: 기록이 둘이 되지
+/// 않는다.
+#[tokio::test(start_paused = true)]
+async fn scan_links_moved_files_even_when_time_runs_out() {
+    let limits = Limits {
+        scan: Duration::from_millis(150),
+        ..LIMITS
+    };
+    let gone = |i: u64, body: &[u8]| record(i, drive('P').join(format!("옛/{i}.mp4")), body.len());
+    let bodies: Vec<_> = (1..=40).map(|i| video(i, "제목", i as usize)).collect();
+    let lab = Lab::with(limits, (1..).zip(&bodies).map(|(i, b)| gone(i, b)));
+    let real = lab.plug('P');
+    for (i, b) in (1..).zip(&bodies) {
+        put(&real.join(format!("새/{i}.mp4")), b);
+    }
+    *lab.probe.slow_tags.lock().unwrap() = Duration::from_millis(40);
+    let got = lab.scan(&drive('P').join("새"));
+    assert!(got.truncated && got.linked > 0, "{got:?}");
+    assert_eq!(lab.records().len(), bodies.len());
+}
+
+/// 찾다가 드라이브가 멈추면 그 드라이브의 기록에 있던 파일인지 알 수 없다. 그런 파일은 더하지 않고 다음 찾기에 맡긴다.
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_scan_does_not_duplicate_records() {
+    let body = video(1, "제목", 0);
+    let lab = Lab::with(
+        Limits {
+            path: SHORT,
+            scan: Duration::from_millis(600),
+            ..LIMITS
+        },
+        [record(1, drive('P').join("옛/a.mp4"), body.len())],
+    );
+    let real = lab.plug('P');
+    put(&real.join("a.mp4"), &body);
+    put(&real.join("b.mp4"), &video(2, "제목", 0));
+    put(&real.join("아래/c.mp4"), &video(3, "제목", 0));
+    lab.probe.stick(drive('P').join("아래"));
+    let got = lab.scan(&drive('P'));
+    assert_eq!((got.linked, got.truncated), (1, true));
+    let nos: Vec<_> = lab.records().iter().map(|r| r.content.clone()).collect();
+    let no = |video_no| ContentRef::Video { video_no };
+    assert_eq!(nos, [no(1), no(2)]);
+    lab.probe.release();
+    until("드라이브가 돌아옴", || {
+        let ticket = lab.files.begin_scan().unwrap();
+        lab.files
+            .scan(&ticket, &drive('P'))
+            .is_ok_and(|r| !r.truncated)
+    })
+    .await;
+    let records = lab.records();
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[0].output, drive('P').join("a.mp4"));
 }
 
 /// 멈춘 파일에서 상한이 지나면 그때까지 찾은 것을 저장하고, 드라이브가 돌아오면 다시 찾을 수 있다.

@@ -779,15 +779,17 @@ function checkSource(rel, src, add, { vocab }) {
       if (vocab && /^[A-Z]/.test(lname)) {
         const pick = (arr) => arr ?? [];
         // variant는 컴포넌트마다 따로다: `<EmptyState>` → EMPTY_STATE_VARIANT. 그 배열이 없는 컴포넌트는 *_VARIANT 전부의 합집합
-        const own = vocab[`${lname.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()}_VARIANT`];
+        const ownOf = (attr) => vocab[`${lname.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()}_${attr.toUpperCase()}`];
+        const own = ownOf('variant');
         const anyVariant = Object.entries(vocab)
           .filter(([k]) => k.endsWith('_VARIANT'))
           .flatMap(([, v]) => v);
+        // 그 밖의 어휘 prop도 `<컴포넌트>_<PROP>` 배열이 있으면 그 배열만 받는다(`<StatusBadge tone>` → STATUS_BADGE_TONE)
         const table = {
           variant: own ?? anyVariant,
-          tone: pick(vocab.TONE),
-          size: pick(vocab.SIZE),
-          kind: pick(vocab.KIND),
+          tone: ownOf('tone') ?? pick(vocab.TONE),
+          size: ownOf('size') ?? pick(vocab.SIZE),
+          kind: ownOf('kind') ?? pick(vocab.KIND),
           state: pick(vocab.PROGRESS_STATE),
         };
         for (const [attr, allowed] of Object.entries(table)) {

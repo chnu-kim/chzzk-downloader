@@ -624,7 +624,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 선 굵기 | `--icon-stroke: 1.5px`를 CSS `stroke-width: var(--icon-stroke)` + `vector-effect: non-scaling-stroke`(path마다)로 화면 px 고정(16·20 공통) **[잠정]**. SVG 속성 `stroke-width="1.5"` 리터럴은 쓰지 않는다(앱·Worker 모두 CSS) | HIG "옆 글자 굵기에 맞춘다"(`E-APPLE-31`). 13px 400 한글 줄기 ≈ 1.1px, 600은 WKWebView 1.24px(`E-ID-K28b`). `G-ICON-4` 범위 16px 1.2 / 20px 1.25~1.5의 위쪽(뒤집음: 한 값). 16px·DPR1 번짐이 알려진 한계(`G-ICON-5`). 확인: `icons-blur.mjs` 측정("16·20px 수평선 최대 농도 ≥ .5, 두께합 ≥ 1.0")을 `design-gallery`에 넣고, 실패하면 16px만 1.25로 내린다 | `design-icons` DI3(stroke가 CSS 토큰이고 `size/24` 비례가 아님), `design-lint` DL14 예외(`--icon-stroke` 정의) |
 | 색 | `currentColor`만. fill 없음 | `G-A11Y-OS5` | `design-icons` |
 | 광학 보정 | 에셋 좌표 안에서(`download`·`play`·`chevron-*`). CSS `translate` 금지 | HIG icons(`E-APPLE-31`), g-icon §8.3 | `design-lint` + 리뷰 `R5` |
-| 글자 없는 아이콘 버튼 | 허용 목록(19개, 이 표가 유일한 원천): `x`(닫기) · `ellipsis`(더 보기) · `chevron-down` `chevron-up` `chevron-left` `chevron-right`(펼침·방향) · `eye` `eye-off`(값 보기 토글) · `arrow-left`(뒤로) · `settings`(툴바 톱니) · `scan`(구간 편집 타임라인 [전체 보기], D67). 구간 편집 화면의 미디어 조작 묶음(RE-5, D67): `skip-back` `skip-forward`(구간 처음으로·구간 끝으로 가기) · `rewind` `fast-forward`(N초 뒤로·앞으로 가기) · `play` `pause`(영상 보기 ↔ 일시정지, 한 단추에서 바뀐다) · `volume-2` `volume-x`(소리 끄기 토글, `aria-pressed`에 따라 모양이 바뀌고 이름은 고정, UI 개편 M15 DC-44). 시작 찍기·끝 찍기의 깃발은 보이는 글자가 있는 Button의 아이콘이라 이 목록에 없다(DC-45). 반복 토글의 반복 아이콘은 글자가 있는 Button의 아이콘이라 이 목록에 없다(아래 은유 표). 모두 `aria-label` + 툴팁 | NN/g icon usability, Lucide 접근성 문서(`G-ICON-6`) | `design-icons` DI7(IconButton `icon` prop 허용 목록) |
+| 글자 없는 아이콘 버튼 | 허용 목록(25개, 이 표가 유일한 원천): `x`(닫기) · `ellipsis`(더 보기) · `chevron-down` `chevron-up` `chevron-left` `chevron-right`(펼침·방향) · `eye` `eye-off`(값 보기 토글) · `arrow-left`(뒤로) · `settings`(툴바 톱니) · `scan`(구간 편집 타임라인 [전체 보기], D67). 구간 편집 화면의 미디어 조작 묶음(RE-5, D67): `skip-back` `skip-forward`(구간 처음으로·구간 끝으로 가기) · `rewind` `fast-forward`(N초 뒤로·앞으로 가기) · `play` `pause`(영상 보기 ↔ 일시정지, 한 단추에서 바뀐다) · `volume-2` `volume-x`(소리 끄기 토글, `aria-pressed`에 따라 모양이 바뀌고 이름은 고정, UI 개편 M15 DC-44). 채널 홈(ADR-0805): `folder` `download`(카드 위 흰 단추) · `rotate-cw`(목록 다시 부르기) · `zoom-in` `zoom-out`(타임라인 확대·축소) · `repeat`(구간 반복, 좁은 조작 줄). 시작 찍기·끝 찍기의 깃발은 보이는 글자가 있는 Button의 아이콘이라 이 목록에 없다(DC-45). 구간 편집 화면의 반복 토글은 글자가 있는 Button이다(아래 은유 표). 모두 `aria-label` + 툴팁 | NN/g icon usability, Lucide 접근성 문서(`G-ICON-6`) | `design-icons` DI7(IconButton `icon` prop 허용 목록) |
 
 ### 9.1 은유 표
 
@@ -659,6 +659,14 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 로그인 | `log-in` | [로그인] | 사람 실루엣 금지 |
 | 기기(관리 페이지) | `monitor` | "기기" | — |
 | 외부 열기 | `external-link` | [치지직 열기] | — |
+| 주소 넣기 | `link` | 글자 단추 | 채널 홈(ADR-0805) |
+| 찾기 | `search` | 입력칸의 이름 | 칸 앞의 장식. 단추가 아니다 |
+| 타임라인 확대 · 축소 | `zoom-in` · `zoom-out` | `aria-label` + 툴팁 | 허용 목록. 끝까지 가면 꺼짐 |
+| 일부만 받음 | `scissors` | 배지 글자 | 그림 위 배지에만. 자르는 동작이 아니라 상태다 |
+| 그림 없음(영상 · 녹화) | `image` · `video` | 없음(장식) | 썸네일 자리 |
+| 이름 바꾸기 | `pencil` | 글자 단추 또는 `aria-label` 단추 옆 글자 | — |
+| 카드 위 흰 단추(다운로드 · 폴더에서 보기) | `download` · `folder` | `aria-label` + 말풍선 | 허용 목록. 다운로드 쪽은 카드 전체의 동작을 그린 장식이고 단추는 제목이다 |
+| 목록 다시 부르기 | `rotate-cw` | `aria-label` + 툴팁 | 허용 목록. '다시 시도'와 같은 뜻(한 번 더) |
 | 종류(VOD·클립·빠른 다시보기)·성인 | 없음 | 글자 배지, "19" | 아이콘 불필요 |
 | 주소 재취득(자동 복구) | 없음 | "주소를 새로 받는 중"(`받다` 겹침 위험, `content.md` §16-5) | 사용자 동작이 아니다 |
 
@@ -942,6 +950,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `TOAST_GAP` | 16 | [잠정] | `app/src/lib/stores/toast.svelte.ts` | 쌓인 토스트 장 사이 간격(px). CSS는 `.toast-band`의 `gap: var(--space-16)`이고 store가 묶음 높이를 계산할 때 같은 값을 쓴다 | ADR-0075, DC-60 ② |
 | `QUIT_FLUSH_MS` | 5000 | [잠정] | `timing.ts` | D1 [닫기]가 남은 토스트의 지연 삭제 요청(작업 `remove_job`·편집자 `editors_remove`)을 기다리는 상한. 넘기면 기다리지 않고 종료한다(D70, ADR-0033) | 근거 없음. Worker 요청이 멈춰도 종료가 묶이지 않게. ADR-0009 묶음 |
 | `HIGHLIGHT_MS` | 1000 | [취향] | `timing.ts` | 새 항목 `--accent-soft` 강조(`patterns.md` §1.2) | app.md §8.10 |
+| `CARD_TIP_MS` | 400 | [취향] | `timing.ts` | 카드 위 흰 단추의 말풍선이 뜨기까지(components.md §2.48) | 시안 값, 근거 없음 |
 | `COPIED_LABEL_MS` | 2000 | [취향] | `timing.ts` | "복사했어요" 라벨 전환 | D37 |
 | `STICKY_RELEASE` / `STICKY_RESTORE` | 0.50 / 0.45 | [우리 값] | `app/src/lib/stickyBars.ts` | 고정 줄 예산: 툴바 + 주소 줄 + 카드 바닥 줄 합이 창 높이 × 0.50을 넘으면 둘 다 풀고 × 0.45 이하에서 다시 고정(이력, `patterns.md` §14.1) | ADR-0060, e2e `card.spec.ts` T34.2 |
 | `ETA_REFRESH_MS` | 1000 | [취향] | `timing.ts` | 속도·남은 시간 갱신 | D50 |

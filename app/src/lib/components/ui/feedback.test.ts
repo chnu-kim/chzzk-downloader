@@ -7,7 +7,7 @@ import { TOAST_MS } from '../../timing';
 import { toasts } from '../../stores/toast.svelte';
 import Toaster from '../app/Toaster.svelte';
 import ConfirmDialog from './ConfirmDialog.svelte';
-import { dialogFront } from './Dialog.svelte';
+import { dialogFront } from './dialogQueue.svelte';
 import { leaveMotion } from './focus';
 import DialogHarness from './test/DialogHarness.svelte';
 import NoticeHarness from './test/NoticeHarness.svelte';

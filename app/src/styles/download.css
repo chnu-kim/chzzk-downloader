@@ -5,7 +5,10 @@
 .download {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--download-side-w);
-  height: min(var(--download-h), 100%);
+  /* 창(ModalWindow)의 세로 흐름 안에서 이 높이까지 크고, 창이 낮으면 줄어든다 */
+  flex: 0 1 auto;
+  height: var(--download-h);
+  min-height: 0;
 }
 .download-stage {
   display: flex;

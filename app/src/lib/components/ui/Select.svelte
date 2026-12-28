@@ -6,14 +6,17 @@
   import type { HTMLButtonAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
   import { enterMotion, isImeKey } from './focus';
-  import { VIEW_MARGIN, findByText, placeList, stepIndex, typedText } from './listbox';
-  import type { InvalidProps, NameProps } from './vocab';
+  import { VIEW_MARGIN, findByText, placeList, stepIndex, typedText, withDetail } from './listbox';
+  import type { InvalidProps, NameProps, SelectVariant } from './vocab';
 
   type Props = Omit<HTMLButtonAttributes, 'value' | 'onchange' | 'type' | 'role' | 'children'> &
     NameProps &
     InvalidProps & {
       value: T;
-      options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
+      /** `detail`: 목록 오른쪽 끝의 흐린 글(예상 크기). 접근 이름에도 든다 */
+      options: ReadonlyArray<{ value: T; label: string; detail?: string; disabled?: boolean }>;
+      /** row: 줄 전체가 단추(왼쪽 라벨, 오른쪽 값). 라벨이 보이므로 `label`을 준다 */
+      variant?: SelectVariant;
       onchange?: (value: T) => void;
       disabled?: boolean;
       required?: boolean;
@@ -26,6 +29,7 @@
     onchange,
     label,
     labelledby,
+    variant = 'field',
     invalid = false,
     disabled = false,
     required: must = false,
@@ -175,7 +179,10 @@
       const view = { width: document.documentElement.clientWidth, height: window.innerHeight };
       // CSSOM 직접 설정이라 CSP style-src에 걸리지 않는다. 높이 상한은 ui.css 값을 먼저 재고 자리가 모자랄 때만 줄인다
       node.style.maxHeight = '';
-      node.style.minWidth = `${Math.min(r.width, view.width - 2 * VIEW_MARGIN)}px`;
+      const width = `${Math.min(r.width, view.width - 2 * VIEW_MARGIN)}px`;
+      node.style.minWidth = width;
+      // 줄 모양은 목록 폭도 줄 폭이다
+      if (variant === 'row') node.style.width = width;
       const p = placeList(r, { width: node.offsetWidth, height: node.offsetHeight }, view);
       if (node.offsetHeight > p.maxHeight) node.style.maxHeight = `${p.maxHeight}px`;
       node.style.left = `${p.left}px`;
@@ -250,7 +257,7 @@
   });
 </script>
 
-<span class={['select-wrap', klass]}>
+<span class={['select-wrap', klass]} data-variant={variant}>
   <button
     bind:this={el}
     {...rest}
@@ -269,10 +276,11 @@
     {onclick}
     {onkeydown}
   >
-    <span class="select-value">{shown?.label ?? ''}</span>
+    {#if variant === 'row'}<span class="select-row-label" aria-hidden="true">{label}</span>{/if}
+    <span class="select-value">{shown ? withDetail(shown.label, shown.detail) : ''}</span>
     <!-- 폭은 값이 아니라 가장 긴 선택지가 정한다(고를 때마다 칸이 출렁이지 않게). 글은 CSS 생성 내용이라 칸의 글·낭독에 섞이지 않는다.
          data-off: 닫힌 칸이 못 고르는 선택지를 품었는지 하네스(sticky/reason-hidden)가 읽는다 -->
-    {#each options as option (option.value)}<span class="select-size" data-label={option.label} data-off={option.disabled ? '' : undefined} aria-hidden="true"></span>{/each}
+    {#each options as option (option.value)}<span class="select-size" data-label={withDetail(option.label, option.detail)} data-off={option.disabled ? '' : undefined} aria-hidden="true"></span>{/each}
   </button>
   <Icon name="chevron-down" size="sm" />
   {#if open}
@@ -288,8 +296,54 @@
         >
           <Icon name="check" size="sm" />
           <span>{option.label}</span>
+          {#if option.detail}{' '}<span class="select-detail num">{option.detail}</span>{/if}
         </div>
       {/each}
     </div>
   {/if}
 </span>
+
+<style>
+  /* 줄 모양: 테두리 없이 줄 전체가 단추다. 값은 오른쪽 끝, 꺾쇠는 그 뒤 */
+  .select-wrap[data-variant='row'] {
+    display: flex;
+    width: 100%;
+  }
+  .select-wrap[data-variant='row'] > .select {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-8);
+    min-height: calc(var(--row-h) + var(--space-4));
+    padding-block: var(--space-4);
+    padding-inline-start: var(--space-12);
+    border-color: transparent;
+    background: transparent;
+  }
+  .select-wrap[data-variant='row'] > .select:not([disabled]):hover {
+    background: var(--surface-2);
+  }
+  .select-wrap[data-variant='row'] > .select:not([disabled]):active,
+  .select-wrap[data-variant='row'] > .select[aria-expanded='true'] {
+    background: var(--surface-pressed);
+  }
+  .select-wrap[data-variant='row'] > .select:focus-visible {
+    outline-offset: -2px;
+  }
+  .select-row-label {
+    grid-area: 1 / 1;
+    color: var(--fg-muted);
+  }
+  .select-wrap[data-variant='row'] .select-value,
+  .select-wrap[data-variant='row'] .select-size {
+    grid-area: 1 / 2;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+  .select[disabled] > .select-row-label {
+    color: var(--fg-disabled);
+  }
+  .select-detail {
+    margin-inline-start: auto;
+    padding-inline-start: var(--space-12);
+    color: var(--fg-muted);
+  }
+</style>

@@ -26,7 +26,7 @@
   .download {
     grid-template-columns: minmax(0, 1fr) var(--download-side-sm-w);
     /* 464 */
-    height: min(calc(var(--download-h) - var(--space-16)), 100%);
+    height: calc(var(--download-h) - var(--space-16));
   }
   .download-side {
     padding: var(--space-16);

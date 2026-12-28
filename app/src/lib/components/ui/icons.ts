@@ -181,6 +181,45 @@ export const ICONS = {
     'm16.5 14.5 5-5',
     'm16.5 9.5 5 5',
   ] },
+  link: { set: 'lucide', name: 'link', version: '1.48.0', paths: [
+    'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71',
+    'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+  ] },
+  search: { set: 'lucide', name: 'search', version: '1.48.0', paths: [
+    'm21 21-4.34-4.34',
+    'M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0',
+  ] },
+  'zoom-in': { set: 'lucide', name: 'zoom-in', version: '1.48.0', paths: [
+    'M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0',
+    'M21 21L16.65 16.65',
+    'M11 8L11 14',
+    'M8 11L14 11',
+  ] },
+  'zoom-out': { set: 'lucide', name: 'zoom-out', version: '1.48.0', paths: [
+    'M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0',
+    'M21 21L16.65 16.65',
+    'M8 11L14 11',
+  ] },
+  scissors: { set: 'lucide', name: 'scissors', version: '1.48.0', paths: [
+    'M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+    'M8.12 8.12 12 12',
+    'M20 4 8.12 15.88',
+    'M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+    'M14.8 14.8 20 20',
+  ] },
+  image: { set: 'lucide', name: 'image', version: '1.48.0', paths: [
+    'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z',
+    'M7 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+    'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21',
+  ] },
+  pencil: { set: 'lucide', name: 'pencil', version: '1.48.0', paths: [
+    'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z',
+    'm15 5 4 4',
+  ] },
+  video: { set: 'lucide', name: 'video', version: '1.48.0', paths: [
+    'm16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5',
+    'M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z',
+  ] },
 } as const satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

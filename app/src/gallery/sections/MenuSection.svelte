@@ -9,6 +9,11 @@
   import Section from '../Section.svelte';
 
   const noop = () => {};
+  let picked = $state('a');
+  const choices = $derived([
+    ...MENU.channels.map((c) => ({ id: c.id, label: c.label, avatar: c.id, group: 'channel', checked: picked === c.id, onclick: () => (picked = c.id) })),
+    { id: 'out', label: MENU.items[3], onclick: noop },
+  ]);
   const items = [
     { id: 'open', label: MENU.items[0], icon: 'folder' as const, onclick: noop },
     { id: 'copy', label: MENU.items[1], icon: 'copy' as const, onclick: noop },
@@ -29,4 +34,7 @@
       {/if}
     </Row>
   {/each}
+  <Row label={MENU.choosing}>
+    <Menu label={MENU.choosing} items={choices} trigger="text" text={MENU.channels.find((c) => c.id === picked)?.label ?? ''} avatar={picked} />
+  </Row>
 </Section>

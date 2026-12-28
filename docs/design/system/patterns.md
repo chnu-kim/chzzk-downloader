@@ -427,7 +427,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 라디오 행(`RadioGroup`, 네이티브 `<input type=radio class=sr-only>` + 그린 점) | 2~5개 중 하나(화질, Linux 모양 3개, 글자 크기 3개). 선택 행은 `--accent-soft` 면, 점 `--accent-ink` + 안쪽 고리 `--surface`. 가장 높은 화질 행에 꼬리표 `quality.best` | HIG 라디오 2~5(`E-APPLE-25`), judgment §2.3-4(C의 꼬리표), `components.md` §2.7 |
 | 팝업(`Select`) | 숫자 선택(동시 수·조각 수). 5개 넘으면 팝업. **목록 제목 줄 "모두 마친 뒤 동작" 3택**(f6): 칸 앞 보이는 라벨이 이름이고 좁으면 라벨 글이 먼저 감긴다(칸은 줄지 않고, 모자라면 다음 줄), 못 하는 선택지는 꺼진 항목(`aria-disabled`), 이유는 §6.4 컨트롤 단위(ADR-0401 덧붙임). **시각 입력**(f7): 시(24)·분(00·15·30·45) 두 칸, 칸 뒤 단위 글자(`schedule.hour`·`schedule.minute`)가 칸 이름이고 칸과 단위는 한 덩어리로 감긴다. 시 라벨은 D49 12시간제 정시 글자에서 `:00`을 뗀 것(`오후 9`). 새 시각 피커·날짜 칸은 두지 않는다(ADR-0401). 목록은 앱이 직접 그리고 키는 `components.md` §2.5다(ADR-0804) | HIG(`E-APPLE-25`), rc-f7-13(정해진 간격은 메뉴), DC-F7.11 |
 | 스위치(`Switch`) | 켬·끔 하나(자동 이어받기, 잠자기 방지, 쿠키 사용) | AppKit 스위치 54×24(`E-APPLE-19`) |
-| 세그먼트 | **쓰지 않는다.** Linux 모양·글자 크기는 RadioGroup(2~5개 규칙 안) | 새 컴포넌트를 만들지 않는다(governance §5) |
+| 세그먼트 | **설정에서는 쓰지 않는다.** 다운로드 창의 전체·구간만 Segmented(components.md §2.39, ADR-0805). Linux 모양·글자 크기는 RadioGroup(2~5개 규칙 안) | 새 컴포넌트를 만들지 않는다(governance §5) |
 | `accent-color` | 쓰지 않는다(하한 밖). 점은 직접 그린다 | foundations §11, `A-FEAT-D6` |
 
 강제: `design-lint` DL10(`accent-color` 금지), `frontend`.

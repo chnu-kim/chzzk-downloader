@@ -6,8 +6,18 @@
 .guide-ring {
   position: fixed;
   outline: 2px solid var(--accent);
-  box-shadow: var(--shadow-spotlight);
   pointer-events: none;
+}
+/* 고리 밖을 어둡게(다운로드 창 안에서는 이미 막이 있어 켜지 않는다) */
+.guide-ring[data-shade="dim"] {
+  box-shadow: var(--shadow-spotlight);
+}
+.guide-ring[data-move] {
+  transition:
+    left var(--motion-slow) var(--ease-out),
+    top var(--motion-slow) var(--ease-out),
+    width var(--motion-slow) var(--ease-out),
+    height var(--motion-slow) var(--ease-out);
 }
 @media (forced-colors: active) {
   .guide-ring {

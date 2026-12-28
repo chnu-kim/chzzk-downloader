@@ -8,7 +8,8 @@
   import { t } from '../../copy/ko';
   import { formatSpan } from '../../format/duration';
   import { afterDone } from '../../stores/afterDone.svelte';
-  import Dialog, { dialogFront } from '../ui/Dialog.svelte';
+  import Dialog from '../ui/Dialog.svelte';
+  import { dialogFront } from '../ui/dialogQueue.svelte';
 
   const op = $derived(d9Op(afterDone.dto));
   // 닫히는 동안(퇴장 모션)에도 제목·본문이 비지 않게 마지막 동작을 기억한다

@@ -5,6 +5,8 @@
   // 네 화면·로그인·Windows 데이터는 단계 (c)의 몫이다. hover·pressed·focus-visible은 정적으로 그리지 않는다.
   import { TITLE } from './fixtures';
   import ButtonsSection from './sections/ButtonsSection.svelte';
+  import CardsSection from './sections/CardsSection.svelte';
+  import ChoicesSection from './sections/ChoicesSection.svelte';
   import DialogSection from './sections/DialogSection.svelte';
   import DisclosureSection from './sections/DisclosureSection.svelte';
   import Displays from './sections/DisplaySections.svelte';
@@ -20,6 +22,7 @@
   import SurfaceSection from './sections/SurfaceSection.svelte';
   import SwitchesSection from './sections/SwitchesSection.svelte';
   import ToolbarSection from './sections/ToolbarSection.svelte';
+  import WindowSection from './sections/WindowSection.svelte';
 </script>
 
 <main class="g-page" data-gallery-root>
@@ -39,6 +42,9 @@
   <EmptySection />
   <SurfaceSection />
   <ToolbarSection />
+  <ChoicesSection />
+  <CardsSection />
+  <WindowSection />
   <IconsSection />
 </main>
 

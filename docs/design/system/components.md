@@ -588,7 +588,7 @@ Worker 관리 페이지도 같은 클래스(`.row`·`.row-label`·`.row-help`·`
 ```ts
 type PageContainerProps = { variant?: 'content' | 'reading'; children: Snippet; };
 ```
-`reading`은 Worker 읽기 페이지(랜딩·help·privacy·licenses)만. 폭 토큰은 이 둘과 `--dialog-w`(대화상자·로그인 패널)뿐이고 설정 640·토스트 360 같은 별도 폭은 없다(한 열, brief §3.1(3)). Toaster(§2.13)·툴바(§2.28)·Worker 사이트 헤더도 같은 `.col`을 쓴다. 강제: `design-tokens`(`--content-max`·`--reading-max` 사용처가 `.col`뿐), `design-gallery`(720·960 스냅, 정렬선 x).
+`reading`은 Worker 읽기 페이지(랜딩·help·privacy·licenses)만. 폭 토큰은 이 둘과 `--dialog-w`(대화상자)뿐이고 설정 640·토스트 360 같은 별도 폭은 없다(한 열, brief §3.1(3)). Toaster(§2.13)·툴바(§2.28)·Worker 사이트 헤더도 같은 `.col`을 쓴다. 강제: `design-tokens`(`--content-max`·`--reading-max` 사용처가 `.col`뿐), `design-gallery`(720·960 스냅, 정렬선 x).
 
 ### 2.19 Badge
 

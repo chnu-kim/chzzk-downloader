@@ -561,7 +561,24 @@ test('T84.12: 단추 구성 — 두 동작 화면(60일 + 저장 세션)·유예
   await app.axe('로그인 네트워크 오류');
 });
 
-test('T81.1: 720×520 기본 글자에서 첫 화면 요소가 뷰포트 안, 패널 최대 폭 440·열 안 가운데(±1px)', async ({ app }) => {
+test('로그인 상태가 바뀌어도 패널의 폭과 위쪽 자리가 그대로다(ADR-0901)', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 720, height: 520 });
+  await app.open({ auth: auth({ state: 'signedOut' }) });
+  const place = async () => {
+    const b = (await page.locator('.login .panel').boundingBox())!;
+    return [b.x, b.y, b.width];
+  };
+  const first = await place();
+  await app.ctl((c, s) => c.setAuth(s), auth({ state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 590 } }));
+  await expect(page.getByRole('heading', { name: t('auth.pending.title') })).toBeVisible();
+  expect(await place()).toEqual(first);
+  await app.ctl((c, s) => c.setAuth(s), auth({ state: 'denied', channelName: '테스트 채널' }));
+  await expect(page.getByRole('heading', { name: t('auth.denied.title') })).toBeVisible();
+  expect(await place()).toEqual(first);
+});
+
+test('T81.1: 720×520 기본 글자에서 첫 화면 요소가 뷰포트 안, 패널 폭 400·열 안 가운데(±1px), 주 단추 전폭 44', async ({ app }) => {
   const { page } = app;
   await page.setViewportSize({ width: 720, height: 520 });
   await app.open({ auth: auth({ state: 'signedOut' }) });
@@ -577,6 +594,12 @@ test('T81.1: 720×520 기본 글자에서 첫 화면 요소가 뷰포트 안, �
     expect(b.y + b.height).toBeLessThanOrEqual(520);
   }
   expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
+  const button = (await targets[1].boundingBox())!;
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  // 제목·단추·링크의 가운데 선이 같고, 단추는 안쪽 여백 32를 뺀 내용 폭 전체다
+  const box = (await page.locator('.login .panel').boundingBox())!;
+  expect(Math.abs(button.x + button.width / 2 - (box.x + box.width / 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(button.width - (box.width - 66))).toBeLessThanOrEqual(1);
   for (const w of [720, 1366]) {
     await page.setViewportSize({ width: w, height: 768 });
     const g = await page.evaluate(() => {
@@ -587,7 +610,7 @@ test('T81.1: 720×520 기본 글자에서 첫 화면 요소가 뷰포트 안, �
       const right = col.right - parseFloat(cs.paddingRight) - panel.right;
       return { w: panel.width, left, right };
     });
-    expect(g.w).toBeLessThanOrEqual(440);
+    expect(g.w).toBe(400);
     expect(Math.abs(g.left - g.right)).toBeLessThanOrEqual(1);
   }
 });

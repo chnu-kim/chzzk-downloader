@@ -98,3 +98,4 @@
 | 2026-12-29 | `size.bundle.windows-setup` | 9853730 → 10158136 | PR #423 채널 홈·내 파일·생방송 탭·새 다운로드 창·처음 안내(새 화면 코드, 영상 재생 라이브러리는 그대로). PR 실행 52318480769 bundle (windows-latest) 측정값, +3.09%. 번들에 갤러리·시험 코드가 없음을 확인했다 |
 | 2026-12-29 | `size.binary.darwin` | 30309744 → 31695232 | 같은 PR #423. bundle (macOS)는 PR에서 돌지 않아 병합 뒤 master 실행 52340256923 bundle (macos-latest)에서 드러났다. 그 측정값, +4.57% |
 | 2026-12-29 | `size.bundle.darwin-dmg` | 9748487 → 10162507 | 같은 PR #423. bundle (macOS)는 PR에서 돌지 않아 병합 뒤 master 실행 52340256923 bundle (macos-latest)에서 드러났다. 그 측정값, +4.25% |
+| 2026-12-29 | `design.allow_entries` | 3 → 5 | PR #428 처음 로그인 제목 24/32(글자 크기와 줄 높이 한 줄씩). 척도에 24 단계가 없어 `max(두 토큰)`을 쓴다. 글자 크기 설정은 그대로 따른다(ADR-0901) |

@@ -330,6 +330,10 @@
   .menu-item[aria-checked='true'] {
     font-weight: var(--weight-strong);
   }
+  /* 묶음이 스크롤되어 바깥에 그리는 테두리는 잘린다 */
+  .menu-item:focus-visible {
+    outline-offset: -2px;
+  }
   .menu-group {
     position: relative;
     /* 290 */

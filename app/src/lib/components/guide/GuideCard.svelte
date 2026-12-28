@@ -35,9 +35,9 @@
     <p id="{uid}-body">{t(installed ? 'guide.installed.body' : 'guide.updated.body')}</p>
   </div>
   {#snippet footer()}
-    <div class="actions">
-      <Button size="lg" onclick={() => guide.closeCard()}>{t('common.close')}</Button>
-      <Button size="lg" variant="primary" onclick={() => guide.openTour()}>{t('guide.start')}</Button>
+    <div class="actions guide-card-foot">
+      <Button onclick={() => guide.closeCard()}>{t('common.close')}</Button>
+      <Button variant="primary" onclick={() => guide.openTour()}>{t('guide.start')}</Button>
     </div>
   {/snippet}
 </ModalWindow>

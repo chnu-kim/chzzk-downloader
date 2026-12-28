@@ -105,6 +105,40 @@ test.describe('카드', () => {
       await expect(card(page)).toHaveCount(0);
     });
 
+  test('두 단추는 다운로드 창의 두 단추와 글자·높이가 같고, 그림의 동그라미는 닉네임과 같은 색이다', async ({ app }) => {
+    const { page } = app;
+    await app.open(base);
+    const look = (l: ReturnType<Page['locator']>) =>
+      l.evaluateAll((all) => all.map((el) => ({ size: getComputedStyle(el).fontSize, weight: getComputedStyle(el).fontWeight, height: el.getBoundingClientRect().height })));
+    const mine = await look(card(page).getByRole('button'));
+    const face = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await face('.window .round')).toBe(await face('[data-account-button] .avatar'));
+    await button(page, 'common.close').click();
+    await page.locator('[data-card-title]').first().click();
+    await expect(dialog(page).locator('.download-foot .btn')).toHaveCount(2);
+    expect(mine).toEqual(await look(dialog(page).locator('.download-foot .btn')));
+    expect(mine.map((b) => b.height)).toEqual([36, 36]);
+  });
+
+  test('채널 메뉴를 키보드로 열면 줄의 초점 테두리가 잘리지 않는다', async ({ app }) => {
+    const { page } = app;
+    await app.open({ ...base, guide: 'done' });
+    await account(page).focus();
+    await page.keyboard.press('Enter');
+    const row = page.getByRole('menuitemradio').first();
+    await expect(row).toBeFocused();
+    const cut = await row.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const out = s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth);
+      const reach = out + parseFloat(s.outlineOffset);
+      const r = el.getBoundingClientRect();
+      const box = el.closest('.menu-group')!.getBoundingClientRect();
+      return { out, left: box.left - (r.left - reach), top: box.top - (r.top - reach), right: r.right + reach - box.right };
+    });
+    expect(cut.out).toBe(2);
+    expect(Math.max(cut.left, cut.top, cut.right)).toBeLessThanOrEqual(0);
+  });
+
   test('답하지 않고 새로고침하면 다시 뜬다', async ({ app }) => {
     await app.open(base);
     await expect(card(app.page)).toBeVisible();

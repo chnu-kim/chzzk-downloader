@@ -2,6 +2,11 @@
    layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
    그 밖의 치수는 각 .svelte의 <style>에 둔다. */
 
+/* 카드의 두 단추: 다운로드 창의 바닥(download.css)과 같은 글자와 높이 */
+.guide-card-foot > .btn {
+  min-height: var(--control-h-lg);
+}
+
 /* 짚은 자리의 고리. 자리와 크기는 GuideLayer가 CSSOM으로 준다. 누름은 아래 대상이 받는다 */
 .guide-ring {
   position: fixed;

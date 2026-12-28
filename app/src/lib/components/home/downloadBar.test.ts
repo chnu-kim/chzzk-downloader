@@ -356,6 +356,31 @@ describe('막대가 사라질 때', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '첫 조작' })).toHaveFocus());
   });
 
+  it('글을 치는 칸은 건너뛴다: Mod+Z가 방금 지운 항목을 되돌려야 한다', async () => {
+    setJobs(done);
+    render(BarHarness);
+    screen.getByRole('button', { name: '첫 조작' }).before(document.createElement('input'));
+    await userEvent.click(toggle(1));
+    await userEvent.click(within(panel()!).getByRole('button', { name: t('list.clearFinished') }));
+    await waitFor(() => expect(bar()).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: '첫 조작' })).toHaveFocus());
+  });
+
+  it('본문에 조작 요소가 없으면(채널 없는 빈 홈) [불러오기]로 간다', async () => {
+    const form = document.createElement('form');
+    form.className = 'urlbar';
+    const load = form.appendChild(document.createElement('button'));
+    document.body.append(form);
+    setJobs(done);
+    render(BarHarness);
+    screen.getByRole('button', { name: '첫 조작' }).remove();
+    await userEvent.click(toggle(1));
+    await userEvent.click(within(panel()!).getByRole('button', { name: t('list.clearFinished') }));
+    await waitFor(() => expect(bar()).toBeNull());
+    await waitFor(() => expect(load).toHaveFocus());
+    form.remove();
+  });
+
   it('초점이 밖이었으면 옮기지 않는다', async () => {
     setJobs(done);
     render(BarHarness);

@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test';
 import { job, prog } from '../src/test/jobFixtures';
 import { t } from './copy';
-import { expect, test } from './fixtures';
+import { expect, openWithJobs, test } from './fixtures';
 import { pick } from './select';
 
 /** KST 벽시계 → unix ms(playwright.config timezoneId Asia/Seoul) */
@@ -101,7 +101,7 @@ test('적용 중이면 받는 중 그룹 머리 옆에 한 줄이 보인다', as
   const { page } = app;
   await page.clock.install({ time: NOW });
   const running = [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })];
-  await app.open({ jobs: running, settings: { rateWindow: { enabled: true, start: 23 * 60, end: 6 * 60, totalRateLimit: 2_000_000 } } });
+  await openWithJobs(app, { jobs: running, settings: { rateWindow: { enabled: true, start: 23 * 60, end: 6 * 60, totalRateLimit: 2_000_000 } } });
   const note = page.locator('.group-head .group-note');
   await expect(note).toHaveText(t('job.group.rateWindowActive'));
   await expect(note.locator('xpath=..').locator('.group-title')).toHaveText(t('list.group.running', { n: '1' }));
@@ -112,7 +112,7 @@ test('시간대 밖이면 받는 중 그룹 머리에 적용 중 한 줄이 없�
   const { page } = app;
   await page.clock.install({ time: NOW });
   const running = [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })];
-  await app.open({ jobs: running, settings: { rateWindow: { enabled: true, start: 8 * 60, end: 20 * 60, totalRateLimit: 2_000_000 } } });
+  await openWithJobs(app, { jobs: running, settings: { rateWindow: { enabled: true, start: 8 * 60, end: 20 * 60, totalRateLimit: 2_000_000 } } });
   await expect(page.getByRole('heading', { name: t('list.group.running', { n: '1' }) })).toBeVisible();
   await expect(page.getByText(t('job.group.rateWindowActive'))).toHaveCount(0);
 });
@@ -157,7 +157,7 @@ test('시간이 흘러 경계를 지나면 받는 중 그룹 머리의 적용 �
   const { page } = app;
   await page.clock.install({ time: BEFORE_START });
   const running = [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })];
-  await app.open({ jobs: running, settings: { rateWindow: WINDOW } });
+  await openWithJobs(app, { jobs: running, settings: { rateWindow: WINDOW } });
   await expect(page.getByRole('heading', { name: t('list.group.running', { n: '1' }) })).toBeVisible();
   await expect(page.getByText(t('job.group.rateWindowActive'))).toHaveCount(0);
 

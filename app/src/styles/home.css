@@ -132,6 +132,20 @@
 .home-ctl {
   position: sticky;
   top: 0;
+  border-bottom: 1px solid transparent;
+}
+/* 아래 선은 내용이 그 밑으로 들어갔을 때만(stickyBars.ts가 data-under를 단다). 선 자리는 늘 있어 높이가 그대로다 */
+.home-ctl[data-under] {
+  border-bottom-color: var(--separator);
+}
+/* 고대비는 투명을 글자색으로 칠하므로 쉴 때는 바탕색 */
+@media (forced-colors: active) {
+  .home-ctl {
+    border-bottom-color: Canvas;
+  }
+  .home-ctl[data-under] {
+    border-bottom-color: CanvasText;
+  }
 }
 :root[data-sticky="off"] .home-ctl {
   position: static;

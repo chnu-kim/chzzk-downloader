@@ -193,6 +193,8 @@ describe('파일 이름', () => {
     const { user } = await d.openDialog();
     await user.click(nameRow());
     expect(screen.queryByRole('button', { name: t('filename.reset') })).toBeNull();
+    // 보이지 않아도 자리는 있다: 나타날 때 치던 칸이 밀리지 않는다
+    expect(screen.getByText(t('filename.reset'))).toBeInTheDocument();
     await user.type(nameArea(), '2');
     await user.click(screen.getByRole('button', { name: t('filename.reset') }));
     expect(nameArea()).toHaveValue(NAME);

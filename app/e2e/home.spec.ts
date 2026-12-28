@@ -175,6 +175,24 @@ test.describe('카드와 다운로드', () => {
     expect(await top(main(page))).toBe(y);
   });
 
+  test('카드 → 파일 창 → 닫기: 구간 줄·폴더 단추·없어진 파일 줄이 저마다 누른 자리로 돌아온다', async ({ app }) => {
+    const { page } = app;
+    const part = (id: number, videoNo: number) =>
+      libraryRecord(id, { content: { kind: 'video', videoNo }, channelId: MY_CHANNEL_ID, jobId: null, range: { startMs: id * 1000, endMs: id * 1000 + 60_000 } });
+    await open(app, { library: [part(11, 30), part(12, 30), part(13, 2), ...base.library], libraryFiles: { 3: 'missing' } });
+    const ranges = card(page, '영상 30').getByRole('button', { name: t('card.note.ranges', { n: 2 }) });
+    const folder = page.getByRole('article').getByRole('button', { name: t('a11y.cardAction', { title: '영상 2', action: t('card.files') }) });
+    const lost = page.getByRole('article').getByRole('button', { name: t('file.notFound') });
+    for (const [at, rows] of [[ranges, 2], [folder, 2], [lost, 1]] as const) {
+      await at.click();
+      await expect(dialog(page)).toBeVisible();
+      await expect(dialog(page).locator('[data-record]')).toHaveCount(rows);
+      await page.keyboard.press('Escape');
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(at).toBeFocused();
+    }
+  });
+
   test('다운로드한 카드의 배지는 대기 → 퍼센트 → 다운로드함으로 바뀐다', async ({ app }) => {
     const { page } = app;
     await open(app, { jobs: [running({ status: 'queued', progress: null, startedAt: null } as Partial<JobDto>)] });

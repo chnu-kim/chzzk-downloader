@@ -1,6 +1,9 @@
 // 내 파일(app.md 구현 중 변경 990): 찾기·거르기, 파일 창, 폴더에서 찾기.
 import type { Locator } from '@playwright/test';
 import type { LibraryRecordDto } from '../src/lib/bindings';
+import { channelVideos } from '../src/test/channelFixtures';
+import { resolved } from '../src/test/fixtures';
+import { MY_CHANNEL_ID, signedInAs } from '../src/test/jobFixtures';
 import { formatFileSize, revealLabel, sizeBaseOf, t } from './copy';
 import { pick } from './select';
 import { expect, test, type App } from './fixtures';
@@ -148,6 +151,50 @@ test('옮긴 파일을 고르면 보통 줄이 되고, 닫으면 초점이 그 �
   await expect(row(app, 2).getByRole('button')).toBeFocused();
   await app.page.keyboard.press('Enter');
   await expect.poll(() => app.args('reveal_library_file')).toEqual([{ id: 2 }]);
+});
+
+test('없어진 파일의 [다시 다운로드]는 다운로드 창으로 이어지고, 닫으면 그 줄로 돌아온다', async ({ app }) => {
+  const url = 'https://chzzk.naver.com/video/5002';
+  await open(app, { library: FEW, libraryFiles: { 2: 'missing' }, resolve: { [url]: resolved({ url, content: { kind: 'video', videoNo: 5002 } }) } });
+  await lost(app, 2).click();
+  await windowOf(app).getByRole('button', { name: t('file.again') }).click();
+  await expect(windowOf(app)).toHaveCount(1);
+  await expect(windowOf(app).locator('.download')).toBeVisible();
+  await app.page.keyboard.press('Escape');
+  await expect(windowOf(app)).toHaveCount(0);
+  await expect(lost(app, 2)).toBeFocused();
+  // 다운로드 창은 내 파일 위에 떴다: 화면은 그대로다
+  await expect(search(app)).toBeVisible();
+});
+
+test('파일 창이 열린 사이 파일이 돌아와 누르던 단추가 사라져도 키보드로 닫힌다', async ({ app }) => {
+  await open(app, { library: FEW, libraryFiles: { 2: 'missing' } });
+  await lost(app, 2).click();
+  const dialog = windowOf(app);
+  await dialog.getByRole('button', { name: t('file.pick') }).focus();
+  await app.ctl((c) => c.windowFocus(false), null);
+  await app.ctl((c) => c.setLibraryFiles({ 2: 'present' }), null);
+  await app.ctl((c) => c.windowFocus(true), null);
+  await expect(dialog.getByRole('button', { name: t('file.pick') })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: t('common.close') })).toBeFocused();
+  await app.page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(row(app, 2).getByRole('button')).toBeFocused();
+});
+
+test('홈에서 찾은 말로 내 파일을 찾고, 돌아가면 홈의 찾는 말이 남아 있다', async ({ app }) => {
+  const { page } = app;
+  await page.clock.setFixedTime(NOW);
+  await app.open({ library: FEW, auth: signedInAs(MY_CHANNEL_ID), channels: { [MY_CHANNEL_ID]: { videos: channelVideos([1, 2, 3]) } } });
+  await page.getByRole('searchbox').fill('모래성');
+  await page.getByRole('button', { name: t('home.findFiles') }).click();
+  await expect(search(app)).toHaveValue('모래성');
+  await expect(search(app)).toBeFocused();
+  await expect(rows(app)).toHaveCount(1);
+  await expect(row(app, 3)).toBeVisible();
+  await page.getByRole('button', { name: t('header.back') }).click();
+  await expect(page.getByRole('searchbox')).toHaveValue('모래성');
+  await expect(tab(app)).toBeFocused();
 });
 
 test('기록을 지우고 되돌린다', async ({ app }) => {

@@ -11,6 +11,78 @@ use crate::schema;
 pub const PREFIX: &str = "chzzk-downloader";
 pub const OSES: &[&str] = &["linux", "darwin", "windows"];
 
+/// 따로 나가는 배포 줄(cicd.md 구현 중 변경 143). 줄마다 R2 접두사와 latest.json·previous가 따로라, 맥이 늦어도
+/// Windows·Linux가 먼저 나간다. 파일 이름·서명·검사 순서는 같다
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Train {
+    pub name: &'static str,
+    pub prefix: &'static str,
+    pub oses: &'static [&'static str],
+}
+
+/// Windows·Linux. 나누기 전부터 쓰던 자리다
+pub const MAIN: Train = Train {
+    name: "main",
+    prefix: "releases",
+    oses: &["linux", "windows"],
+};
+pub const MAC: Train = Train {
+    name: "mac",
+    prefix: "releases-mac",
+    oses: &["darwin"],
+};
+/// 나누기 전(0.24.0 이하)의 모양. selftest가 옛 버전을 심을 때만 쓴다(release.mjs 경계가 tag에서 막는다)
+pub const ALL: Train = Train {
+    name: "all",
+    prefix: "releases",
+    oses: OSES,
+};
+
+impl Train {
+    pub fn named(name: &str) -> Res<Train> {
+        [MAIN, MAC, ALL]
+            .into_iter()
+            .find(|t| t.name == name)
+            .ok_or_else(|| input(format!("RELEASE_TRAIN {name}: main|mac")))
+    }
+
+    pub fn from_env() -> Res<Train> {
+        match crate::cli::env("RELEASE_TRAIN") {
+            Some(n) => Train::named(&n),
+            None => Ok(MAIN),
+        }
+    }
+
+    pub fn latest(&self) -> String {
+        format!("{}/latest.json", self.prefix)
+    }
+
+    pub fn key(&self, version: &str, file: &str) -> String {
+        format!("{}/{version}/{file}", self.prefix)
+    }
+
+    pub fn url(&self, base: &str, version: &str, file: &str) -> String {
+        format!("{}/{}", base.trim_end_matches('/'), self.key(version, file))
+    }
+
+    /// 이 줄이 올리는 산출물 표
+    pub fn expected(&self) -> Res<Vec<Expected>> {
+        Ok(expected()?
+            .into_iter()
+            .filter(|e| self.oses.contains(&e.os.as_str()))
+            .collect())
+    }
+
+    /// 이미 올라간 버전 폴더의 산출물 표. 나누기 전의 releases/<v>/에는 맥 파일도 함께 있다
+    pub fn published(&self, version: &str, names: &BTreeSet<String>) -> Res<Vec<Expected>> {
+        let all = expected()?;
+        if self.prefix == ALL.prefix && *names == expected_files(&all, version) {
+            return Ok(all);
+        }
+        self.expected()
+    }
+}
+
 /// 저장소 루트. 미리 빌드한 xtask를 다른 작업에서 부를 때는 release.mjs가 XTASK_ROOT를 준다(컴파일한 경로에 기대지 않게)
 pub fn root() -> PathBuf {
     if let Some(r) = crate::cli::env("XTASK_ROOT") {
@@ -192,12 +264,9 @@ pub fn parse_sums(text: &str) -> Res<BTreeMap<String, String>> {
     Ok(m)
 }
 
-pub fn release_url(base: &str, version: &str, file: &str) -> String {
-    format!("{}/releases/{version}/{file}", base.trim_end_matches('/'))
-}
-
 /// Tauri 정적 매니페스트. sigs: 파일 이름 → .sig 내용
 pub fn build(
+    train: &Train,
     items: &[Item],
     version: &str,
     pub_date: &str,
@@ -211,7 +280,7 @@ pub fn build(
             let sig = sigs
                 .get(&i.file)
                 .ok_or_else(|| check(format!("{}의 서명이 없다", i.file)))?;
-            let entry = json!({ "signature": sig, "url": release_url(base_url, version, &i.file) });
+            let entry = json!({ "signature": sig, "url": train.url(base_url, version, &i.file) });
             if platforms.insert(key.clone(), entry).is_some() {
                 return Err(check(format!("플랫폼 키 {key}가 겹친다")));
             }
@@ -319,6 +388,7 @@ pub fn to_bytes(v: &Value) -> Vec<u8> {
 
 /// release/latest.schema.json 검증 + 스키마 밖의 결정적 규칙(플랫폼 키 = 표의 updater 키 전부, url 접두)
 pub fn check_manifest(
+    train: &Train,
     v: &Value,
     exp: &[Expected],
     version: &str,
@@ -359,9 +429,9 @@ pub fn check_manifest(
     for e in exp {
         for key in &e.updater {
             let url = v["platforms"][key]["url"].as_str().unwrap_or_default();
-            let tail = format!("/releases/{version}/{}", e.file(version));
+            let tail = format!("/{}", train.key(version, &e.file(version)));
             let ok = match base_url {
-                Some(b) => url == release_url(b, version, &e.file(version)),
+                Some(b) => url == train.url(b, version, &e.file(version)),
                 None => url.ends_with(&tail),
             };
             if !ok {
@@ -420,6 +490,7 @@ mod tests {
     fn base_manifest(notes: Option<&str>) -> Value {
         let it = items("1.2.3");
         build(
+            &ALL,
             &it,
             "1.2.3",
             "2026-10-06T00:00:00Z",
@@ -433,10 +504,24 @@ mod tests {
     #[test]
     fn build_with_and_without_notes() {
         let with = base_manifest(Some("첫째\n둘째"));
-        check_manifest(&with, &exp(), "1.2.3", Some("https://d.example.invalid")).unwrap();
+        check_manifest(
+            &ALL,
+            &with,
+            &exp(),
+            "1.2.3",
+            Some("https://d.example.invalid"),
+        )
+        .unwrap();
         assert_eq!(with["notes"], json!("첫째\n둘째"));
         let without = base_manifest(None);
-        check_manifest(&without, &exp(), "1.2.3", Some("https://d.example.invalid")).unwrap();
+        check_manifest(
+            &ALL,
+            &without,
+            &exp(),
+            "1.2.3",
+            Some("https://d.example.invalid"),
+        )
+        .unwrap();
         assert!(without.get("notes").is_none(), "과거 호환: 키 자체가 없다");
         // 결정적 바이트, notes는 정렬된 키 순서(BTreeMap)로 platforms 앞
         let a = String::from_utf8(to_bytes(&with)).unwrap();
@@ -452,7 +537,7 @@ mod tests {
         let chk = |n: Value| {
             let mut m = base_manifest(None);
             m.as_object_mut().unwrap().insert("notes".into(), n);
-            check_manifest(&m, &exp(), "1.2.3", Some("https://d.example.invalid"))
+            check_manifest(&ALL, &m, &exp(), "1.2.3", Some("https://d.example.invalid"))
         };
         chk(json!("정상\n두 줄")).unwrap();
         assert!(chk(json!("")).is_err(), "minLength");
@@ -490,11 +575,12 @@ mod tests {
             .collect()
     }
 
-    /// 표와 스키마가 서로 맞는다: 표로 만든 매니페스트가 스키마를 통과하고, 스키마의 필수 플랫폼 키 = 표의 updater 키
+    /// 표와 스키마가 서로 맞는다: 표로 만든 매니페스트가 스키마를 통과하고, 스키마가 아는 플랫폼 키 = 표의 updater 키
     #[test]
     fn table_and_schema_agree() {
         let it = items("1.2.3");
         let m = build(
+            &ALL,
             &it,
             "1.2.3",
             "2026-10-06T00:00:00Z",
@@ -503,13 +589,20 @@ mod tests {
             None,
         )
         .unwrap();
-        check_manifest(&m, &exp(), "1.2.3", Some("https://dist.example.invalid")).unwrap();
+        check_manifest(
+            &ALL,
+            &m,
+            &exp(),
+            "1.2.3",
+            Some("https://dist.example.invalid"),
+        )
+        .unwrap();
         let schema = read_json(&root().join("release/latest.schema.json")).unwrap();
-        let req: BTreeSet<String> = schema["properties"]["platforms"]["required"]
-            .as_array()
+        let req: BTreeSet<String> = schema["properties"]["platforms"]["properties"]
+            .as_object()
             .unwrap()
-            .iter()
-            .map(|x| x.as_str().unwrap().to_string())
+            .keys()
+            .cloned()
             .collect();
         let want: BTreeSet<String> = exp().iter().flat_map(|e| e.updater.clone()).collect();
         assert_eq!(req, want);
@@ -518,6 +611,7 @@ mod tests {
             to_bytes(&m),
             to_bytes(
                 &build(
+                    &ALL,
                     &it,
                     "1.2.3",
                     "2026-10-06T00:00:00Z",
@@ -534,6 +628,7 @@ mod tests {
     fn manifest_negative_cases() {
         let it = items("1.2.3");
         let good = build(
+            &ALL,
             &it,
             "1.2.3",
             "2026-10-06T00:00:00+09:00",
@@ -542,10 +637,17 @@ mod tests {
             None,
         )
         .unwrap();
-        check_manifest(&good, &exp(), "1.2.3", Some("https://d.example.invalid")).unwrap();
+        check_manifest(
+            &ALL,
+            &good,
+            &exp(),
+            "1.2.3",
+            Some("https://d.example.invalid"),
+        )
+        .unwrap();
         // 다른 버전
         assert_eq!(
-            check_manifest(&good, &exp(), "1.2.4", None)
+            check_manifest(&ALL, &good, &exp(), "1.2.4", None)
                 .unwrap_err()
                 .code,
             1
@@ -556,7 +658,7 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("darwin-aarch64");
-        assert!(check_manifest(&m, &exp(), "1.2.3", None).is_err());
+        assert!(check_manifest(&ALL, &m, &exp(), "1.2.3", None).is_err());
         // 모르는 최상위 키, 날짜 형식, 빈 서명, url이 다른 버전 폴더
         for (path, val) in [
             ("/extra", json!(1)),
@@ -583,7 +685,8 @@ mod tests {
                 .unwrap()
                 .insert(key.to_string(), val);
             assert!(
-                check_manifest(&m, &exp(), "1.2.3", Some("https://d.example.invalid")).is_err(),
+                check_manifest(&ALL, &m, &exp(), "1.2.3", Some("https://d.example.invalid"))
+                    .is_err(),
                 "{path}"
             );
         }
@@ -592,6 +695,7 @@ mod tests {
         s.pop_first();
         assert!(
             build(
+                &ALL,
                 &it,
                 "1.2.3",
                 "2026-10-06T00:00:00Z",
@@ -600,6 +704,54 @@ mod tests {
                 None
             )
             .is_err()
+        );
+    }
+
+    /// 줄마다 자기 OS의 항목만, 자기 접두사로 담는다. 빠지거나 다른 줄의 것이 섞이면 거부한다
+    #[test]
+    fn trains_are_separate() {
+        let make = |t: &Train| {
+            let it: Vec<Item> = items("1.2.3")
+                .into_iter()
+                .filter(|i| t.oses.contains(&i.os.as_str()))
+                .collect();
+            build(
+                t,
+                &it,
+                "1.2.3",
+                "2026-10-06T00:00:00Z",
+                "https://d.example.invalid",
+                &sigs(&it),
+                None,
+            )
+            .unwrap()
+        };
+        let base = Some("https://d.example.invalid");
+        let (main, mac) = (make(&MAIN), make(&MAC));
+        check_manifest(&MAIN, &main, &MAIN.expected().unwrap(), "1.2.3", base).unwrap();
+        check_manifest(&MAC, &mac, &MAC.expected().unwrap(), "1.2.3", base).unwrap();
+        assert!(main["platforms"].get("darwin-aarch64").is_none());
+        assert_eq!(
+            mac["platforms"]["darwin-aarch64"]["url"],
+            "https://d.example.invalid/releases-mac/1.2.3/chzzk-downloader_1.2.3_darwin-aarch64.app.tar.gz"
+        );
+        assert!(check_manifest(&MAIN, &mac, &MAIN.expected().unwrap(), "1.2.3", base).is_err());
+        assert!(check_manifest(&MAC, &main, &MAC.expected().unwrap(), "1.2.3", base).is_err());
+        assert!(Train::named("windows").is_err());
+    }
+
+    /// 나누기 전에 올린 releases/<v>/는 맥 파일까지 든 옛 표로, 그 뒤는 줄의 표로 본다. 맥 줄에는 옛 모양이 없다
+    #[test]
+    fn published_accepts_the_old_layout_only_in_main() {
+        let old = expected_files(&exp(), "1.2.3");
+        assert_eq!(MAIN.published("1.2.3", &old).unwrap(), exp());
+        assert_eq!(
+            MAIN.published("1.2.3", &BTreeSet::new()).unwrap(),
+            MAIN.expected().unwrap()
+        );
+        assert_eq!(
+            MAC.published("1.2.3", &old).unwrap(),
+            MAC.expected().unwrap()
         );
     }
 

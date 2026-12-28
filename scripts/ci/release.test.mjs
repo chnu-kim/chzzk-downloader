@@ -48,6 +48,9 @@ import {
   probeVerifyWorker,
   pruneMissingMessage,
   prunePlan,
+  publishSteps,
+  trainProblems,
+  TRAINS,
   pubkeyProblems,
   RELEASE_CONF,
   RELEASE_SECRETS,
@@ -313,9 +316,9 @@ test('워크플로: DIST_BASE_URL은 저장소 secret, R2_BUCKET은 저장소 �
   }
   // 값이 있는 곳: 업로드·확인·되돌리기·배포 뒤 검사·보존 상한이 읽는 작업 전부
   const rel = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
-  assert.equal([...rel.matchAll(/^\s+DIST_BASE_URL: \$\{\{ secrets\.DIST_BASE_URL \}\}$/gm)].length, 4);
-  // 빌드 단계(build-linux·build): 태그일 때만 secret을 받는다(A2). rollback.yml에는 없다
-  assert.equal([...rel.matchAll(/^\s+DIST_BASE_URL: \$\{\{ needs\.gate\.outputs\.mode == 'tag' && secrets\.DIST_BASE_URL \|\| '' \}\}$/gm)].length, 2);
+  assert.equal([...rel.matchAll(/^\s+DIST_BASE_URL: \$\{\{ secrets\.DIST_BASE_URL \}\}$/gm)].length, 7);
+  // 빌드 단계(build-linux·build·build-mac): 태그일 때만 secret을 받는다(A2). rollback.yml에는 없다
+  assert.equal([...rel.matchAll(/^\s+DIST_BASE_URL: \$\{\{ needs\.gate\.outputs\.mode == 'tag' && secrets\.DIST_BASE_URL \|\| '' \}\}$/gm)].length, 3);
   // 주소는 release.mjs build가 정한다: 어떤 워크플로에도 CHZZK_WORKER_BASE가 없고 ci.yml은 secret을 쓰지 않는다
   for (const f of ['release.yml', 'rollback.yml', 'ci.yml']) {
     assert.ok(!readFileSync(join(ROOT, '.github/workflows', f), 'utf8').includes('CHZZK_WORKER_BASE'), `${f}: CHZZK_WORKER_BASE`);
@@ -529,19 +532,21 @@ test('release.yml: VERIFY_VIA는 변수 그대로 preflight·publish·verify에,
   const rel = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
   const block = (id) => new RegExp(`^ {2}${id}:\\n(?:(?: {4}|\\n).*\\n)+`, 'm').exec(rel)?.[0] ?? '';
   const vals = [...rel.matchAll(/^\s+VERIFY_VIA: (.+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(vals, ['${{ vars.VERIFY_VIA }}', '${{ vars.VERIFY_VIA }}', '${{ vars.VERIFY_VIA }}']);
-  const sp = block('sign-publish');
-  const pre = sp.slice(sp.indexOf('name: release-preflight'), sp.indexOf('name: release-publish'));
-  const pub = sp.slice(sp.indexOf('name: release-publish'));
-  const ver = block('verify');
-  for (const [name, t] of [['preflight', pre], ['publish', pub], ['verify', ver]]) {
-    assert.ok(t.length > 0, name);
-    assert.match(t, /RELEASE_MODE: tag\n/, name);
-    assert.match(t, /VERIFY_VIA: \$\{\{ vars\.VERIFY_VIA \}\}/, name);
-    assert.match(t, /CI_VERIFY_TOKEN: \$\{\{ secrets\.CI_VERIFY_TOKEN \}\}/, name);
+  assert.deepEqual(vals, Array(6).fill('${{ vars.VERIFY_VIA }}'));
+  for (const suffix of ['', '-mac']) {
+    const sp = block(`sign-publish${suffix}`);
+    const pre = sp.slice(sp.indexOf('name: release-preflight'), sp.indexOf('name: release-publish'));
+    const pub = sp.slice(sp.indexOf('name: release-publish'));
+    const ver = block(`verify${suffix}`);
+    for (const [name, t] of [['preflight', pre], ['publish', pub], ['verify', ver]]) {
+      assert.ok(t.length > 0, name);
+      assert.match(t, /RELEASE_MODE: tag\n/, name);
+      assert.match(t, /VERIFY_VIA: \$\{\{ vars\.VERIFY_VIA \}\}/, name);
+      assert.match(t, /CI_VERIFY_TOKEN: \$\{\{ secrets\.CI_VERIFY_TOKEN \}\}/, name);
+    }
+    const stage = block(`stage${suffix}`);
+    assert.ok(stage.length > 0 && !/VERIFY_VIA|CI_VERIFY_TOKEN/.test(stage), '리허설·stage는 바꾸지 않는다');
   }
-  const stage = block('stage');
-  assert.ok(stage.length > 0 && !/VERIFY_VIA|CI_VERIFY_TOKEN/.test(stage), '리허설·stage는 바꾸지 않는다');
   assert.ok(!/VERIFY_VIA/.test(readFileSync(join(ROOT, '.github/workflows/rollback.yml'), 'utf8')));
 });
 
@@ -1328,4 +1333,53 @@ test('notesPlan: tag는 파일이 필수, 리허설·dry는 없으면 생략, �
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// 배포 줄 나누기(cicd.md 구현 중 변경 143): 맥 러너가 없어도 Windows·Linux 배포가 끝나야 한다
+test('release.yml: Windows·Linux 줄은 맥을 기다리지 않고, 맥 줄은 자기 파일·자기 자리만 쓴다', () => {
+  const rel = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
+  const jobs = Object.fromEntries([...rel.slice(rel.indexOf('\njobs:\n')).matchAll(/^ {2}([a-z-]+):\n((?:(?: {4}| {2}#|\n).*\n|\n)+)/gm)].map((m) => [m[1], m[2].replace(/^ *#.*\n/gm, '')]));
+  const needs = (id) => (/^ {4}needs: \[?([^\]\n]*)/m.exec(jobs[id])?.[1] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const upstream = (id, seen = new Set()) => {
+    for (const n of needs(id)) if (!seen.has(n)) upstream(n, seen.add(n));
+    return seen;
+  };
+  const mac = Object.keys(jobs).filter((id) => id.endsWith('-mac'));
+  assert.deepEqual(mac, ['build-mac', 'stage-mac', 'sign-publish-mac', 'verify-mac', 'prune-mac']);
+  for (const id of ['stage', 'sign-publish', 'verify', 'prune', 'worker-bundle', 'deploy-worker']) {
+    assert.deepEqual([...upstream(id)].filter((n) => mac.includes(n)), [], `${id}가 맥을 기다린다`);
+    assert.ok(!/RELEASE_TRAIN/.test(jobs[id]), id);
+  }
+  // macOS 러너를 쓰는 작업은 build-mac 하나다
+  assert.deepEqual(Object.keys(jobs).filter((id) => /macos-/.test(jobs[id].replace(/^ *#.*$/gm, ''))), ['build-mac']);
+  // 맥 검사(ci.yml macos, ci-ok 밖)를 배포 전에 같은 러너에서 돈다. 하나라도 실패하면 산출물이 나가지 않는다
+  const at = (g) => jobs['build-mac'].indexOf(`run: node scripts/ci/run.mjs ${g}\n`);
+  for (const g of ['rust', 'tauri-clippy', 'tauri']) assert.ok(at(g) > 0 && at(g) < at('release-build'), g);
+  assert.ok(upstream('sign-publish-mac').has('build-mac') && upstream('sign-publish-mac').has('deploy-worker'));
+  for (const id of mac.slice(1)) {
+    const n = jobs[id].split('RELEASE_MODE: ').length - 1;
+    assert.ok(n > 0 && jobs[id].split('RELEASE_TRAIN: mac\n').length - 1 === n, `${id}: 단계마다 RELEASE_TRAIN`);
+  }
+  // 맥이 먼저 끝나 있어도 서로의 파일을 받지 않는다
+  for (const id of ['stage', 'sign-publish']) {
+    assert.match(jobs[id], /pattern: release-\$\{\{ needs\.gate\.outputs\.version \}\}-\{linux,windows\}\n/, id);
+    assert.match(jobs[`${id}-mac`], /pattern: release-\$\{\{ needs\.gate\.outputs\.version \}\}-darwin\n/, id);
+  }
+  assert.ok(mac.every((id) => needs('report').includes(id)));
+  const rb = readFileSync(join(ROOT, '.github/workflows/rollback.yml'), 'utf8');
+  assert.match(rb, /options: \[main, mac\]\n {8}default: main\n/);
+  assert.match(rb, /RELEASE_TRAIN: \$\{\{ inputs\.train \}\}\n/);
+});
+
+test('배포 줄: main|mac만, all은 dry에서만, 맥 줄은 seed-mac을 하지 않는다', () => {
+  assert.deepEqual(trainProblems({}), []);
+  assert.deepEqual(trainProblems({ RELEASE_MODE: 'tag', RELEASE_TRAIN: 'mac' }), []);
+  assert.deepEqual(trainProblems({ RELEASE_MODE: 'dry', RELEASE_TRAIN: 'all' }), []);
+  for (const t of ['all', 'MAC', 'windows', 'toString']) assert.equal(trainProblems({ RELEASE_MODE: 'tag', RELEASE_TRAIN: t }).length, 1, t);
+  assert.equal(publishSteps('main').at(-2), 'seed-mac');
+  assert.equal(publishSteps('main').at(-1), 'promote');
+  assert.ok(!publishSteps('mac').includes('seed-mac'));
+  assert.deepEqual([...TRAINS.main.oses, ...TRAINS.mac.oses].sort(), [...TRAINS.all.oses].sort());
+  const keys = ['releases-mac/1.0.0/a', 'releases-mac/1.1.0/a', 'releases-mac/latest.json', 'releases/0.9.0/a'];
+  assert.deepEqual(prunePlan({ keys, latest: '1.1.0', previous: 'none', keep: 1, prefix: 'releases-mac' }).delete, ['1.0.0']);
 });

@@ -2,7 +2,8 @@
 //! R2 배치(§5):
 //!   releases/<v>/<정식 파일명>[.sig]   불변(If-None-Match: *)
 //!   releases/<v>/SHA256SUMS, releases/<v>/manifest.json, releases/<v>/previous(승격 직전의 latest 버전, 롤백 대상)
-//!   releases/latest.json               유일한 가변 객체, 항상 마지막에, CAS(If-Match / If-None-Match: *)로 쓴다
+//!   releases/latest.json               줄마다 유일한 가변 객체, 항상 마지막에, CAS(If-Match / If-None-Match: *)로 쓴다
+//! 맥은 같은 모양을 releases-mac/ 아래에 따로 둔다(env RELEASE_TRAIN=main|mac, manifest::Train, cicd.md 구현 중 변경 143).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -11,16 +12,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::cli::{Args, Res, check, env, fail, infra, input, usage};
-use crate::manifest::{self, Expected, Item};
+use crate::manifest::{self, Expected, Item, Train};
 use crate::s3::{Put, S3, sha256_hex};
 use crate::semver;
 use crate::sig;
-
-pub const LATEST: &str = "releases/latest.json";
-
-fn key(version: &str, file: &str) -> String {
-    format!("releases/{version}/{file}")
-}
 
 fn read(p: &Path) -> Res<Vec<u8>> {
     std::fs::read(p).map_err(|e| input(format!("{} 읽기: {e}", p.display())))
@@ -56,10 +51,12 @@ fn gh_output(k: &str, v: &str) -> Res<()> {
 }
 
 pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
+    let t = &Train::from_env()?;
     match cmd {
         "collect" => {
             a.only(&["from", "out", "version", "os"])?;
             collect(
+                t,
                 Path::new(&a.req("from")?),
                 Path::new(&a.req("out")?),
                 &version_arg(a)?,
@@ -91,6 +88,7 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
         "manifest" => {
             a.only(&["dir", "version", "pub-date", "base-url", "notes"])?;
             make_manifest(
+                t,
                 Path::new(&a.req("dir")?),
                 &version_arg(a)?,
                 &a.req("pub-date")?,
@@ -101,6 +99,7 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
         "put" => {
             a.only(&["dir", "version"])?;
             put(
+                t,
                 &S3::from_env()?,
                 Path::new(&a.req("dir")?),
                 &version_arg(a)?,
@@ -109,6 +108,7 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
         "promote" => {
             a.only(&["dir", "version"])?;
             promote(
+                t,
                 &S3::from_env()?,
                 Path::new(&a.req("dir")?),
                 &version_arg(a)?,
@@ -119,6 +119,7 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
             a.only(&["version", "pubkey", "base-url", "objects-only"])?;
             let src = Source::from_env(a.opt("base-url").as_deref())?;
             verify(
+                t,
                 &src,
                 &version_arg(a)?,
                 &read_pubkey(Path::new(&a.req("pubkey")?))?,
@@ -135,6 +136,7 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
             let s3 = S3::from_env()?;
             let src = Source::S3(&s3);
             rollback(
+                t,
                 &s3,
                 &src,
                 &to,
@@ -142,6 +144,10 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
                 &read_pubkey(Path::new(&a.req("pubkey")?))?,
                 a.opt("base-url").as_deref(),
             )
+        }
+        "seed-mac" => {
+            a.only(&[])?;
+            seed_mac(&S3::from_env()?)
         }
         "keygen" => {
             a.only(&["out"])?;
@@ -166,8 +172,8 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
         "list-keys" => {
             a.only(&["prefix"])?;
             let prefix = a.req("prefix")?;
-            if !prefix.starts_with("releases/") {
-                return usage("--prefix는 releases/로 시작해야 한다");
+            if !prefix.starts_with(&format!("{}/", t.prefix)) {
+                return usage(format!("--prefix는 {}/로 시작해야 한다", t.prefix));
             }
             for k in S3::from_env()?.list(&prefix)? {
                 println!("{k}");
@@ -176,7 +182,7 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
         }
         "delete-version" => {
             a.only(&["version"])?;
-            delete_version(&S3::from_env()?, &version_arg(a)?)
+            delete_version(t, &S3::from_env()?, &version_arg(a)?)
         }
         "put-raw" => {
             a.only(&["key", "file"])?;
@@ -204,8 +210,14 @@ pub fn read_pubkey(p: &Path) -> Res<String> {
 
 /// OS별 bundles.json(bundle.mjs collect --release가 쓴 폴더들)을 모은다. 기대 집합과 정확히 같고 해시가 맞아야 한다.
 /// from: bundles.json이 있는 폴더 하나, 또는 그런 폴더들을 담은 폴더(OS별 artifact를 받은 곳).
-/// only_os: 그 OS 하나만 기대한다(빌드 작업의 자체 확인). 없으면 표의 모든 OS가 정확히 하나씩 있어야 한다.
-pub fn collect(from: &Path, out: &Path, version: &str, only_os: Option<&str>) -> Res<()> {
+/// only_os: 그 OS 하나만 기대한다(빌드 작업의 자체 확인). 없으면 이 줄의 모든 OS가 정확히 하나씩 있어야 한다.
+pub fn collect(
+    t: &Train,
+    from: &Path,
+    out: &Path,
+    version: &str,
+    only_os: Option<&str>,
+) -> Res<()> {
     let exp: Vec<Expected> = manifest::expected()?
         .into_iter()
         .filter(|e| only_os.is_none_or(|o| e.os == o))
@@ -248,7 +260,7 @@ pub fn collect(from: &Path, out: &Path, version: &str, only_os: Option<&str>) ->
     let want_os: BTreeSet<String> = match only_os {
         Some(o) if manifest::OSES.contains(&o) => [o.to_string()].into(),
         Some(o) => return usage(format!("--os {o}: {}", manifest::OSES.join("|"))),
-        None => manifest::OSES.iter().map(|s| s.to_string()).collect(),
+        None => t.oses.iter().map(|s| s.to_string()).collect(),
     };
     let got_os: BTreeSet<String> = by_os.keys().cloned().collect();
     if want_os != got_os {
@@ -410,6 +422,7 @@ pub fn sums(dir: &Path) -> Res<()> {
 
 /// notes: release/notes/<버전>.md 경로. 주면 읽어 형식을 검사하고 latest.json의 notes로 넣는다(없거나 읽지 못하면 실패)
 pub fn make_manifest(
+    t: &Train,
     dir: &Path,
     version: &str,
     pub_date: &str,
@@ -431,8 +444,16 @@ pub fn make_manifest(
             text("서명", read(&dir.join(format!("{}.sig", i.file)))?)?,
         );
     }
-    let m = manifest::build(&items, version, pub_date, base_url, &sigs, notes.as_deref())?;
-    manifest::check_manifest(&m, &manifest::expected()?, version, Some(base_url))?;
+    let m = manifest::build(
+        t,
+        &items,
+        version,
+        pub_date,
+        base_url,
+        &sigs,
+        notes.as_deref(),
+    )?;
+    manifest::check_manifest(t, &m, &t.expected()?, version, Some(base_url))?;
     write(&dir.join("manifest.json"), &manifest::to_bytes(&m))?;
     println!(
         "manifest: {} 플랫폼, 스키마 통과",
@@ -468,9 +489,9 @@ fn put_immutable(s3: &S3, k: &str, data: &[u8]) -> Res<&'static str> {
     }
 }
 
-pub fn put(s3: &S3, dir: &Path, version: &str) -> Res<()> {
+pub fn put(t: &Train, s3: &S3, dir: &Path, version: &str) -> Res<()> {
     let files = upload_list(dir)?;
-    let want = manifest::expected_files(&manifest::expected()?, version);
+    let want = manifest::expected_files(&t.expected()?, version);
     let got: BTreeSet<String> = files
         .iter()
         .filter(|f| *f != "SHA256SUMS" && *f != "manifest.json")
@@ -481,22 +502,26 @@ pub fn put(s3: &S3, dir: &Path, version: &str) -> Res<()> {
     }
     // 매니페스트는 맨 끝에(산출물이 다 올라간 뒤에만 버전 폴더가 완결된다)
     for f in &files {
-        let what = put_immutable(s3, &key(version, f), &read(&dir.join(f))?)?;
-        println!("put: releases/{version}/{f} {what}");
+        let what = put_immutable(s3, &t.key(version, f), &read(&dir.join(f))?)?;
+        println!("put: {} {what}", t.key(version, f));
     }
     Ok(())
 }
 
-/// releases/latest.json을 이번 manifest.json으로 바꾼다(CAS). → 승격 전 버전(none 포함)
-pub fn promote(s3: &S3, dir: &Path, version: &str) -> Res<String> {
+/// 이 줄의 latest.json을 이번 manifest.json으로 바꾼다(CAS). → 승격 전 버전(none 포함)
+pub fn promote(t: &Train, s3: &S3, dir: &Path, version: &str) -> Res<String> {
     let new = read(&dir.join("manifest.json"))?;
-    let remote = s3
-        .get(&key(version, "manifest.json"))?
-        .ok_or_else(|| check(format!("releases/{version}/manifest.json이 없다(put 먼저)")))?;
+    let remote = s3.get(&t.key(version, "manifest.json"))?.ok_or_else(|| {
+        check(format!(
+            "{}이 없다(put 먼저)",
+            t.key(version, "manifest.json")
+        ))
+    })?;
     if remote.0 != new {
         return fail("올린 manifest.json과 로컬 manifest.json이 다르다");
     }
-    let cur = s3.get(LATEST)?;
+    let latest = t.latest();
+    let cur = s3.get(&latest)?;
     let prev = match &cur {
         None => "none".to_string(),
         Some((b, _)) => {
@@ -511,7 +536,7 @@ pub fn promote(s3: &S3, dir: &Path, version: &str) -> Res<String> {
                     return fail(format!("latest.json이 이미 {version}인데 내용이 다르다"));
                 }
                 let p = s3
-                    .get(&key(version, "previous"))?
+                    .get(&t.key(version, "previous"))?
                     .ok_or_else(|| check("이미 승격됐는데 previous가 없다"))?;
                 let p = text("previous", p.0)?;
                 println!("promote: 이미 {version}(prev {p})");
@@ -531,19 +556,19 @@ pub fn promote(s3: &S3, dir: &Path, version: &str) -> Res<String> {
             c
         }
     };
-    put_immutable(s3, &key(version, "previous"), prev.as_bytes()).map_err(|f| {
+    put_immutable(s3, &t.key(version, "previous"), prev.as_bytes()).map_err(|f| {
         crate::cli::Fail {
             code: f.code,
             msg: format!("previous 기록: {}", f.msg),
         }
     })?;
     let r = match &cur {
-        None => s3.put_new(LATEST, &new)?,
-        Some((_, etag)) => s3.put_if_match(LATEST, &new, etag)?,
+        None => s3.put_new(&latest, &new)?,
+        Some((_, etag)) => s3.put_if_match(&latest, &new, etag)?,
     };
     if let Put::Precondition = r {
         // 먼저 보낸 요청이 적용됐는데 응답만 잃고 다시 보낸 요청이 412를 받았을 수 있다: 다시 읽어 이미 우리 매니페스트면 성공
-        match s3.get(LATEST)? {
+        match s3.get(&latest)? {
             Some((b, _)) if b == new => {
                 println!("promote: CAS 412였지만 latest.json이 이미 이번 manifest.json이다")
             }
@@ -554,11 +579,95 @@ pub fn promote(s3: &S3, dir: &Path, version: &str) -> Res<String> {
     // latest.json은 이미 바뀌었다. 출력 기록이 실패해도 verify가 releases/<v>/previous를 읽으므로 실패로 만들지 않는다
     if let Err(e) = gh_output("prev", &prev) {
         eprintln!(
-            "::warning::promote: prev 출력 기록 실패({}) — verify가 releases/{version}/previous를 읽는다",
-            e.msg
+            "::warning::promote: prev 출력 기록 실패({}) — verify가 {}를 읽는다",
+            e.msg,
+            t.key(version, "previous")
         );
     }
     Ok(prev)
+}
+
+/// 맥 줄의 첫 자리(cicd.md 구현 중 변경 143): 맥 줄이 비어 있고 지금 releases/latest.json이 나누기 전 모양이면, 그 버전의
+/// 맥 파일을 releases-mac/<v>/로 옮겨 적고 맥 줄의 latest로 삼는다. 이어지는 승격이 맥 항목을 latest.json에서 빼도
+/// 맥 사용자가 받던 파일이 사라지지 않는다. 파일과 서명은 바이트 그대로고, 매니페스트는 맥 항목의 주소만 바뀐다.
+/// 여러 번 불러도 같다(맥 줄의 latest가 있으면 아무것도 하지 않고, 중간에 멈췄으면 이어서 끝낸다)
+pub fn seed_mac(s3: &S3) -> Res<()> {
+    let (from, to) = (manifest::MAIN, manifest::MAC);
+    if s3.get(&to.latest())?.is_some() {
+        println!("seed-mac: 맥 줄이 이미 있다");
+        return Ok(());
+    }
+    let Some((lb, _)) = s3.get(&from.latest())? else {
+        println!("seed-mac: 옮길 릴리스가 없다");
+        return Ok(());
+    };
+    let old: Value =
+        serde_json::from_slice(&lb).map_err(|e| check(format!("지금 latest.json: {e}")))?;
+    let version = old["version"]
+        .as_str()
+        .filter(|v| semver::parse(v).is_some())
+        .ok_or_else(|| check("지금 latest.json에 version이 없다"))?
+        .to_string();
+    let exp = to.expected()?;
+    let sums_key = from.key(&version, "SHA256SUMS");
+    let sums = s3
+        .get(&sums_key)?
+        .ok_or_else(|| check(format!("{sums_key}가 없다")))?
+        .0;
+    let sums = manifest::parse_sums(&text("SHA256SUMS", sums)?)?;
+    let files = manifest::expected_files(&exp, &version);
+    if files.iter().all(|f| !sums.contains_key(f)) {
+        println!("seed-mac: {version}에는 맥 파일이 없다");
+        return Ok(());
+    }
+    let mut mine = BTreeMap::new();
+    for f in &files {
+        let want = sums
+            .get(f)
+            .ok_or_else(|| check(format!("{sums_key}에 {f}가 없다")))?;
+        let k = from.key(&version, f);
+        let data = s3.get(&k)?.ok_or_else(|| check(format!("{k}가 없다")))?.0;
+        if sha256_hex(&data) != *want {
+            return fail(format!("{k}: sha256이 SHA256SUMS와 다르다"));
+        }
+        put_immutable(s3, &to.key(&version, f), &data)?;
+        mine.insert(f.clone(), want.clone());
+    }
+    let mut m = old.clone();
+    let mut platforms = serde_json::Map::new();
+    for e in &exp {
+        for k in &e.updater {
+            let mut p = old["platforms"][k].clone();
+            let tail = format!("/{}", from.key(&version, &e.file(&version)));
+            let base = p["url"]
+                .as_str()
+                .and_then(|u| u.strip_suffix(&tail))
+                .ok_or_else(|| {
+                    check(format!(
+                        "지금 latest.json의 {k} 주소가 {tail}로 끝나지 않는다"
+                    ))
+                })?;
+            p["url"] = Value::String(to.url(base, &version, &e.file(&version)));
+            platforms.insert(k.clone(), p);
+        }
+    }
+    m["platforms"] = Value::Object(platforms);
+    manifest::check_manifest(&to, &m, &exp, &version, None)?;
+    let bytes = manifest::to_bytes(&m);
+    put_immutable(
+        s3,
+        &to.key(&version, "SHA256SUMS"),
+        manifest::sums_text(&mine).as_bytes(),
+    )?;
+    put_immutable(s3, &to.key(&version, "manifest.json"), &bytes)?;
+    put_immutable(s3, &to.key(&version, "previous"), b"none")?;
+    if let Put::Precondition = s3.put_new(&to.latest(), &bytes)?
+        && s3.get(&to.latest())?.map(|x| x.0).as_deref() != Some(bytes.as_slice())
+    {
+        return fail("맥 줄의 latest.json이 그사이 생겼다 — 다시 실행한다");
+    }
+    println!("seed-mac: {} = {version}", to.latest());
+    Ok(())
 }
 
 // ---- 보존 상한(prune) ----
@@ -566,11 +675,11 @@ pub fn promote(s3: &S3, dir: &Path, version: &str) -> Res<String> {
 /// releases/<version>/ 아래 객체를 지운다. 판정(어느 버전을 지우나)은 release.mjs `prunePlan`이 하고 여기서는 안전 확인만 다시 한다:
 /// latest와 그 previous(rollback 대상)는 지우지 않고, 자기 접두 목록으로 받은 키만 지운다. manifest.json을 먼저 지워 버전 폴더가
 /// 완결된 것처럼 보이는 상태를 오래 두지 않는다. 지운 뒤 다시 목록을 받아 비었는지 본다.
-pub fn delete_version(s3: &S3, version: &str) -> Res<()> {
+pub fn delete_version(t: &Train, s3: &S3, version: &str) -> Res<()> {
     if semver::parse(version).is_none() {
         return usage(format!("--version {version}: semver가 아니다"));
     }
-    let Some((lb, _)) = s3.get(LATEST)? else {
+    let Some((lb, _)) = s3.get(&t.latest())? else {
         return fail("latest.json이 없다 — 지키는 버전을 몰라 지우지 않는다");
     };
     let latest = serde_json::from_slice::<Value>(&lb)
@@ -582,18 +691,23 @@ pub fn delete_version(s3: &S3, version: &str) -> Res<()> {
         return fail(format!("{version}은 지금 latest다 — 지우지 않는다"));
     }
     let prev = s3
-        .get(&key(&latest, "previous"))?
-        .ok_or_else(|| check(format!("releases/{latest}/previous가 없다 — 지우지 않는다")))?
+        .get(&t.key(&latest, "previous"))?
+        .ok_or_else(|| {
+            check(format!(
+                "{}가 없다 — 지우지 않는다",
+                t.key(&latest, "previous")
+            ))
+        })?
         .0;
     if text("previous", prev)?.trim() == version {
         return fail(format!(
             "{version}은 latest {latest}의 previous다(rollback 대상) — 지우지 않는다"
         ));
     }
-    let prefix = format!("releases/{version}/");
+    let prefix = t.key(version, "");
     let mut keys = s3.list(&prefix)?;
     if keys.is_empty() {
-        println!("delete-version: releases/{version}/ 없음(이미 지웠다)");
+        println!("delete-version: {prefix} 없음(이미 지웠다)");
         return Ok(());
     }
     // 지우기 전에 전부 확인: 접두 바로 아래의 파일뿐이어야 한다(예상 밖 모양이면 아무것도 지우지 않는다)
@@ -604,7 +718,7 @@ pub fn delete_version(s3: &S3, version: &str) -> Res<()> {
         }
     }
     keys.sort();
-    let manifest = key(version, "manifest.json");
+    let manifest = t.key(version, "manifest.json");
     keys.sort_by_key(|k| *k != manifest);
     for k in &keys {
         s3.delete(k)?;
@@ -612,11 +726,11 @@ pub fn delete_version(s3: &S3, version: &str) -> Res<()> {
     let left = s3.list(&prefix)?;
     if !left.is_empty() {
         return Err(infra(format!(
-            "지운 뒤에도 {}개가 남았다(releases/{version}/)",
+            "지운 뒤에도 {}개가 남았다({prefix})",
             left.len()
         )));
     }
-    println!("delete-version: releases/{version}/ {}개 지움", keys.len());
+    println!("delete-version: {prefix} {}개 지움", keys.len());
     Ok(())
 }
 
@@ -690,33 +804,37 @@ impl Source<'_> {
 
 /// 버전 폴더를 다시 받아 확인한다. latest면 releases/latest.json이 그 버전의 manifest.json과 바이트 동일한지도.
 pub fn verify(
+    t: &Train,
     src: &Source,
     version: &str,
     pubkey: &str,
     base_url: Option<&str>,
     latest: bool,
 ) -> Res<()> {
-    let exp = manifest::expected()?;
-    let sums = manifest::parse_sums(&text("SHA256SUMS", src.need(&key(version, "SHA256SUMS"))?)?)?;
+    let sums = manifest::parse_sums(&text(
+        "SHA256SUMS",
+        src.need(&t.key(version, "SHA256SUMS"))?,
+    )?)?;
     let names: BTreeSet<String> = sums.keys().cloned().collect();
+    let exp = t.published(version, &names)?;
     let want = manifest::expected_files(&exp, version);
     if names != want {
         return fail(format!(
             "SHA256SUMS 항목이 표와 다르다: {names:?} ≠ {want:?}"
         ));
     }
-    let mbytes = src.need(&key(version, "manifest.json"))?;
+    let mbytes = src.need(&t.key(version, "manifest.json"))?;
     let m: Value =
         serde_json::from_slice(&mbytes).map_err(|e| check(format!("manifest.json: {e}")))?;
-    manifest::check_manifest(&m, &exp, version, base_url)?;
+    manifest::check_manifest(t, &m, &exp, version, base_url)?;
     for e in &exp {
         let file = e.file(version);
-        let data = src.need(&key(version, &file))?;
+        let data = src.need(&t.key(version, &file))?;
         if sha256_hex(&data) != sums[&file] {
             return fail(format!("{file}: sha256이 SHA256SUMS와 다르다"));
         }
         if !e.updater.is_empty() {
-            let sb = src.need(&key(version, &format!("{file}.sig")))?;
+            let sb = src.need(&t.key(version, &format!("{file}.sig")))?;
             if sha256_hex(&sb) != sums[&format!("{file}.sig")] {
                 return fail(format!("{file}.sig: sha256이 SHA256SUMS와 다르다"));
             }
@@ -731,22 +849,28 @@ pub fn verify(
                 .map_err(|f| check(format!("{file}: {}", f.msg)))?;
         }
         println!(
-            "verify: releases/{version}/{file} 해시{} 통과",
+            "verify: {} 해시{} 통과",
+            t.key(version, &file),
             if e.updater.is_empty() { "" } else { "·서명" }
         );
     }
     if latest {
-        let lb = src.need(LATEST)?;
+        let lb = src.need(&t.latest())?;
         if lb != mbytes {
             let lv: Option<String> = serde_json::from_slice::<Value>(&lb)
                 .ok()
                 .and_then(|v| v["version"].as_str().map(str::to_string));
             return fail(format!(
-                "latest.json(version {}) ≠ releases/{version}/manifest.json",
-                lv.unwrap_or_else(|| "?".into())
+                "latest.json(version {}) ≠ {}",
+                lv.unwrap_or_else(|| "?".into()),
+                t.key(version, "manifest.json")
             ));
         }
-        println!("verify: latest.json = releases/{version}/manifest.json");
+        println!(
+            "verify: {} = {}",
+            t.latest(),
+            t.key(version, "manifest.json")
+        );
     }
     Ok(())
 }
@@ -754,6 +878,7 @@ pub fn verify(
 /// latest.json을 to 버전으로 되돌린다(to의 객체를 먼저 확인, CAS 교체, 다시 확인). to = none이면 latest.json을 지운다(첫 릴리스).
 /// from을 주면 지금 latest가 from 또는 to일 때만 바꾼다(다른 누군가가 바꾼 상태를 덮지 않는다).
 pub fn rollback(
+    t: &Train,
     s3: &S3,
     src: &Source,
     to: &str,
@@ -761,7 +886,8 @@ pub fn rollback(
     pubkey: &str,
     base_url: Option<&str>,
 ) -> Res<()> {
-    let cur = s3.get(LATEST)?;
+    let latest = t.latest();
+    let cur = s3.get(&latest)?;
     let cur_v = cur.as_ref().map(|(b, _)| {
         serde_json::from_slice::<Value>(b)
             .ok()
@@ -778,36 +904,36 @@ pub fn rollback(
     }
     if to == "none" {
         if cur.is_some() {
-            s3.delete(LATEST)?;
+            s3.delete(&latest)?;
         }
-        if s3.get(LATEST)?.is_some() {
+        if s3.get(&latest)?.is_some() {
             return fail("latest.json을 지웠는데 아직 있다");
         }
         println!("rollback: latest.json 없음(첫 릴리스 전 상태)");
         return Ok(());
     }
-    verify(src, to, pubkey, base_url, false).map_err(|f| crate::cli::Fail {
+    verify(t, src, to, pubkey, base_url, false).map_err(|f| crate::cli::Fail {
         code: f.code,
         msg: format!("되돌릴 버전 {to}의 객체 확인 실패: {}", f.msg),
     })?;
     let target = s3
-        .get(&key(to, "manifest.json"))?
-        .ok_or_else(|| check(format!("releases/{to}/manifest.json이 없다")))?
+        .get(&t.key(to, "manifest.json"))?
+        .ok_or_else(|| check(format!("{}이 없다", t.key(to, "manifest.json"))))?
         .0;
     match &cur {
         Some((b, _)) if *b == target => println!("rollback: 이미 {to}"),
         Some((_, etag)) => {
-            if let Put::Precondition = s3.put_if_match(LATEST, &target, etag)? {
+            if let Put::Precondition = s3.put_if_match(&latest, &target, etag)? {
                 return fail("latest.json이 읽은 뒤에 바뀌었다(CAS 실패)");
             }
         }
         None => {
-            if let Put::Precondition = s3.put_new(LATEST, &target)? {
+            if let Put::Precondition = s3.put_new(&latest, &target)? {
                 return fail("latest.json이 읽은 뒤에 생겼다(CAS 실패)");
             }
         }
     }
-    verify(src, to, pubkey, base_url, true)?;
+    verify(t, src, to, pubkey, base_url, true)?;
     println!("rollback: latest.json = {to}");
     Ok(())
 }
@@ -822,7 +948,8 @@ mod tests {
         let d = std::env::temp_dir().join(format!("xtask-notes-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let items: Vec<Item> = manifest::expected()
+        let items: Vec<Item> = manifest::MAIN
+            .expected()
             .unwrap()
             .into_iter()
             .map(|e| Item {

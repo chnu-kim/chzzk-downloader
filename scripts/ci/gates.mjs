@@ -527,7 +527,7 @@ export const GATES = {
     steps: [{ cmd: ['node', S('release.mjs'), 'xtask'] }],
   },
   'release-stage': {
-    desc: '받은 3 OS 릴리스 산출물(target/ci/release-in)로 publish → verify를 가짜 S3에(임시 키, 시크릿·환경 없음). 리허설은 여기서 끝난다(업로드 경계)',
+    desc: '받은 배포 줄(RELEASE_TRAIN)의 릴리스 산출물(target/ci/release-in)로 publish → verify를 가짜 S3에(임시 키, 시크릿·환경 없음). 리허설은 여기서 끝난다(업로드 경계)',
     steps: [{ cmd: ['node', S('release.mjs'), 'stage'] }],
   },
   'release-preflight': {
@@ -710,13 +710,14 @@ export const AREAS = [...SKIP_AREAS, ...Object.keys(AREA_ONLY)];
 // 허용한다. 영역 안의 키 순서가 그 영역 guard 절의 작업 순서다(절 순서는 AREAS, parity ciOkGuard).
 export const CODE_GATED_JOBS = {
   supply: 'app', rust: 'app', frontend: 'frontend', worker: 'worker', 'tauri-clippy': 'app',
-  tauri: 'app', macos: 'app', coverage: 'app', 'bundle-linux': 'app', 'smoke-install-linux': 'app', 'bundle-windows': 'installer',
+  tauri: 'app', coverage: 'app', 'bundle-linux': 'app', 'smoke-install-linux': 'app', 'bundle-windows': 'installer',
 };
 
 // pull_request에서는 돌지 않는 작업(ci.yml 작업 id, `if: github.event_name != 'pull_request'`). push(master)·dispatch에서
 // 돈다. ci-ok는 pull_request에서만 이 작업들의 skipped를 허용한다. Linux 릴리스 번들·설치 스모크는 PR에서도 돈다(CODE_GATED_JOBS,
 // 리뷰 G6: 릴리스 빌드를 깨는 PR이 녹색으로 머지되지 않게). macOS는 push master에서만, Windows(bundle-windows)는 installer 영역 PR에서도 돈다.
-export const MASTER_ONLY_JOBS = ['bundle'];
+// 지금은 없다: macOS 번들은 관찰 작업으로 옮겼다(아래 OBSERVED_JOBS, cicd.md 구현 중 변경 143).
+export const MASTER_ONLY_JOBS = [];
 
 // D14 관찰 중인 작업(docs/design/cicd.md §1 D14, 구현 중 변경 36). 결정적이라고 설계했어도 러너 환경 요인은 실측으로만
 // 드러나므로 2주 동안 ci-ok에 넣지 않고 지켜본다. 값은 작업 if 종류: 영역 이름(`areaIf`) 또는 'master'(`MASTER_IF`)다.
@@ -731,4 +732,7 @@ export const MASTER_ONLY_JOBS = ['bundle'];
 //     기준선이 생기기 전 첫 실행은 실패하는 것이 정상이다(artifact를 shots.mjs --accept로 받아 커밋한다).
 //   - design-worker(governance.md §2.6b)는 디자인 단계 (e)(첫 기준선 커밋) 머지 뒤 첫 master 녹색 실행부터 14일 관찰한다.
 //     기준선은 design-worker-actual을 `shots.mjs --accept <run id> --target worker`로 받는다.
-export const OBSERVED_JOBS = { 'e2e-web': 'app', 'e2e-native': 'app', 'e2e-native-windows': 'app', 'worker-e2e': 'worker', 'design-shots': 'app', 'design-worker': 'worker' };
+//   - macos·bundle(cicd.md 구현 중 변경 143, 사용자 결정 2026-12-29)은 관찰이 아니라 분리다: GitHub의 Apple 칩 러너가 모자라 시작도 못 하고
+//     취소되는 일이 잦아 병합과 Windows·Linux 배포를 막지 않게 뺐다. 편입 예정일이 없다. 맥 배포는 release.yml build-mac이 같은
+//     검사를 통과해야만 나간다.
+export const OBSERVED_JOBS = { 'e2e-web': 'app', 'e2e-native': 'app', 'e2e-native-windows': 'app', 'worker-e2e': 'worker', 'design-shots': 'app', 'design-worker': 'worker', macos: 'app', bundle: 'master' };

@@ -13,14 +13,16 @@ use std::time::{Duration, Instant, SystemTime};
 
 use chzzk_core::{ContentRef, DownloadOutcome, PlaybackKind, ReadTags, TimeRange};
 use chzzk_shell::app::Reveal;
+use chzzk_shell::chat::ChatPhase;
+use chzzk_shell::dto::OnExisting;
 use chzzk_shell::dto::{EnqueueRequest, JobEvent, JobStatus, LibraryFileState, RelinkResultDto};
 use chzzk_shell::dto::{ScanResultDto, TimeRangeDto};
-use chzzk_shell::library::{LIBRARY_VERSION, LibraryRecord, Origin};
+use chzzk_shell::library::{LIBRARY_VERSION, LibraryRecord, LiveInfo, Origin};
 use chzzk_shell::library_files::{
     Disk, Entries, FileProbe, FileStat, LibraryFiles, Limits, MAX_FILE_CHECKS,
 };
 use chzzk_shell::{ErrorCode, JobId};
-use common::fake::{FakeBackend, Script};
+use common::fake::{ChatScript, FakeBackend, Script};
 use common::harness::{Harness, request, until};
 use tempfile::TempDir;
 
@@ -441,6 +443,18 @@ async fn a_drive_unplugged_during_the_check_is_not_a_missing_file() {
     assert_eq!(lab.state(1), LibraryFileState::DriveMissing);
 }
 
+/// 드라이브가 있는지조차 볼 수 없으면(권한) 파일이 없다고도 드라이브가 빠졌다고도 하지 않는다.
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_drive_is_unknown() {
+    let body = video(1, "제목", 0);
+    let lab = Lab::with(LIMITS, [record(1, drive('P').join("a.mp4"), body.len())]);
+    put(&lab.plug('P').join("a.mp4"), &body);
+    lab.probe.denied.lock().unwrap().insert(drive('P'));
+    assert_eq!(lab.state(1), LibraryFileState::Unknown);
+    lab.probe.denied.lock().unwrap().clear();
+    assert_eq!(lab.state(1), LibraryFileState::Present);
+}
+
 /// Linux는 드라이브를 빼도 마운트 폴더가 빈 채 남을 수 있다.
 #[cfg(target_os = "linux")]
 #[tokio::test(start_paused = true)]
@@ -843,6 +857,92 @@ async fn relink_rejects_what_is_not_a_file() {
     assert_eq!(code(1, "a.mp4"), ErrorCode::InvalidInput);
 }
 
+/// 있는 파일인데 열 수 없으면 없는 파일이라고 하지 않고, 기록은 그대로다.
+#[tokio::test(start_paused = true)]
+async fn relink_tells_an_unreadable_file_from_a_missing_one() {
+    let t = TempDir::new().unwrap();
+    let lab = Lab::with(LIMITS, [record(1, t.path().join("옛.mp4"), 1)]);
+    let picked = t.path().join("a.mp4");
+    put(&picked, &video(1, "제목", 0));
+    lab.probe.denied.lock().unwrap().insert(picked.clone());
+    let e = lab.files.relink(1, &picked).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Io);
+    assert_eq!(lab.records()[0].output, t.path().join("옛.mp4"));
+}
+
+/// 고른 파일을 읽는 사이 그 기록을 지웠다(아직 되돌릴 수 있다). 지운 기록을 잇지 않고, 되돌리면 전 그대로다.
+#[tokio::test(start_paused = true)]
+async fn relink_does_not_revive_a_record_removed_meanwhile() {
+    let t = TempDir::new().unwrap();
+    let lab = Lab::with(LIMITS, [record(1, t.path().join("옛.mp4"), 1)]);
+    let picked = t.path().join("a.mp4");
+    put(&picked, &video(1, "제목", 0));
+    lab.probe.stick(&picked);
+    let e = std::thread::scope(|s| {
+        let relink = s.spawn(|| lab.files.relink(1, &picked));
+        while lab.probe.waiting() == 0 {
+            std::thread::yield_now();
+        }
+        lab.h.mgr.library().unwrap().hold(1).unwrap();
+        lab.probe.release();
+        relink.join().unwrap().unwrap_err()
+    });
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    lab.h.mgr.library().unwrap().undo(1);
+    assert_eq!(lab.records()[0].output, t.path().join("옛.mp4"));
+}
+
+/// 고른 파일을 읽는 사이 새로 받은 영상이 그 자리에 저장됐다. 한 파일을 두 기록이 갖지 않는다.
+#[tokio::test(start_paused = true)]
+async fn relink_does_not_share_a_file_saved_meanwhile() {
+    let lab = Lab::new(LIMITS);
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    std::fs::remove_file(lab.h.output("a")).unwrap();
+    let id = lab.records()[0].id;
+    let picked = lab.h.output("b");
+    put(&picked, &video(1, "제목", 5));
+    lab.probe.stick(&picked);
+    let (files, path) = (lab.files.clone(), picked.clone());
+    let relink = std::thread::spawn(move || files.relink(id, &path));
+    while lab.probe.waiting() == 0 {
+        std::thread::yield_now();
+    }
+    let mut req = request("b");
+    req.on_existing = OnExisting::Overwrite;
+    lab.download(req, &video(1, "제목", 9)).await;
+    lab.probe.release();
+    assert_eq!(relink.join().unwrap().unwrap(), RelinkResultDto::Taken);
+    let owners = lab.records().iter().filter(|r| r.output == picked).count();
+    assert_eq!(owners, 1);
+}
+
+/// 받다 만 채팅은 작업의 파일 자리 옆에 있다. 작업까지 옮기면 이어받을 채팅을 잃으므로 기록만 옮긴다.
+#[tokio::test(start_paused = true)]
+async fn relink_leaves_a_job_whose_chat_is_unfinished() {
+    let lab = Lab::new(LIMITS);
+    let out = lab.h.output("a");
+    lab.h
+        .fake
+        .chat_for(out.clone(), ChatScript::new().part(3).wait_cancel());
+    let mut req = request("a");
+    req.save_chat = true;
+    let job = lab.download(req, &video(1, "제목", 0)).await;
+    let phase = || lab.h.job(job).chat.map(|c| c.phase);
+    let moved = lab.dir().join("b.mp4");
+    put(&moved, &video(1, "제목", 5));
+    let id = lab.records()[0].id;
+    until("채팅 받는 중", || phase() == Some(ChatPhase::Running)).await;
+    for paused in [false, true] {
+        if paused {
+            lab.h.mgr.pause_chat(job).unwrap();
+            until("채팅 멈춤", || phase() == Some(ChatPhase::Paused)).await;
+        }
+        assert_eq!(lab.files.relink(id, &moved).unwrap(), linked(0));
+        assert_eq!(lab.records()[0].output, moved);
+        assert_eq!(lab.h.job(job).output, out.to_string_lossy(), "{paused}");
+    }
+}
+
 // ----- 함께 찾기 -----
 
 /// 하나를 이으면 같은 폴더로 함께 옮긴 다른 파일도 잇는다. 하나로 정해지지 않는 것은 그대로 둔다.
@@ -998,6 +1098,38 @@ async fn finding_others_gives_up_on_a_stuck_folder() {
     assert_eq!(lab.files.relink(1, &picked).unwrap(), linked(0));
     assert!(start.elapsed() < LONG);
     assert_eq!(lab.records()[0].output, picked);
+}
+
+/// 고른 파일은 이었는데 그 폴더의 목록을 볼 수 없거나 옆 파일 하나를 열 수 없다. 볼 수 있는 것까지만 잇고 실패로 끝내지 않는다.
+#[tokio::test(start_paused = true)]
+async fn finding_others_skips_what_it_cannot_read() {
+    let t = TempDir::new().unwrap();
+    let old = |n: &str| t.path().join("옛").join(n);
+    let new = |n: &str| t.path().join("새").join(n);
+    for n in 1..=3 {
+        put(&new(&format!("{n}.mp4")), &video(n, "제목", 0));
+    }
+    let lab = Lab::with(
+        LIMITS,
+        (1..=3).map(|n| record(n, old(&format!("{n}.mp4")), 1)),
+    );
+    {
+        let mut denied = lab.probe.denied.lock().unwrap();
+        denied.insert(t.path().join("새"));
+        denied.insert(new("2.mp4"));
+    }
+    assert_eq!(lab.files.relink(1, &new("1.mp4")).unwrap(), linked(0));
+    assert_eq!(lab.records()[0].output, new("1.mp4"));
+
+    // 폴더는 보이고 파일 하나만 막혔다
+    lab.probe
+        .denied
+        .lock()
+        .unwrap()
+        .remove(&t.path().join("새"));
+    let again = LibraryRecord::clone(&lab.records()[1]);
+    assert_eq!(lab.files.relink(3, &new("3.mp4")).unwrap(), linked(0));
+    assert_eq!(*lab.records()[1], again, "열지 못한 파일은 잇지 않는다");
 }
 
 // ----- 폴더에서 찾기 -----
@@ -1288,6 +1420,18 @@ async fn scan_stops_at_its_limits() {
     assert_eq!((got.linked, got.truncated), (4, true));
 }
 
+/// 아래 폴더 하나를 열 수 없어도 나머지는 찾는다.
+#[tokio::test(start_paused = true)]
+async fn scan_skips_a_folder_it_cannot_open() {
+    let lab = Lab::new(LIMITS);
+    let dir = lab.dir();
+    put(&dir.join("a.mp4"), &video(1, "제목", 0));
+    put(&dir.join("막힘/b.mp4"), &video(2, "제목", 0));
+    put(&dir.join("아래/c.mp4"), &video(3, "제목", 0));
+    lab.probe.denied.lock().unwrap().insert(dir.join("막힘"));
+    assert_eq!(lab.scan(&dir), found(2, 0, 0));
+}
+
 /// 숨김 폴더와 링크는 들어가지 않는다. 자기를 가리키는 링크에서도 끝난다.
 #[tokio::test(start_paused = true)]
 async fn scan_skips_hidden_folders_and_links() {
@@ -1438,6 +1582,29 @@ async fn redownload_replaces_a_found_record() {
     let records = lab.records();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].origin, Origin::Downloaded);
+}
+
+/// 화면은 녹화한 기록에서 어느 방송인지, 언제 시작했고 왜 끝났는지를 본다.
+#[test]
+fn recordings_carry_their_broadcast() {
+    use chzzk_shell::dto::{LibraryLiveDto, LibraryOriginDto, LibraryRecordDto};
+    let live = LiveInfo {
+        live_id: Some(7),
+        started_at: Some(1_767_322_800),
+        end: None,
+    };
+    let r = LibraryRecord {
+        live: Some(live),
+        ..recording("a.mp4", 1)
+    };
+    let dto = LibraryRecordDto::from(&r);
+    assert_eq!(dto.origin, LibraryOriginDto::Recorded);
+    let want = LibraryLiveDto {
+        live_id: Some(7),
+        started_at: Some(1_767_322_800),
+        end: None,
+    };
+    assert_eq!(dto.live, Some(want));
 }
 
 /// 로그에 찍혀도 무엇을 어디에 받았는지 드러나지 않는다.

@@ -113,7 +113,12 @@ impl Env {
 
     /// 쿠키를 켠 앱. 이 시험의 어떤 요청에도 쿠키가 없어야 한다(`assert_no_cookie`).
     fn open(&self) -> App {
-        let base = Url::parse(&self.api.uri()).unwrap();
+        self.open_at(&self.api.uri())
+    }
+
+    /// 치지직 주소가 `api`인 앱.
+    fn open_at(&self, api: &str) -> App {
+        let base = Url::parse(api).unwrap();
         let app = App::open_with_auth(
             paths(self.root()),
             ClientConfig {
@@ -863,7 +868,7 @@ const POSTED: &str = "2026-01-02 15:00:00";
 const OLD_NO: u64 = 9000099;
 const NEW_NO: u64 = 9000101;
 
-/// 목록의 영상 하나: 번호, 올라온 때, 길이(초).
+/// 목록의 영상 하나: 번호, 올라온 때(글이나 밀리초), 길이(초).
 type Listed = (u64, &'static str, u32);
 
 fn old_video(id: u64) -> LibraryRecord {
@@ -941,7 +946,7 @@ impl Linking {
                 let mut v = one.clone();
                 v["videoNo"] = (*no).into();
                 v["publishDate"] = (*posted).into();
-                v["publishDateAt"] = serde_json::Value::Null;
+                v["publishDateAt"] = posted.parse::<u64>().ok().into();
                 v["duration"] = (*secs).into();
                 v
             })
@@ -1132,6 +1137,48 @@ async fn links_after_a_failed_lookup_recovers() {
     l.started(9000102, POSTED).await;
     assert_eq!((l.link().await, l.linked()), (1, vec![Some(NEW_NO)]));
     assert_eq!(l.asked().await, [NEW_NO, 9000102, 9000102]);
+}
+
+/// 연결이 끊겼으면 남은 영상을 하나씩 묻지 않고 그친다. 다시 연결되면 잇는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linking_stops_asking_when_offline() {
+    let list = [(NEW_NO, POSTED, 3600), (9000102, POSTED, 3600)];
+    let l = Linking::new(&[old_video(1)], &list).await;
+    // 받자마자 끊는 서버
+    let cut = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", cut.local_addr().unwrap());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    tokio::spawn(async move {
+        while let Ok((s, _)) = cut.accept().await {
+            count.fetch_add(1, Ordering::SeqCst);
+            drop(s);
+        }
+    });
+    let Linking { e, app } = l;
+    drop(app);
+    let app = e.open_at(&at);
+    let l = Linking { e, app };
+    assert_eq!((l.link().await, l.linked()), (0, vec![None]));
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "둘째 영상은 묻지 않는다");
+
+    let Linking { e, app } = l;
+    drop(app);
+    let app = e.open();
+    let l = Linking { e, app };
+    l.started(NEW_NO, START).await;
+    l.started(9000102, POSTED).await;
+    assert_eq!((l.link().await, l.linked()), (1, vec![Some(NEW_NO)]));
+}
+
+/// 올라온 때는 글보다 밀리초 값이 먼저다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn links_by_the_posted_timestamp() {
+    // 2026-01-02 15:00:00(한국 시간)
+    let list = [(NEW_NO, "1767333600000", 3600)];
+    let l = Linking::new(&[old_video(1)], &list).await;
+    l.started(NEW_NO, START).await;
+    assert_eq!((l.link().await, l.linked()), (1, vec![Some(NEW_NO)]));
 }
 
 /// 폴더에서 찾아 채널을 모르는 기록은 번호가 목록에 있으면 이 채널의 것이 된다. 묻지 않고, 센 수에도 넣지 않는다.

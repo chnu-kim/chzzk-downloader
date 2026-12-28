@@ -903,3 +903,32 @@ async fn tick_commands_reach_settings_and_manager() {
         ErrorCode::JobNotFound
     );
 }
+
+/// [치지직에서 보기]는 영상과 클립의 공개 주소만 연다. 웹뷰가 보낸 클립 번호로 다른 주소를 만들 수 없다.
+#[test]
+fn content_pages_are_public_addresses_only() {
+    use chzzk_shell::app::content_page_url;
+    let clip = |id: &str| ContentRef::Clip { clip_id: id.into() };
+    let video = ContentRef::Video { video_no: 9000001 };
+    assert_eq!(
+        content_page_url(&video).unwrap(),
+        "https://chzzk.naver.com/video/9000001"
+    );
+    assert_eq!(
+        content_page_url(&clip("Ab_c-9")).unwrap(),
+        "https://chzzk.naver.com/clips/Ab_c-9"
+    );
+    let live = ContentRef::Live {
+        channel_id: "000000000000000000000000000000e5".into(),
+    };
+    for bad in [
+        live,
+        clip("../video/1"),
+        clip("a?next=//example.invalid"),
+        clip("a#b"),
+        clip(""),
+    ] {
+        let e = content_page_url(&bad).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{bad:?}");
+    }
+}

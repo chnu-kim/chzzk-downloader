@@ -1175,6 +1175,16 @@ fn read_tags_rejects_broken_boxes() {
     }
 }
 
+/// 제목 칸의 `data`가 머리보다 짧으면 깨진 파일이다: 빈 제목으로 읽어 다른 영상으로 넘기지 않는다.
+#[test]
+fn read_tags_rejects_a_short_data_atom() {
+    let name = put(b"\xa9nam", &put(b"data", &[0, 0, 0, 1]));
+    let mut meta = vec![0u8; 4];
+    meta.extend_from_slice(&put(b"ilst", &name));
+    let moov = [mvhd_secs(3), put(b"udta", &put(b"meta", &meta))].concat();
+    assert!(matches!(read(&put(b"moov", &moov)), Err(Fail::Bad(_))));
+}
+
 /// 태그를 넣지 않은 파일은 `None`이다(정보 넣기를 끈 파일).
 #[test]
 fn read_tags_none_without_udta() {
@@ -1198,6 +1208,11 @@ fn read_duration_does_not_need_tags() {
     let odd = [mvhd_secs(3), put(b"udta", &vec![0u8; (4 << 20) + 1])].concat();
     assert_eq!(duration(&put(b"moov", &odd)).unwrap(), Some(3.0));
     assert_eq!(duration(&put(b"moov", &mvhd_secs(0))).unwrap(), None);
+    // 길이 상자가 맨 앞이 아니어도, 아예 없어도 된다
+    let late = [put(b"free", &[0u8; 8]), mvhd_secs(4)].concat();
+    assert_eq!(duration(&put(b"moov", &late)).unwrap(), Some(4.0));
+    let none = put(b"free", &[0u8; 8]);
+    assert_eq!(duration(&put(b"moov", &none)).unwrap(), None);
     assert_eq!(duration(&put(b"moov", &[])).unwrap(), None);
     for broken in [&b"not an mp4 file at all"[..], &[]] {
         let e = duration(broken).unwrap_err();

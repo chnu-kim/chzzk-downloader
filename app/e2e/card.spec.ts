@@ -370,23 +370,29 @@ test.describe('고정 줄(DC-34)', () => {
   }
 
   for (const name of BLOCKED) {
-    test(`T34.4 ${name}(720×520): 바닥 이유 요소 하나, 보이고, 막힌 바닥 단추가 모두 그 id를 가리킨다`, async ({ app }) => {
+    test(`T34.4 ${name}(720×520): 까닭은 알림이나 바닥 한 곳에서만 보이고, 막힌 바닥 단추가 그 글을 가리킨다`, async ({ app }) => {
       await openWindow(app, name, W720);
       const r = await app.page.evaluate(() => {
         const footer = document.querySelector('.download-foot')!;
-        const reasons = [...document.querySelectorAll('.download-status')];
+        const status = footer.querySelector('.download-status')!;
         const blocked = [...footer.querySelectorAll('button[aria-disabled="true"]')];
-        const reason = reasons[0]?.getBoundingClientRect();
+        const reason = document.getElementById(blocked[0]?.getAttribute('aria-describedby') ?? '');
+        const text = reason?.textContent?.trim() ?? '';
+        const seen = (e: Element) => {
+          const r = e.getBoundingClientRect();
+          const side = document.querySelector('.download-side')!.getBoundingClientRect();
+          const [top, bottom] = footer.contains(e) ? [0, window.innerHeight] : [side.top - 1, side.bottom + 1];
+          return r.height > 0 && r.top >= top && r.bottom <= bottom;
+        };
         return {
-          reasons: reasons.length,
-          inFooter: reasons.every((e) => footer.contains(e)),
-          text: !!reasons[0]?.textContent?.trim(),
           blocked: blocked.length,
-          described: blocked.every((b) => (b.getAttribute('aria-describedby') ?? '').split(/\s+/).includes(reasons[0].id)),
-          visible: !!reason && reason.height > 0 && reason.bottom <= window.innerHeight && reason.top >= 0,
+          text: text !== '',
+          visible: !!reason && seen(reason),
+          once: [...document.querySelectorAll('.download p, .download span')].filter((e) => e.textContent?.trim() === text && seen(e)).length,
+          foot: reason === status ? status.textContent?.trim() === text : status.textContent === '',
         };
       });
-      expect(r).toEqual({ reasons: 1, inFooter: true, text: true, blocked: 1, described: true, visible: true });
+      expect(r).toEqual({ blocked: 1, text: true, visible: true, once: 1, foot: true });
     });
   }
 });
@@ -469,15 +475,16 @@ test.describe('영상 자리(DC-37)', () => {
 });
 
 test.describe('막힌 창(DC-39)', () => {
-  test('T39.1 watch-denied: 소유권 알림 하나·재생 단추와 거부 알림 0·[다운로드]는 바닥의 보이는 이유', async ({ app }) => {
+  test('T39.1 watch-denied: 소유권 알림 하나·재생 단추와 거부 알림 0·[다운로드]의 설명은 그 제목', async ({ app }) => {
     await openWindow(app, 'watch-denied', W1366);
     const { page } = app;
     const w = windowOf(page);
     await expect(w.locator('.ownership .notice')).toHaveCount(1);
     await expect(w.locator('.notice')).toHaveCount(1);
     await expect(w.locator('.download-play')).toHaveCount(0);
-    const reason = w.locator('.download-status');
+    const reason = w.locator('.ownership .notice-title');
     await expect(reason).toBeVisible();
+    await expect(w.locator('.download-status')).toHaveText('');
     await expect(goOf(page)).toHaveAccessibleDescription((await reason.textContent())!.trim());
     for (const el of [qualityOf(page), folderOf(page), whenOf(page), nameRowOf(page), ...(await w.getByRole('radio').all())]) await expect(el).toBeDisabled();
   });

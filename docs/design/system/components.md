@@ -393,7 +393,7 @@ type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HT
 
 | rest | hover | pressed | focus-visible | `aria-disabled="true"` | tone danger |
 |---|---|---|---|---|---|
-| 면 투명, 글자 `--fg`, 아이콘 `--fg-muted` | `--surface-2` | `--surface-pressed` | 전역 outline + `--surface-2`(패딩 6 = 링 2 + offset 2 + 여유 2라 이웃을 덮지 않는다, `A-PRIM-M1`) | 글자·아이콘 `--fg-disabled`, 포커스 가능, 실행 안 함(`A-PRIM-X4`: `disabled` 속성 금지) | 글자 `--danger-ink`, hover `--surface-2`, pressed `--danger-soft` |
+| 면 투명, 글자 `--fg`, 아이콘 `--fg-muted` | `--surface-2` | `--surface-pressed` | 안쪽 링(`outline-offset: -2px`) + `--surface-2`. 채널 묶음이 스크롤되어 바깥에 그린 링은 잘린다(patterns.md F-11) | 글자·아이콘 `--fg-disabled`, 포커스 가능, 실행 안 함(`A-PRIM-X4`: `disabled` 속성 금지) | 글자 `--danger-ink`, hover `--surface-2`, pressed `--danger-soft` |
 
 **치수**: 항목 높이 `--control-h` 28, 패딩 `0 var(--space-12)`, gap `--space-8`, 반경 `--radius-control`(오버레이 12 − 패딩 6 = 6 동심). 패널은 트리거 아래 `--space-4` 띄워 오른쪽 정렬, 창 밖으로 나가면 위로 뒤집는다(JS 측정, M3). 등장 `opacity` + `translateY(var(--space-4)→0)` `--motion-base var(--ease-out)`, 퇴장 없음(즉시). `z-index: var(--z-menu)`(주인 1개).
 
@@ -460,6 +460,7 @@ type NoticeProps = {
   tone?: 'info' | 'success' | 'warning' | 'danger';   // 기본 info. neutral·icon prop은 없다(ADR-0056)
   glyph?: 'folder';                                   // tone=info일 때만(타입). 폴더에서 찾기 제안 하나(ADR-0809)
   title?: string;                                     // 있으면 600 한 줄. 한 문장 안내는 title 없이 children만(C4)
+  titleId?: string;                                   // 제목 요소의 id. 막힌 단추의 aria-describedby가 이 제목을 가리킬 때만
   children: Snippet;                                  // 본문
   actions?: NoticeAction[];                           // ≤ 3, 전부 Button secondary sm(C6·C7 통일)
   onclose?: () => void;                               // inline·banner·toast(타입). 있으면 IconButton x sm. row에는 없다
@@ -855,6 +856,7 @@ Worker: 없음.
 - `{#if}`로 그리면 열린 것이다. 닫히면 `opener`로, 그것이 없거나 초점을 받지 못하면 `returnFocus`로 간다. 바깥을 눌러서는 닫히지 않는다.
 - 대기열(§2.10)에는 `card`만 선다. `normal`·`wide`는 서지 않아 덮어쓰기(D7)·닫기 확인(D1)이 그 위에 뜬다. `card`는 대화상자가 기다리면 `onclose('yield')`로 자리를 내준다.
 - 창이 낮으면 `media`부터 줄고, 그다음 본문이 스크롤된다. 바닥 줄은 늘 보인다.
+- 다운로드 창과 안내 카드의 아래 두 단추는 폭이 반반이고 높이 `--control-h-lg`, 글자는 기본 단추(`md`) 그대로다. `lg`를 쓰지 않는다: 보조 단추까지 굵어진다.
 
 Worker: 없음.
 
@@ -898,6 +900,8 @@ Worker: 없음.
 
 - **손잡이**는 `role="slider"`이고 보이는 몸통(`--timeline-handle-w`)보다 상자가 넓다(`--hit-min` 이상). 두 손잡이가 붙어도 서로 덮지 않게 바깥쪽으로 더 넓고, 초점 링은 몸통에 그린다. 확대해서 화면 밖에 있으면 가장자리에 흐리게 남고 누르면 그쪽을 보인다.
 - **넣은 구간**(받은 기록과 목록의 작업)은 트랙에 빗금으로 보인다. 장식이라 읽지 않는다: 글은 받은 것 줄에 있다.
+- **단추 줄**은 아래에 더 있을 때만 위에 구분선(`--separator`)을 둔다. 바탕(`--raised`)은 한 칸일 때만 칠한다: 두 칸에서 칠하면 어두운 화면에서 창 안쪽 테두리를 덮는다.
+- 앱이 바꾼 이름의 줄을 다시 열면 칸에는 줄에 보이던 이름이 있다. 고치지 않고 닫으면 처음 적은 이름이 남는다.
 - 시각 칸이 비면 그쪽 끝이고 화면에는 그 시각을 보인다. 틀린 값은 칸을 떠나거나 Enter를 누른 뒤에 말한다.
 - 키는 `EDITOR_KEYS`(재생·5초·찍기·확대)다. 글자 칸에서는 찍기 키가 글자다.
 - 보는 동안 조작 줄은 `CONTROLS_IDLE_MS` 뒤에 흐려지고, 포인터나 초점이 오면 돌아온다.

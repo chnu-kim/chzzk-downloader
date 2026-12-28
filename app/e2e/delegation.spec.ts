@@ -82,9 +82,9 @@ test('D2 남의 영상은 막히고, 맡은 채널이 된 뒤 [다시 불러오�
   await expect(card.getByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeVisible();
   const download = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(download).toHaveAttribute('aria-disabled', 'true');
-  // [다운로드]의 설명은 바닥 줄 이유 한 줄이다(DC-34). 막힌 창의 고르는 줄은 모두 꺼진다
+  // [다운로드]의 설명은 알림의 제목이다. 제목이 보이니 바닥에는 겹쳐 적지 않는다. 막힌 창의 고르는 줄은 모두 꺼진다
   await expect(download).toHaveAccessibleDescription(why.title);
-  await expect(card.locator('.download-status')).toHaveText(why.title);
+  await expect(card.locator('.download-status')).toHaveText('');
   const rows = card.locator('.setting button');
   await expect(rows).toHaveCount(4);
   for (const row of await rows.all()) await expect(row).toBeDisabled();

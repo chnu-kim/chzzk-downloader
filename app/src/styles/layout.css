@@ -75,6 +75,10 @@
   .download-side {
     overflow: visible;
   }
+  /* 글이 뒤로 지나간다 */
+  .download-foot {
+    background: var(--raised);
+  }
   .download-video {
     aspect-ratio: 16 / 9;
     flex: none;
@@ -313,6 +317,9 @@
 }
 :root[data-text-scale="x-large"] .download-side {
   overflow: visible;
+}
+:root[data-text-scale="x-large"] .download-foot {
+  background: var(--raised);
 }
 :root[data-text-scale="x-large"] .download-video {
   aspect-ratio: 16 / 9;

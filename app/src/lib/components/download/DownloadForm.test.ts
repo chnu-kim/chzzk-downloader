@@ -208,6 +208,7 @@ describe('파일 이름', () => {
     expect(nameArea()).toBeInTheDocument();
     expect(nameArea()).toHaveAccessibleDescription(expect.stringContaining(t('filename.empty.help')));
     blocked(btn, t('filename.empty.help'));
+    expect(status()).toBe('');
     await user.click(btn);
     await user.keyboard('{Control>}{Enter}{/Control}');
     expect(d.enqueued()).toEqual([]);
@@ -326,7 +327,7 @@ describe('같은 이름과 받다 만 파일', () => {
     const { user } = await d.openDialog();
     await screen.findByRole('radio', { name: t('conflict.overwrite') });
     blocked(d.goButton(), t('conflict.noFreeName.body'));
-    expect(status()).toBe(t('conflict.noFreeName.body'));
+    expect(status()).toBe('');
     await user.click(radio(t('conflict.overwrite')));
     expect(d.goButton()).not.toHaveAttribute('aria-disabled', 'true');
     expect(status()).toBe('');
@@ -345,6 +346,7 @@ describe('같은 이름과 받다 만 파일', () => {
     const { user } = await d.openDialog();
     const go = await screen.findByRole('button', { name: actionLabel('showInList') });
     blocked(d.goButton(), t('conflict.inQueue'));
+    expect(status()).toBe('');
     await user.click(d.goButton());
     expect(d.enqueued()).toEqual([]);
     await user.click(go);
@@ -642,7 +644,7 @@ describe('넣기 전에 다시 확인', () => {
     await d.ready();
     d.fail('resolve', 'notOwnContent');
     await user.click(d.goButton());
-    await waitFor(() => expect(status()).toBe(errorCopy(d.appError('notOwnContent'), { place: 'resolve' }).title));
+    await waitFor(() => blocked(d.goButton(), errorCopy(d.appError('notOwnContent'), { place: 'resolve' }).title));
     expect(d.enqueued()).toEqual([]);
     expect(qualityBox()).toBeDisabled();
   });
@@ -782,10 +784,11 @@ describe('다운로드할 때마다 폴더 묻기', () => {
     expect(last()).toMatchObject({ preventScroll: true, focusVisible: false });
     await d.ready();
     d.on('pick_folder', () => null);
+    const before = shown.length;
     await fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(last()).toMatchObject({ preventScroll: true, focusVisible: true }));
     // 취소는 새로 생긴 안내가 없으니 화면을 움직이지 않는다
-    expect(shown).toHaveLength(1);
+    expect(shown).toHaveLength(before);
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 
@@ -854,7 +857,8 @@ describe('오류의 다음 행동', () => {
     d.fail('check_output', 'diskFull');
     const { user } = await d.openDialog();
     const b = await screen.findByRole('button', { name: actionLabel('changeFolder') });
-    expect(status()).toBe(errorCopy(d.appError('diskFull'), { place: 'resolve' }).title);
+    blocked(d.goButton(), errorCopy(d.appError('diskFull'), { place: 'resolve' }).title);
+    expect(status()).toBe('');
     checks({});
     d.on('pick_folder', () => '/새 폴더');
     await user.click(b);
@@ -890,11 +894,12 @@ describe('소유권', () => {
     auth.status = { ...signedInAs('a1', '내 채널'), delegationsCheckedAt: 1_760_000_000 };
   });
 
-  it('내 영상이 아니면 줄은 그대로 보이되 꺼져 있고, 바닥에 까닭을 적는다', async () => {
+  it('내 영상이 아니면 줄은 그대로 보이되 꺼져 있고, 막힌 단추의 설명은 알림의 제목이다', async () => {
     const { user } = await d.openDialog(notOwn());
     expect(side().getByText(title())).toBeInTheDocument();
     for (const el of [qualityBox(), folderRow(), nameRow(), d.wholeRadio(), d.rangeRadio()]) expect(el).toBeDisabled();
     blocked(d.goButton(), title());
+    expect(status()).toBe('');
     await user.click(d.goButton());
     await user.keyboard('{Control>}{Enter}{/Control}');
     expect(d.enqueued()).toEqual([]);
@@ -927,8 +932,8 @@ describe('소유권', () => {
 
   it('확인하지 못한 영상도 막는다', async () => {
     await d.openDialog(d.fresh({ ownership: 'unknown' }));
-    expect(d.goButton()).toHaveAttribute('aria-disabled', 'true');
-    expect(status()).toBe(errorCopy(d.appError('ownershipUnknown'), { place: 'resolve' }).title);
+    blocked(d.goButton(), errorCopy(d.appError('ownershipUnknown'), { place: 'resolve' }).title);
+    expect(status()).toBe('');
   });
 
   it('관리자는 안내만 받고 넣을 수 있다', async () => {

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Phase 3b A5: 셸이 own·notOwn·unknown을 채운다(system/patterns.md §6.5). 본인 영상이 아님·확인하지 못함 둘 다
   // [받기]를 막는 이유라 warning이다(DC-16 톤 표 "막힘 = warning", 리뷰 M3 D6). 둘 다 [받기]를 막는다(`unchecked`·`own`은 그리지 않는다).
-  // 본문 id는 막힌 카드 입력 묶음(.fields)의 aria-describedby다(DC-39). 관리자의 `adminOverride`는 info 안내만 그리고 막지 않는다(worker.md 102).
+  // 제목 id는 막힌 [다운로드]의 aria-describedby다. 관리자의 `adminOverride`는 info 안내만 그리고 막지 않는다(worker.md 102).
   import type { Ownership } from '../../bindings';
   import { t } from '../../copy/ko';
   import { actionLabel, errorCopy, recheckStatus } from '../../copy/errors';
@@ -78,9 +78,8 @@
     {t(channelKnown ? 'receive.admin.otherChannel.body' : 'receive.admin.unknown.body')}
   </Notice>
 {:else if copy}
-  <Notice variant="inline" tone="warning" title={copy.title} {actions} help={noticeHelp(copy.helpId)}>
-    <!-- 막힌 카드 입력 묶음(.fields)의 aria-describedby 대상 = 본문(DC-39). [받기]는 바닥 줄 이유(DC-34)를 가리킨다 -->
-    <p id={BLOCK_REASON_ID.ownership} class="line">{copy.body}</p>
+  <Notice variant="inline" tone="warning" title={copy.title} titleId={BLOCK_REASON_ID.ownership} {actions} help={noticeHelp(copy.helpId)}>
+    <p class="line">{copy.body}</p>
     {#each copy.rows as row (row)}<p class="line">{row}</p>{/each}
     {#if ownership === 'notOwn' && !delegatedLive && checkedAt != null}
       <p class="line muted">{t('account.lastSeen', { time: whenText(checkedAt, clock.now) })}</p>

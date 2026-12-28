@@ -111,7 +111,8 @@ test('게이트가 거부하면 불러올 때와 같은 까닭으로 창 전체�
   await expect(dialogOf(app).locator('.notice.tone-warning').getByRole('status').filter({ hasText: title })).toBeVisible();
   await expect(dialogOf(app).getByRole('alert')).toHaveCount(0);
   await blocked(app);
-  await expect(status(app)).toHaveText(title);
+  await expect(go(app)).toHaveAccessibleDescription(title);
+  await expect(status(app)).toHaveText('');
   await expect(playStart(app, PLAY)).toHaveCount(0);
   await app.axe('미리보기 게이트 거부', '[role=dialog]');
 });

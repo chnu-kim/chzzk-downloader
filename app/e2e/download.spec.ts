@@ -470,6 +470,103 @@ test.describe('아주 크게 720×520', () => {
   });
 });
 
+test.describe('창 안에서 보이는 것', () => {
+  const side = (app: App) => dialog(app).locator('.download-side');
+  const foot = (app: App) => dialog(app).locator('.download-foot');
+  const same = { outputs: { [V.suggestedFileName]: { exists: true, freeFileName: `${V.suggestedFileName} (2)` } } };
+  /** 전체·오디오·구간을 모두 받아 받은 것이 세 줄이다 */
+  const had = [{}, { audioOnly: true }, { range: { startMs: 600_000, endMs: 660_000 } }].map((over, i) => libraryRecord(i + 1, { content: V.content, ...over }));
+  const openFile = (app: App) => side(app).getByRole('button', { name: t('action.openFile'), exact: true });
+  const warning = (app: App) => side(app).getByText(t('dialog.overwrite.body'), { exact: true });
+  const whole = (app: App, el: Locator) => expect.poll(() => shownRatio(app, el)).toBeGreaterThan(0.99);
+
+  for (const [width, height] of [[960, 700], [720, 520]] as const)
+    for (const [name, library] of [['받은 것 없음', []], ['받은 것 세 줄', had]] as const)
+      test(`같은 이름 알림이 생기면 [열기]까지, [덮어쓰기]를 고르면 되돌릴 수 없다는 글까지 보인다(${width}×${height}, ${name})`, async ({ app }) => {
+        await app.page.setViewportSize({ width, height });
+        await app.open({ ...scene(V), ...same, library: [...library] });
+        await openDownload(app, V.url);
+        if (library.length) {
+          await expect(side(app).getByText(t('download.hadAudio'), { exact: true })).toBeVisible();
+          await dialog(app).getByText(t('download.whole'), { exact: true }).click();
+        }
+        await enabled(app);
+        await whole(app, openFile(app));
+        await whole(app, side(app).locator('.notices .notice'));
+        await side(app).getByText(t('conflict.overwrite'), { exact: true }).click();
+        await whole(app, warning(app));
+        await expect(dialog(app).getByRole('radio', { name: t('conflict.overwrite') })).toBeFocused();
+      });
+
+  test('이름을 치는 동안 알림이 생겨도 초점과 치던 칸은 그대로 보인다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 720, height: 520 });
+    await app.open({ ...scene(V), outputs: { 겹침: { exists: true, freeFileName: '겹침 (2)' } } });
+    await openDownload(app, V.url);
+    await enabled(app);
+    await nameRow(app).click();
+    await nameArea(app).fill('겹침');
+    await whole(app, openFile(app));
+    await expect(nameArea(app)).toBeFocused();
+    await whole(app, nameArea(app));
+  });
+
+  test('아래에 더 있을 때만 단추 줄 위에 구분선이 있다', async ({ app }) => {
+    await app.open({ ...scene(V), ...same });
+    await openDownload(app, V.url);
+    await enabled(app);
+    const line = () => foot(app).evaluate((el) => getComputedStyle(el, '::before').borderTopWidth);
+    await whole(app, openFile(app));
+    await expect.poll(line).toBe('0px');
+    await side(app).evaluate((el) => (el.scrollTop = 0));
+    await expect.poll(line).toBe('1px');
+    await side(app).evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect.poll(line).toBe('0px');
+  });
+
+  test('막힌 까닭은 한 곳에서만 보인다: 알림이 보이면 바닥은 비고, 스크롤에 가려지면 바닥이 말한다', async ({ app }) => {
+    const view = resolved({ ownership: 'notOwn' });
+    await app.page.setViewportSize({ width: 720, height: 520 });
+    await app.open({ auth, ...scene(view) });
+    await openDownload(app, view.url);
+    await blocked(app);
+    const title = side(app).locator('.ownership .notice-title');
+    const why = (await title.textContent())!;
+    await whole(app, title);
+    await expect(status(app)).toHaveText('');
+    await expect(go(app)).toHaveAccessibleDescription(why);
+    await side(app).evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(status(app)).toHaveText(why);
+    await expect(go(app)).toHaveAccessibleDescription(why);
+    await side(app).evaluate((el) => (el.scrollTop = 0));
+    await expect(status(app)).toHaveText('');
+  });
+
+  test('설정 네 줄은 라벨과 값의 끝이 한 선에 선다', async ({ app }) => {
+    await app.open(scene(V));
+    await openDownload(app, V.url);
+    await enabled(app);
+    const rows = await side(app).locator('.setting').evaluateAll((all) =>
+      all.map((row) => {
+        const left = row.querySelector('.select-row-label, .rowbutton-label')!.getBoundingClientRect().left;
+        const right = row.querySelector('.select-value, .rowbutton-value')!.getBoundingClientRect().right;
+        return [left, right];
+      }),
+    );
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(row).toEqual(rows[0]);
+  });
+
+  test('두 칸에서는 단추 줄이 창의 테두리를 덮지 않고, 한 칸에서는 아래로 지나가는 글을 가린다', async ({ app }) => {
+    await app.page.emulateMedia({ colorScheme: 'dark' });
+    await app.open(scene(V));
+    await openDownload(app, V.url);
+    const face = () => foot(app).evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await face()).toBe('rgba(0, 0, 0, 0)');
+    await app.page.setViewportSize({ width: 599, height: 600 });
+    expect(await face()).not.toBe('rgba(0, 0, 0, 0)');
+  });
+});
+
 test('720×520에서 화질 줄은 접히지 않고, 빈 시각 칸의 안내 글자가 잘리지 않는다', async ({ app }) => {
   await app.page.setViewportSize({ width: 720, height: 520 });
   await app.open(scene({ ...V, meta: { ...V.meta, durationSecs: null } }));

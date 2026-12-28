@@ -97,7 +97,8 @@
   min-width: calc(100% - var(--icon-md) - var(--space-8));
 }
 
-/* 바닥: 설정이 길어 스크롤되어도 두 단추는 늘 보인다. 한 열이면 창 전체가 스크롤되고 바닥에 붙는다 */
+/* 바닥: 설정이 길어 스크롤되어도 두 단추는 늘 보인다. 한 열이면 창 전체가 스크롤되고 바닥에 붙는다.
+   바탕은 그때만 칠한다(layout.css): 두 칸에서 칠하면 창의 안쪽 테두리를 덮는다 */
 .download-foot {
   position: sticky;
   bottom: 0;
@@ -105,7 +106,13 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--gap-sibling);
   padding: 0 var(--space-20) var(--space-20);
-  background: var(--raised);
+}
+/* 아래에 더 있다 */
+.download-foot[data-more]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  border-block-start: 1px solid var(--separator);
 }
 .download-foot > .btn {
   width: 100%;

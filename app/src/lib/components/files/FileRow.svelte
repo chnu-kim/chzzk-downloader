@@ -63,20 +63,22 @@
     {#if meta}<p class="meta num">{keepSepWithPrev(meta)}</p>{/if}
   </div>
   {#if lost}
-    <Button
-      variant="ghost"
-      size="sm"
-      icon="triangle-alert"
-      class="file-alert"
-      id="{uid}-open"
-      aria-labelledby="{uid}-open {uid}-title {uid}-what"
-      bind:el={openEl}
-      onclick={() => openEl && onopen(openEl)}
-    >
-      {t(file === 'missing' ? 'file.notFound' : 'file.different')}<Icon name="chevron-right" size="sm" />
-    </Button>
+    <div class="file-state">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="triangle-alert"
+        class="file-alert"
+        id="{uid}-open"
+        aria-labelledby="{uid}-open {uid}-title {uid}-what"
+        bind:el={openEl}
+        onclick={() => openEl && onopen(openEl)}
+      >
+        {t(file === 'missing' ? 'file.notFound' : 'file.different')}<Icon name="chevron-right" size="sm" />
+      </Button>
+    </div>
   {:else if file === 'driveMissing'}
-    <p class="meta">{t('file.driveGone')}</p>
+    <p class="file-state meta">{t('file.driveGone')}</p>
   {/if}
   <div class="end">
     <span class="size num">{record.bytes === null ? '' : formatFileSize(record.bytes, sizeBaseOf(platform.os))}</span>
@@ -130,12 +132,12 @@
     gap: var(--space-12);
     margin-inline-start: auto;
   }
+  .spacer {
+    width: var(--control-h);
+  }
   .size {
     /* 52 */
     min-width: 3.25rem;
     text-align: end;
-  }
-  .spacer {
-    width: var(--control-h);
   }
 </style>

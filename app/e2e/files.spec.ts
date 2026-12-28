@@ -83,6 +83,23 @@ test('설정에 다녀오면 보던 자리에서 이어진다', async ({ app }) 
   expect(Math.abs((await scrollTop(app)) - at)).toBeLessThanOrEqual(1);
 });
 
+test('200줄 넘게 넘겨 보다가 설정에 다녀와도 보던 자리다. 홈에서 다시 들어가면 처음 200줄이다', async ({ app }) => {
+  await open(app, { library: Array.from({ length: 450 }, (_, i) => rec(1000 - i, `긴 목록 ${i + 1}`)) });
+  await expect(rows(app)).toHaveCount(200);
+  await rows(app).last().scrollIntoViewIfNeeded();
+  await expect(rows(app)).toHaveCount(400);
+  await rows(app).nth(350).scrollIntoViewIfNeeded();
+  const at = await scrollTop(app);
+  await app.page.getByRole('button', { name: t('header.settings') }).click();
+  await app.page.getByRole('button', { name: t('header.back') }).click();
+  await expect(rows(app).nth(350)).toBeInViewport();
+  expect(Math.abs((await scrollTop(app)) - at)).toBeLessThanOrEqual(1);
+  await app.page.getByRole('button', { name: t('header.back') }).click();
+  await tab(app).click();
+  await expect(rows(app)).toHaveCount(200);
+  expect(await scrollTop(app)).toBe(0);
+});
+
 test('거르기는 다녀와도 남고, 새로고침하면 처음으로 돌아간다', async ({ app }) => {
   await open(app, { library: FEW });
   await expect(rows(app)).toHaveCount(4);
@@ -244,12 +261,38 @@ const MIXED: Scenario = {
 for (const mode of ['light', 'dark', 'forced'] as const) {
   test(`접근성 위반이 없다(${mode})`, async ({ app }) => {
     await app.page.emulateMedia(mode === 'forced' ? { forcedColors: 'active' } : { colorScheme: mode });
-    await open(app, MIXED);
+    await open(app, { ...MIXED, relink: { kind: 'linked', others: 0 } });
     await expect(lost(app, 2)).toBeVisible();
     await app.axe('내 파일');
     await lost(app, 2).click();
-    await expect(windowOf(app)).toBeVisible();
-    await app.axe('파일 창');
+    const dialog = windowOf(app);
+    await expect(dialog).toBeVisible();
+    await app.axe('파일 창: 없음');
+    await dialog.getByRole('button', { name: t('file.pick') }).click();
+    await expect(dialog.getByRole('button', { name: t('action.openFile') })).toBeVisible();
+    await app.axe('파일 창: 있음');
+    await app.page.keyboard.press('Escape');
+    await search(app).fill('없는 말');
+    await expect(app.page.getByRole('heading', { name: t('files.empty.title') })).toBeVisible();
+    await app.axe('찾은 것 없음');
+  });
+}
+
+for (const [name, width, textScale] of [['폭 560', 560, 'default'], ['아주 큰 글자', 960, 'x-large']] as const) {
+  test(`${name}에서는 없는 파일의 말이 아랫줄로 내려가고, 제목과 크기는 다른 줄과 나란하다`, async ({ app }) => {
+    await app.page.setViewportSize({ width, height: 700 });
+    await open(app, { library: FEW, libraryFiles: { 2: 'missing', 3: 'driveMissing' }, settings: { textScale } });
+    await row(app, 2).scrollIntoViewIfNeeded();
+    await expect(lost(app, 2)).toBeVisible();
+    const box = async (id: number, part: string) => (await row(app, id).locator(part).first().boundingBox())!;
+    const right = (b: { x: number; width: number }) => b.x + b.width;
+    for (const [id, state] of [[2, '.file-alert'], [3, '.file-state']] as const) {
+      const [text, size, said] = [await box(id, '.text'), await box(id, '.size'), await box(id, state)];
+      expect(size.y).toBeLessThan(text.y + text.height);
+      expect(Math.abs(right(size) - right(await box(4, '.size')))).toBeLessThanOrEqual(1);
+      expect(said.y).toBeGreaterThanOrEqual(text.y + text.height);
+      expect(await row(app, id).locator('.title').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    }
   });
 }
 

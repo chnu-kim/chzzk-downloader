@@ -35,6 +35,8 @@ export class FilesStore {
   sort: FileSort = $state('finished');
   dialog: FileDialogTarget | null = $state.raw(null);
   scanning = $state(false);
+  /** 설정에 다녀오는 동안 기억하는 그린 줄 수(`key`는 그때의 거르기). 없으면 보던 자리로 스크롤을 되돌리지 못한다 */
+  drawn: { key: string; n: number } | null = null;
 
   /** 그 기록들의 파일 창을 연다 */
   openFile(ids: number[], { opener = null, returnTo = null }: { opener?: HTMLElement | null; returnTo?: (() => HTMLElement | null) | null } = {}): void {

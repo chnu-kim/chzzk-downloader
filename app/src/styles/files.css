@@ -10,6 +10,11 @@
 .file-thumb > .thumb[data-thumb] {
   border-radius: var(--radius-badge);
 }
+/* 없는 파일의 말. 좁은 창과 큰 글자에서는 아랫줄을 혼자 쓴다: 제목이 잘리거나 크기가 혼자 내려가지 않게 */
+.file-state {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .search.file-search {
   /* 220 */
   flex: 1 1 13.75rem;

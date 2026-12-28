@@ -7,6 +7,7 @@
 
 <script lang="ts">
   // 내 파일의 목록(app.md 구현 중 변경 990): 날 묶음 또는 상자 하나. 처음 200줄만 그리고 끝이 보이면 더 그린다.
+  import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import * as api from '../../api';
   import type { AppError, LibraryRecordDto } from '../../bindings';
@@ -18,6 +19,7 @@
   import { library } from '../../stores/library.svelte';
   import { platform } from '../../stores/platform.svelte';
   import { toasts } from '../../stores/toast.svelte';
+  import { ui } from '../../stores/ui.svelte';
   import Surface from '../ui/Surface.svelte';
   import FileRow from './FileRow.svelte';
 
@@ -36,10 +38,19 @@
 
   const uid = $props.id();
   let root: HTMLElement | null = $state(null);
-  let limit = $state(PAGE);
+  let key = untrack(() => listKey);
+  let limit = $state(files.drawn?.key === key ? files.drawn.n : PAGE);
   $effect.pre(() => {
-    void listKey;
+    if (listKey === key) return;
+    key = listKey;
     limit = PAGE;
+  });
+  $effect(() => () => {
+    files.drawn = { key, n: limit };
+    // 정리하는 동안 읽은 ui.view는 바뀌기 전 값이다
+    queueMicrotask(() => {
+      if (ui.view !== 'settings') files.drawn = null;
+    });
   });
 
   const groups = $derived.by(() => {

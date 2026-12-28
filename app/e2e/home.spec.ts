@@ -147,6 +147,32 @@ test('화살표로 탭과 거르기를 오가도 탭마다 보던 자리가 남�
   expect(await top(main(page))).toBeGreaterThan(0);
 });
 
+test('[내 파일]의 고른 색은 마우스를 올려도 그대로다', async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  const color = () => nav(page, 'files').evaluate((e) => getComputedStyle(e).backgroundColor);
+  await nav(page, 'files').focus();
+  await page.keyboard.press('Enter');
+  await expect(nav(page, 'files')).toHaveAttribute('aria-current', 'page');
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  const rest = await color();
+  await nav(page, 'files').hover();
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  expect(await color()).toBe(rest);
+});
+
+test('찾기 칸에 브라우저가 그린 지우기 단추가 없고, Esc로 지운다', async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  await search(page).fill('영상');
+  // 칸 끝을 눌러도 지워지지 않는다. 단추가 있으면 그 자리다
+  const box = (await search(page).boundingBox())!;
+  for (let x = 4; x <= 24; x += 4) await page.mouse.click(box.x + box.width - x, box.y + box.height / 2);
+  await expect(search(page)).toHaveValue('영상');
+  await page.keyboard.press('Escape');
+  await expect(search(page)).toHaveValue('');
+});
+
 test.describe('채널 바꾸기', () => {
   test('A → B → A: 거르기·찾는 말·스크롤은 처음으로, 탭은 그대로, 초점은 계정 단추', async ({ app }) => {
     const { page } = app;

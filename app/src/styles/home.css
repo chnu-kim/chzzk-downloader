@@ -47,6 +47,10 @@
   color: var(--accent-ink);
   font-weight: var(--weight-strong);
 }
+/* 지금 화면이라는 표시는 마우스를 올려도 남는다: 눌러서 들어오면 마우스가 그 위에 있다 */
+.topbar-nav[aria-current="page"]:hover:not(:active) {
+  background: var(--accent-soft);
+}
 /* 주소 칸: 아이콘·칸·단추가 한 상자다. 테두리와 초점 링은 상자가 진다 */
 .topbar .urlbar {
   flex-wrap: nowrap;

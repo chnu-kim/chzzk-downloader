@@ -48,4 +48,8 @@
   .field {
     padding-inline-start: calc(var(--space-8) + var(--icon-sm) + var(--space-6));
   }
+  /* 엔진이 그리는 지우기 단추는 앱의 ×와 모양이 다르고 Tab으로 닿지 않는다. 지우기는 화면의 Esc다 */
+  .field::-webkit-search-cancel-button {
+    display: none;
+  }
 </style>

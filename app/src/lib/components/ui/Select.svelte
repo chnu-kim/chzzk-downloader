@@ -334,9 +334,13 @@
   .select-wrap[data-variant='row'] > .select:focus-visible {
     outline-offset: -2px;
   }
-  /* 줄과 같은 폭이라 좁다: 꼬리말이 접히지 않게 오른쪽 여백을 줄인다 */
+  /* 줄과 같은 폭이라 좁다: 꼬리말이 접히지 않게 사이와 오른쪽 여백을 줄인다 */
   .select-wrap[data-variant='row'] .select-option {
+    gap: var(--space-4);
     padding-inline-end: var(--space-8);
+  }
+  .select-wrap[data-variant='row'] .select-detail {
+    padding-inline-start: 0;
   }
   .select-row-label {
     grid-area: 1 / 1;

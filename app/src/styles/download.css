@@ -53,6 +53,11 @@
   font-size: var(--text-title);
   font-weight: var(--weight-strong);
 }
+/* 안내 글자는 시각보다 작게: 좁은 창의 칸에서도 잘리지 않는다 */
+.field.download-time::placeholder {
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+}
 .field.download-time:hover {
   background: var(--surface-2);
 }

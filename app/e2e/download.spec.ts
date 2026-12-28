@@ -470,6 +470,35 @@ test.describe('아주 크게 720×520', () => {
   });
 });
 
+test('720×520에서 화질 줄은 접히지 않고, 빈 시각 칸의 안내 글자가 잘리지 않는다', async ({ app }) => {
+  await app.page.setViewportSize({ width: 720, height: 520 });
+  await app.open(scene({ ...V, meta: { ...V.meta, durationSecs: null } }));
+  await openDownload(app, V.url);
+  await quality(app).click();
+  const heights = await app.page.getByRole('option').evaluateAll((all) => all.map((o) => o.getBoundingClientRect().height));
+  expect(heights.length).toBeGreaterThan(1);
+  expect(new Set(heights.map(Math.round)).size).toBe(1);
+  await app.page.keyboard.press('Escape');
+  await toRange(app);
+  for (const which of ['start', 'end'] as const) {
+    // 안내 글자의 실제 폭을 같은 글꼴로 재서 칸 안쪽 폭과 견준다
+    const { text, room } = await field(app, which).evaluate((e) => {
+      const el = e as HTMLInputElement;
+      const look = getComputedStyle(el, '::placeholder');
+      const probe = document.createElement('span');
+      probe.textContent = el.placeholder;
+      Object.assign(probe.style, { position: 'fixed', whiteSpace: 'nowrap', fontFamily: look.fontFamily, fontSize: look.fontSize, fontWeight: look.fontWeight, letterSpacing: look.letterSpacing });
+      el.parentElement!.append(probe);
+      const text = probe.getBoundingClientRect().width;
+      probe.remove();
+      const box = getComputedStyle(el);
+      return { text, room: el.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight) };
+    });
+    expect(text, which).toBeGreaterThan(0);
+    expect(text, which).toBeLessThanOrEqual(room);
+  }
+});
+
 test('고대비에서 손잡이·고른 쪽·시간 막대가 보인다', async ({ app }) => {
   await app.page.emulateMedia({ forcedColors: 'active' });
   await app.open(scene(V));

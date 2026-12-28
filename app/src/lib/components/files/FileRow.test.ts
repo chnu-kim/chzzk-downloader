@@ -6,6 +6,7 @@ import type { LibraryFileState } from '../../bindings';
 import { t } from '../../copy/ko';
 import { revealLabel } from '../../platform';
 import { platform } from '../../stores/platform.svelte';
+import { ICONS } from '../ui/icons';
 import FileRow from './FileRow.svelte';
 
 const now = { y: 2026, mo: 12, d: 28, h: 12, mi: 0 };
@@ -47,6 +48,16 @@ describe('FileRow', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(text(container)).toContain(t('file.driveGone'));
     expect(text(container)).toContain(t('files.drive', { drive: 'E:' }));
+  });
+
+  it.each([
+    ['영상', base, 'image'],
+    ['클립', { ...base, content: { kind: 'clip' as const, clipId: 'c' } }, 'image'],
+    ['녹화', { ...base, origin: 'recorded' as const, content: { kind: 'live' as const, channelId: 'c' } }, 'video'],
+  ])('그림이 없는 %s 줄의 아이콘은 종류를 따른다', (_, record, icon) => {
+    const { container } = show('present', { ...record, thumb: null });
+    const drawn = [...container.querySelectorAll('[data-thumb] path')].map((p) => p.getAttribute('d'));
+    expect(drawn).toEqual([...ICONS[icon as 'image' | 'video'].paths]);
   });
 
   it('줄 자체를 눌러도 아무 일이 없다', async () => {

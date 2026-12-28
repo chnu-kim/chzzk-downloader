@@ -56,7 +56,7 @@
 </script>
 
 <li class="file" data-file={record.id} bind:this={row} {@attach see}>
-  <div class="file-thumb"><Thumb src={record.thumb} kind={kindOf(record) === 'clip' ? 'image' : 'video'} /></div>
+  <div class="file-thumb"><Thumb src={record.thumb} kind={kindOf(record) === 'recording' ? 'video' : 'image'} /></div>
   <div class="text">
     <p class="title ellipsis" id="{uid}-title" use:clipTitle>{title}</p>
     <p class="meta num" id="{uid}-what">{keepSepWithPrev(detail)}</p>

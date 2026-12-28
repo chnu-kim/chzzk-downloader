@@ -656,6 +656,39 @@ async fn open_and_reveal_judge_like_the_download_list() {
     assert_eq!(e.code, ErrorCode::FileMissing);
 }
 
+/// 다른 영상으로 바뀐 파일은 '다른 파일'로 보이므로 열지도 보여 주지도 않는다. 제때 확인하지 못하면 OS에 맡긴다.
+#[tokio::test(start_paused = true)]
+async fn open_and_reveal_refuse_another_video() {
+    let t = TempDir::new().unwrap();
+    let at = |n: &str| t.path().join(n);
+    let mut limits = LIMITS;
+    limits.path = SHORT;
+    let lab = Lab::with(
+        limits,
+        [
+            record(1, at("바뀜.mp4"), 1),
+            LibraryRecord {
+                replaced: true,
+                ..record(2, at("덮임.mp4"), 1)
+            },
+            record(3, at("커짐.mp4"), 1),
+        ],
+    );
+    put(&at("바뀜.mp4"), &video(9, "제목", 0));
+    put(&at("덮임.mp4"), &video(9, "제목", 0));
+    put(&at("커짐.mp4"), &video(3, "제목", 0));
+    for id in [1, 2] {
+        assert_eq!(lab.state(id), LibraryFileState::Different);
+        let e = lab.files.open_target(id).unwrap_err();
+        assert_eq!(e.code, ErrorCode::FileMissing, "{id}");
+        let e = lab.files.reveal_target(id).unwrap_err();
+        assert_eq!(e.code, ErrorCode::FileMissing, "{id}");
+    }
+    assert_eq!(lab.files.open_target(3).unwrap(), at("커짐.mp4"));
+    lab.probe.stick(at("바뀜.mp4"));
+    assert_eq!(lab.files.open_target(1).unwrap(), at("바뀜.mp4"));
+}
+
 // ----- 다시 잇기 -----
 
 /// 옮긴 파일을 이으면 자리와 크기만 바뀐다. 이 파일을 만든 완료 작업도 함께 옮긴다.
@@ -709,6 +742,89 @@ async fn relink_survives_a_crash_before_jobs_json() {
     let records = again.library().unwrap().records();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].output, moved);
+    assert_eq!(again.list()[0].output, moved.to_string_lossy());
+}
+
+/// 같은 파일을 만든 완료가 둘이면 기록은 늦은 것 하나다. 둘 다 기록의 새 자리를 따르고 기록이 늘지 않는다.
+#[tokio::test(start_paused = true)]
+async fn older_completions_follow_the_record_after_a_crash() {
+    let lab = Lab::new(LIMITS);
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    lab.h.mgr.flush();
+    let jobs = lab.h.dir.path().join("data/jobs.json");
+    let old = std::fs::read(&jobs).unwrap();
+    let moved = lab.dir().join("b.mp4");
+    put(&moved, &video(1, "제목", 0));
+    let id = lab.records()[0].id;
+    assert_eq!(lab.files.relink(id, &moved).unwrap(), linked(0));
+    lab.h.mgr.flush();
+    std::fs::write(&jobs, old).unwrap();
+    let again = common::harness::open_with(lab.h.dir.path(), &lab.h.fake, 1, false);
+    assert_eq!(again.library().unwrap().records().len(), 1);
+    let list = again.list();
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|j| Path::new(&j.output) == moved));
+}
+
+/// 이름에 유니코드로 적을 수 없는 글자가 든 파일은 `library.json`에 적지 못한다. 하나라도 들면 그 뒤로 아무 기록도 저장되지
+/// 않으므로 폴더에서 찾을 때 건너뛰고, 직접 고르면 바로 오류다.
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test(start_paused = true)]
+async fn names_that_cannot_be_saved_are_left_out() {
+    #[cfg(windows)]
+    let bad = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800, 0x2e, 0x6d, 0x70, 0x34])
+    };
+    #[cfg(target_os = "linux")]
+    let bad = {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(b"\xff.mp4".to_vec())
+    };
+    let lab = Lab::new(LIMITS);
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    let t = TempDir::new().unwrap();
+    put(&t.path().join(&bad), &video(2, "제목", 0));
+    put(&t.path().join("b.mp4"), &video(3, "제목", 0));
+    let id = lab.records()[0].id;
+    let e = lab.files.relink(id, &t.path().join(&bad)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    assert_eq!(lab.scan(t.path()).linked, 1);
+    assert_eq!(lab.records().len(), 2);
+    let json = lab.library_json();
+    assert!(json.contains("b.mp4"), "저장됐다");
+}
+
+/// 같은 폴더의 다른 파일을 찾는 사이 사용자가 그 기록의 파일을 직접 골랐다. 직접 고른 것이 남는다.
+#[tokio::test(start_paused = true)]
+async fn finding_others_keeps_what_the_user_picked_meanwhile() {
+    let t = TempDir::new().unwrap();
+    let old = |n: &str| t.path().join("옛").join(n);
+    let found = |n: &str| t.path().join("찾은 곳").join(n);
+    let picked = t.path().join("고른 곳").join("둘.mp4");
+    let body = video(2, "제목", 0);
+    let lab = Lab::with(
+        LIMITS,
+        [
+            record(1, old("하나.mp4"), 1),
+            record(2, old("둘.mp4"), body.len()),
+        ],
+    );
+    put(&found("하나.mp4"), &video(1, "제목", 0));
+    put(&found("둘.mp4"), &body);
+    put(&picked, &body);
+    lab.probe.stick(found("둘.mp4"));
+    std::thread::scope(|s| {
+        let first = s.spawn(|| lab.files.relink(1, &found("하나.mp4")));
+        while lab.probe.waiting() == 0 {
+            std::thread::yield_now();
+        }
+        assert_eq!(lab.files.relink(2, &picked).unwrap(), linked(0));
+        lab.probe.release();
+        assert_eq!(first.join().unwrap().unwrap(), linked(0));
+    });
+    assert_eq!(lab.records()[1].output, picked);
 }
 
 #[tokio::test(start_paused = true)]

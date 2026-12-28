@@ -578,6 +578,55 @@ impl Unrecorded {
     }
 }
 
+/// 완료 작업의 파일 자리를 바꾼다. 받다 만 채팅이 있으면 그 자리가 `output`에서 나오므로 그대로 두고 `false`다.
+fn move_record(rec: &mut JobRecord, to: &Path) -> bool {
+    let chat_pending = rec.chat.as_ref().is_some_and(|c| {
+        c.partial_bytes.is_some() || matches!(c.phase, ChatPhase::Waiting | ChatPhase::Running)
+    });
+    if rec.status != JobStatus::Completed || chat_pending {
+        return false;
+    }
+    rec.output = to.to_path_buf();
+    rec.missing = false;
+    rec.output_replaced = false;
+    true
+}
+
+/// 다시 이은 자리가 받은 기록에만 저장되고 꺼졌으면(기록을 먼저 쓴다) 완료 작업을 기록의 자리로 맞춘다. 같은 파일을 만든
+/// 더 이른 완료도 함께 옮긴다: 옛 자리에 남기면 `Library::fill`이 기록을 하나 더 만든다.
+fn follow_records(jobs: &mut BTreeMap<JobId, Job>, records: &[Arc<LibraryRecord>]) {
+    for r in records.iter().filter(|r| r.job_id != 0 && !r.replaced) {
+        let Some(old) = jobs
+            .get(&JobId(r.job_id))
+            .map(|j| &j.rec)
+            .filter(|j| made(r, j) && j.output != r.output)
+            .map(|j| output_key(&j.output))
+        else {
+            continue;
+        };
+        for j in jobs.values_mut() {
+            if made(r, &j.rec) || made_same_file(r, &j.rec, &old) {
+                move_record(&mut j.rec, &r.output);
+            }
+        }
+    }
+}
+
+/// 이 완료가 기록 `r`을 만들었는가.
+fn made(r: &LibraryRecord, j: &JobRecord) -> bool {
+    j.status == JobStatus::Completed
+        && r.job_id != 0
+        && j.id.0 == r.job_id
+        && j.finished_at.unwrap_or(j.created_at) == r.finished_at
+}
+
+/// 기록 `r`과 같은 것을 `key` 자리에 받은 완료인가.
+fn made_same_file(r: &LibraryRecord, j: &JobRecord, key: &str) -> bool {
+    j.status == JobStatus::Completed
+        && r.same_content(&j.content, j.range)
+        && output_key(&j.output) == key
+}
+
 fn same_completion(a: &JobRecord, b: &JobRecord) -> bool {
     a.id == b.id && a.finished_at == b.finished_at
 }
@@ -690,6 +739,7 @@ impl<B: Backend> DownloadManager<B> {
         }
         // 자동 이어받기로 새 완료가 생겨 오래된 완료를 밀어내기 전에 옮긴다
         if let Some(l) = &cfg.library {
+            follow_records(&mut st.jobs, &l.records());
             l.fill(
                 file.unrecorded
                     .iter()
@@ -775,13 +825,7 @@ impl<B: Backend> DownloadManager<B> {
             .jobs
             .values()
             .map(|j| &j.rec)
-            .filter(|j| {
-                j.status == JobStatus::Completed
-                    && (r.job_id != 0
-                        && j.id.0 == r.job_id
-                        && j.finished_at.unwrap_or(j.created_at) == r.finished_at
-                        || r.same_content(&j.content, j.range) && output_key(&j.output) == key)
-            })
+            .filter(|j| made(r, j) || made_same_file(r, j, &key))
             .map(|j| j.id)
             .collect()
     }
@@ -1947,15 +1991,9 @@ impl<B: Backend> DownloadManager<B> {
         let Ok(job) = st.visible(id) else {
             return;
         };
-        let chat_pending = job.rec.chat.as_ref().is_some_and(|c| {
-            c.partial_bytes.is_some() || matches!(c.phase, ChatPhase::Waiting | ChatPhase::Running)
-        });
-        if job.rec.status != JobStatus::Completed || chat_running || chat_pending {
+        if chat_running || !move_record(&mut job.rec, to) {
             return;
         }
-        job.rec.output = to.to_path_buf();
-        job.rec.missing = false;
-        job.rec.output_replaced = false;
         let dto = job.dto();
         self.inner.save(&st);
         st.emit_refresh(JobEvent::Status { job: dto });

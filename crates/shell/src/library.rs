@@ -241,6 +241,8 @@ pub(crate) struct Relink {
     pub id: u64,
     pub output: PathBuf,
     pub bytes: u64,
+    /// 앱이 찾아 잇는 것이면 파일을 볼 때의 자리와 `replaced`. 그 사이 바뀌었으면 잇지 않는다. 사용자가 고른 것은 `None`
+    pub seen: Option<(PathBuf, bool)>,
 }
 
 /// [`Library::apply`]이 실제로 한 일.
@@ -510,7 +512,8 @@ impl Library {
     /// 기록의 파일 자리를 바꾸고 폴더에서 찾은 기록을 더한다. 저장과 알림은 모두 합쳐 한 번이다.
     ///
     /// 파일을 보고 온 사이 기록이 바뀌었을 수 있어 잠금 안에서 다시 본다: 지웠거나 지울 것으로 표시한 기록은 잇지 않고,
-    /// 다른 기록이 이미 가진 경로는 잇지도 더하지도 않는다.
+    /// 다른 기록이 이미 가진 경로는 잇지도 더하지도 않는다. 앱이 찾아 잇는 것(`Relink::seen`)은 그 사이 자리가 바뀐 기록도
+    /// 그대로 둔다.
     pub(crate) fn apply(&self, relinks: &[Relink], new: Vec<LibraryRecord>) -> Applied {
         let mut done = Applied::default();
         {
@@ -666,6 +669,11 @@ impl State {
         let Some(r) = self.records.iter_mut().find(|r| r.id == l.id) else {
             return false;
         };
+        if let Some((output, replaced)) = &l.seen
+            && (r.output != *output || r.replaced != *replaced)
+        {
+            return false;
+        }
         let r = Arc::make_mut(r);
         r.output = l.output.clone();
         r.bytes = Some(l.bytes);
@@ -788,6 +796,7 @@ mod tests {
             id,
             output: output.into(),
             bytes: 2,
+            seen: None,
         };
         let done = l.apply(
             &[to(1, "b"), to(3, "x"), to(9, "y"), to(2, "z")],
@@ -797,5 +806,16 @@ mod tests {
         let outputs: Vec<_> = l.records().iter().map(|r| r.output.clone()).collect();
         assert_eq!(outputs, ["a", "z", "c"].map(PathBuf::from));
         assert_eq!(l.records()[1].bytes, Some(2));
+
+        let auto = |output: &str, seen: (&str, bool)| Relink {
+            seen: Some((seen.0.into(), seen.1)),
+            ..to(2, output)
+        };
+        for stale in [auto("n", ("b", false)), auto("n", ("z", true))] {
+            assert!(l.apply(&[stale], vec![]).relinked.is_empty());
+        }
+        assert_eq!(l.records()[1].output, PathBuf::from("z"));
+        let done = l.apply(&[auto("n", ("z", false))], vec![]);
+        assert_eq!(done.relinked, [2]);
     }
 }

@@ -25,6 +25,14 @@ const enabled = (app: App) => expect(go(app)).not.toHaveAttribute('aria-disabled
 const blocked = (app: App) => expect(go(app)).toHaveAttribute('aria-disabled', 'true');
 const error = (code: AppError['code'], stage: AppError['stage'] = null): AppError => ({ code, message: code, stage, resumable: false, payload: null });
 const scene = (view: ResolvedDto, ...rest: ResolvedDto[]) => ({ resolve: { [view.url]: [view, ...rest] } });
+/** 로그인한 채널의 홈에 이 영상의 카드가 있다 */
+const MINE = '000000000000000000000000000000e5';
+const auth: AuthStatusDto = {
+  state: 'signedIn', channelId: MINE, channelName: V.meta.channelName, reason: null, pending: null, offline: null, verifiedAt: 1_767_322_800,
+  canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null,
+};
+const video = { videoNo: 1234567, title: V.meta.title, replay: true, publishedMs: null, publishDate: V.meta.publishDate, durationSecs: V.meta.durationSecs, adult: false, thumbnail: null };
+const home = { auth, channels: { [MINE]: { videos: { videos: [video] } } } };
 /** 다른 영상 */
 const other = resolved({ url: 'https://chzzk.naver.com/video/7654321', content: { kind: 'video', videoNo: 7654321 }, meta: { ...V.meta, title: '다른 영상' } });
 
@@ -52,14 +60,8 @@ const holdVideo = (app: App) => app.page.route(HLS_SRC, () => {});
 
 test.describe('여닫기', () => {
   test('카드를 누르면 열리고, 전체를 넣으면 닫히며 초점이 그 카드로 돌아간다', async ({ app }) => {
-    const channelId = '000000000000000000000000000000e5';
-    const view = resolved({ meta: { ...V.meta, channelId }, ownership: 'own' });
-    const auth: AuthStatusDto = {
-      state: 'signedIn', channelId, channelName: V.meta.channelName, reason: null, pending: null, offline: null, verifiedAt: 1_767_322_800,
-      canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null,
-    };
-    const video = { videoNo: 1234567, title: V.meta.title, replay: true, publishedMs: null, publishDate: V.meta.publishDate, durationSecs: V.meta.durationSecs, adult: false, thumbnail: null };
-    await app.open({ ...scene(view), auth, channels: { [channelId]: { videos: { videos: [video] } } } });
+    const view = resolved({ meta: { ...V.meta, channelId: MINE }, ownership: 'own' });
+    await app.open({ ...scene(view), ...home });
     const card = app.page.locator('[data-card-title]', { hasText: V.meta.title });
     await card.click();
     await expect(dialog(app)).toHaveAccessibleName(V.meta.title);
@@ -439,6 +441,35 @@ test.describe('배치', () => {
   }
 });
 
+/** 창 안에서 실제로 보이는 높이의 비율: 바닥 단추 줄에 가린 만큼은 보이지 않는 것이다 */
+const shownRatio = (app: App, el: Locator) =>
+  el.evaluate((node) => {
+    const r = node.getBoundingClientRect();
+    const top = document.querySelector('.download')!.getBoundingClientRect().top;
+    const foot = document.querySelector('.download-foot')!.getBoundingClientRect().top;
+    return (Math.min(r.bottom, foot) - Math.max(r.top, top)) / r.height;
+  });
+
+test.describe('아주 크게 720×520', () => {
+  test.beforeEach(({ app }) => app.page.setViewportSize({ width: 720, height: 520 }));
+
+  test('불러오지 못한 까닭이 스크롤하지 않아도 보인다', async ({ app }) => {
+    await app.open({ ...home, settings: { textScale: 'x-large' }, resolve: { [V.url]: { error: error('network', 'resolve') } } });
+    await app.page.locator('[data-card-title]', { hasText: V.meta.title }).click();
+    const notice = dialog(app).locator('.notice');
+    await expect(notice).toBeVisible();
+    expect(await shownRatio(app, notice)).toBeGreaterThan(0.99);
+  });
+
+  test('이름 칸을 열면 단추 줄에 가리지 않는다', async ({ app }) => {
+    await app.open({ ...scene(V), settings: { textScale: 'x-large' } });
+    await openDownload(app, V.url);
+    await nameRow(app).click();
+    await expect(nameArea(app)).toBeFocused();
+    await expect.poll(() => shownRatio(app, nameArea(app))).toBeGreaterThan(0.99);
+  });
+});
+
 test('고대비에서 손잡이·고른 쪽·시간 막대가 보인다', async ({ app }) => {
   await app.page.emulateMedia({ forcedColors: 'active' });
   await app.open(scene(V));
@@ -455,14 +486,16 @@ test('고대비에서 손잡이·고른 쪽·시간 막대가 보인다', async 
       const s = getComputedStyle(d.querySelector(sel)!);
       return { width: Number.parseFloat(s.getPropertyValue(`${kind}-width`)), color: s.getPropertyValue(`${kind}-color`) };
     };
-    const out = { canvas, highlight: system('Highlight'), handle: line('.handle .face', 'border-top'), track: line('.track:has(.axis)', 'outline'), picked: line('.segmented .face', 'border-top') };
+    const out = { canvas, highlight: system('Highlight'), handle: line('.handle .face', 'border-top'), track: line('.track:has(.axis)', 'outline'), picked: line('.segmented .face', 'border-top'), play: line('.download-play', 'border-top'), badge: line('.download-video .download-chip', 'border-top') };
     probe.remove();
     return out;
   });
-  for (const e of [look.handle, look.track, look.picked]) {
+  for (const e of [look.handle, look.track, look.picked, look.play, look.badge]) {
     expect(e.width).toBeGreaterThanOrEqual(1);
     expect(e.color).not.toBe(look.canvas);
   }
   expect(look.picked.color).toBe(look.highlight);
+  // 배지는 글자를 다 품는다
+  expect(await dialog(app).locator('.download-video .download-chip').first().evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
   await app.axe('다운로드 창(고대비)', '[role=dialog]');
 });

@@ -86,6 +86,11 @@
   color: var(--warning-ink);
 }
 
+/* 이 칸은 좁다: 알림의 단추는 늘 글 아래 자기 줄에 두어 제목과 고르는 줄이 접히지 않게 한다 */
+.download-side .notice-inline:has(> .notice-actions) > .notice-text {
+  min-width: calc(100% - var(--icon-md) - var(--space-8));
+}
+
 /* 바닥: 설정이 길어 스크롤되어도 두 단추는 늘 보인다. 한 열이면 창 전체가 스크롤되고 바닥에 붙는다 */
 .download-foot {
   position: sticky;
@@ -98,6 +103,7 @@
 }
 .download-foot > .btn {
   width: 100%;
+  min-height: var(--control-h-lg);
 }
 .download-foot > .download-alone,
 .download-status {
@@ -148,13 +154,7 @@
 }
 @media (forced-colors: active) {
   .download-chip,
-  /* 시안의 작은 도구 단추: 28 안에 16 */
-.icon-btn.download-tool > .icon,
-.download-chip .icon-btn > .icon {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-.icon-btn.download-play {
+  .icon-btn.download-play {
     border: 1px solid CanvasText;
   }
   .field.download-time {

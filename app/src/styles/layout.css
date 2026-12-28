@@ -67,6 +67,8 @@
     display: block;
     height: auto;
     overflow-y: auto;
+    /* 아래에 붙은 단추 줄 높이만큼: 초점이 간 칸이 그 뒤에 숨지 않게 */
+    scroll-padding-block-end: calc(var(--leading-caption) + var(--gap-sibling) + var(--control-h-lg) + var(--space-32));
   }
   .download-side {
     overflow: visible;
@@ -74,6 +76,10 @@
   .download-video {
     aspect-ratio: 16 / 9;
     flex: none;
+  }
+  /* 불러오는 중·실패: 그림이 까닭을 창 밖으로 밀어내지 않게 */
+  .download[data-wait] .download-video {
+    max-height: 25vh;
   }
   .download-times {
     grid-template-columns: 1fr 1fr;
@@ -367,6 +373,7 @@
   display: block;
   height: auto;
   overflow-y: auto;
+  scroll-padding-block-end: calc(var(--leading-caption) + var(--gap-sibling) + var(--control-h-lg) + var(--space-32));
 }
 :root[data-text-scale="x-large"] .download-side {
   overflow: visible;
@@ -374,6 +381,9 @@
 :root[data-text-scale="x-large"] .download-video {
   aspect-ratio: 16 / 9;
   flex: none;
+}
+:root[data-text-scale="x-large"] .download[data-wait] .download-video {
+  max-height: 25vh;
 }
 :root[data-text-scale="x-large"] .download-times {
   grid-template-columns: 1fr 1fr;

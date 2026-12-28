@@ -318,6 +318,12 @@
     border-color: transparent;
     background: transparent;
   }
+  /* 낮은 창에서는 36(RowButton과 같다) */
+  @media (max-height: 560px) {
+    .select-wrap[data-variant='row'] > .select {
+      min-height: var(--row-h);
+    }
+  }
   .select-wrap[data-variant='row'] > .select:not([disabled]):hover {
     background: var(--surface-2);
   }
@@ -327,6 +333,10 @@
   }
   .select-wrap[data-variant='row'] > .select:focus-visible {
     outline-offset: -2px;
+  }
+  /* 줄과 같은 폭이라 좁다: 꼬리말이 접히지 않게 오른쪽 여백을 줄인다 */
+  .select-wrap[data-variant='row'] .select-option {
+    padding-inline-end: var(--space-8);
   }
   .select-row-label {
     grid-area: 1 / 1;

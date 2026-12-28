@@ -132,7 +132,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-4) var(--space-8);
+    gap: var(--space-4) var(--space-6);
     min-height: calc(var(--row-h) + var(--space-4));
     padding: var(--space-4) var(--space-12);
   }
@@ -142,6 +142,14 @@
   .clock {
     display: flex;
     gap: var(--space-6);
+    /* 상자가 있는 칸이라 줄 끝의 아이콘보다 조금 나온다. 720 폭에서도 라벨과 한 줄에 선다 */
+    margin-inline-end: calc(-1 * var(--space-6));
+  }
+  /* 낮은 창에서는 다른 줄(RowButton·Select row)과 같이 36 */
+  @media (max-height: 560px) {
+    .at {
+      min-height: var(--row-h);
+    }
   }
   @media (forced-colors: active) {
     .settings {

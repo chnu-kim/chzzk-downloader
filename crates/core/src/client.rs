@@ -13,7 +13,7 @@ use crate::download::{RetryPolicy, Throttles};
 use crate::error::Error;
 use crate::http::{self, NaverCookies, RequestKind};
 use crate::info::{self, Playback};
-use crate::model::{ContentRef, Resolved, Source};
+use crate::model::{ContentMeta, ContentRef, Resolved, Source};
 use crate::mp4meta::{Cover, MAX_COVER_BYTES};
 use crate::mpd;
 
@@ -222,6 +222,18 @@ impl Chzzk {
             source,
             thumbnail_url,
         })
+    }
+
+    /// 영상 정보만 읽는다. 재생 정보는 보지 않으므로 지금 계정으로 볼 수 없는 영상(성인·권한)도 정보를 준다.
+    /// 쿠키는 [`resolve`](Self::resolve)와 같이 설정대로다.
+    pub async fn video_meta(&self, video_no: u64) -> Result<ContentMeta, Error> {
+        let no = video_no.to_string();
+        let url = api_url(
+            &self.cfg.endpoints.chzzk_api,
+            &["service", "v2", "videos", &no],
+        );
+        let body = self.fetch(url, RequestKind::Api).await?;
+        Ok(info::parse_video_info(&body)?.0)
     }
 
     /// 클립 info 응답에 썸네일로 보이는 키(이름에 `thumb`)가 있는지만 알려 준다(값은 읽지 않는다).

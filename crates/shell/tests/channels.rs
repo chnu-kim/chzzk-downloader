@@ -11,6 +11,7 @@ use chzzk_shell::auth::{
     AuthPhase, AuthStatus, DelegatedChannel, SessionStore, StoredSession, WorkerBase,
 };
 use chzzk_shell::dto::{EnqueueRequest, JobStatus, OnExisting};
+use chzzk_shell::library::{LIBRARY_VERSION, LibraryRecord, LiveInfo, Origin};
 use chzzk_shell::services::AppPaths;
 use chzzk_shell::watch::ReqCtx;
 use chzzk_shell::{App, AuthSetup, ErrorCode};
@@ -768,4 +769,368 @@ async fn cache_file_names_are_hashes() {
     assert_eq!(names.len(), 1);
     let stem = names[0].file_stem().unwrap().to_str().unwrap();
     assert!(stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_hexdigit()));
+}
+
+// ---------------------------------------------------------------------------
+// 번호가 바뀐 영상과 녹화 잇기(app.md 구현 중 변경 987)
+// ---------------------------------------------------------------------------
+
+/// 이을 방송이 시작한 때. 영상은 3시간 뒤에 올라왔다
+const START: &str = "2026-01-02 12:00:00";
+const POSTED: &str = "2026-01-02 15:00:00";
+/// 받았지만 지금 목록에 없는 번호
+const OLD_NO: u64 = 9000099;
+const NEW_NO: u64 = 9000101;
+
+/// 목록의 영상 하나: 번호, 올라온 때, 길이(초).
+type Listed = (u64, &'static str, u32);
+
+fn old_video(id: u64) -> LibraryRecord {
+    LibraryRecord {
+        id,
+        job_id: id,
+        content: ContentRef::Video { video_no: OLD_NO },
+        channel_id: Some(VIDEOS.into()),
+        channel_name: "가상채널".into(),
+        title: "가상 영상".into(),
+        playback_kind: PlaybackKind::LiveRewindHls,
+        broadcast_at: Some(START.into()),
+        published_at: Some("2026-01-02 14:00:00".into()),
+        duration_secs: Some(3600.0),
+        quality_label: "720p".into(),
+        audio_only: false,
+        range: None,
+        output: format!("{id}.mp4").into(),
+        bytes: Some(1),
+        finished_at: id,
+        origin: Origin::Downloaded,
+        live: None,
+        replaced: false,
+        linked_video: None,
+        range_unknown: false,
+    }
+}
+
+fn recording(id: u64) -> LibraryRecord {
+    LibraryRecord {
+        content: ContentRef::Live {
+            channel_id: VIDEOS.into(),
+        },
+        playback_kind: PlaybackKind::Live,
+        published_at: None,
+        // 앞부분만 녹화했다. 길이는 견주지 않는다
+        duration_secs: Some(10.0),
+        origin: Origin::Recorded,
+        live: Some(LiveInfo::default()),
+        ..old_video(id)
+    }
+}
+
+/// 받은 기록과 채널의 목록을 넣고 목록까지 받은 앱.
+struct Linking {
+    e: Env,
+    app: App,
+}
+
+impl Linking {
+    async fn new(records: &[LibraryRecord], list: &[Listed]) -> Self {
+        let e = Env::new().await;
+        e.save_session(false);
+        let file = serde_json::json!({"v": LIBRARY_VERSION, "nextId": 100, "records": records});
+        std::fs::create_dir_all(e.root().join("data")).unwrap();
+        std::fs::write(
+            e.root().join("data/library.json"),
+            serde_json::to_vec(&file).unwrap(),
+        )
+        .unwrap();
+        let app = e.open();
+        let l = Linking { e, app };
+        l.list(list).await;
+        l
+    }
+
+    /// 채널의 목록을 이것으로 바꾸고 받는다. 앞서 넣은 응답은 모두 지운다
+    async fn list(&self, list: &[Listed]) {
+        let mut page: serde_json::Value =
+            serde_json::from_slice(&fixture("testdata/channel/videos_page0.json")).unwrap();
+        let one = page["content"]["data"][0].clone();
+        let data: Vec<_> = list
+            .iter()
+            .map(|(no, posted, secs)| {
+                let mut v = one.clone();
+                v["videoNo"] = (*no).into();
+                v["publishDate"] = (*posted).into();
+                v["publishDateAt"] = serde_json::Value::Null;
+                v["duration"] = (*secs).into();
+                v
+            })
+            .collect();
+        page["content"]["totalCount"] = data.len().into();
+        page["content"]["totalPages"] = 1.into();
+        page["content"]["data"] = data.into();
+        self.e.api.reset().await;
+        mount(
+            &self.e.api,
+            path(format!("/service/v1/channels/{VIDEOS}/videos")),
+            ResponseTemplate::new(200).set_body_json(page),
+        )
+        .await;
+        let got = self.app.channels.videos(VIDEOS).await.unwrap();
+        assert!(got.error.is_none() && !got.truncated);
+        assert_eq!(got.videos.len(), list.len());
+    }
+
+    /// 영상 정보: 이 때 시작한 방송. 재생 정보가 없고 성인 영상이다(권한이 없어도 정보는 온다).
+    async fn started(&self, no: u64, at: &str) {
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&fixture("testdata/hls/video_info.json")).unwrap();
+        let c = &mut v["content"];
+        c["videoNo"] = no.into();
+        c["adult"] = true.into();
+        c["liveRewindPlaybackJson"] = serde_json::Value::Null;
+        c["liveOpenDate"] = at.into();
+        let at = path(format!("/service/v2/videos/{no}"));
+        mount(&self.e.api, at, ResponseTemplate::new(200).set_body_json(v)).await;
+    }
+
+    async fn link(&self) -> u32 {
+        self.app.link_channel_library(VIDEOS).await.unwrap()
+    }
+
+    /// 기록마다 이은 영상.
+    fn linked(&self) -> Vec<Option<u64>> {
+        let all = self.app.manager.library().unwrap().records();
+        all.iter().map(|r| r.linked_video).collect()
+    }
+
+    /// 물어본 영상 번호(차례대로).
+    async fn asked(&self) -> Vec<u64> {
+        let all = self.e.api.received_requests().await.unwrap();
+        all.iter()
+            .filter_map(|r| r.url.path().strip_prefix("/service/v2/videos/"))
+            .map(|no| no.parse().unwrap())
+            .collect()
+    }
+}
+
+/// 번호가 바뀐 영상과 한 방송의 녹화 둘이 모두 같은 영상에 이어지고, 앱을 다시 켜도 남는다. 재생 정보를 볼 수 없는 성인
+/// 영상이어도 된다. 영상이 사라져도 풀지 않으며, 이은 것은 다시 묻지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn links_renumbered_video_and_recordings() {
+    let l = Linking::new(
+        &[old_video(1), recording(2), recording(3)],
+        &[
+            (NEW_NO, POSTED, 3500),
+            (9000102, "2026-01-09 15:00:00", 3600),
+        ],
+    )
+    .await;
+    l.started(NEW_NO, START).await;
+    assert_eq!(l.link().await, 3);
+    assert_eq!(l.linked(), [Some(NEW_NO); 3]);
+    assert_eq!(l.asked().await, [NEW_NO], "기간 밖의 영상은 묻지 않는다");
+
+    // 목록 요청에는 쿠키가 없고, 이 조회에는 설정대로 붙는다
+    l.e.assert_no_cookie().await;
+    let all = l.e.api.received_requests().await.unwrap();
+    let meta = all.iter().find(|r| r.url.path().contains("/v2/videos/"));
+    assert!(meta.unwrap().headers.contains_key("cookie"));
+
+    l.list(&[]).await;
+    assert_eq!(l.link().await, 0);
+    assert_eq!(l.linked(), [Some(NEW_NO); 3]);
+    assert!(l.asked().await.is_empty());
+    let Linking { e, app } = l;
+    app.manager.flush();
+    drop(app);
+    let app = e.open();
+    let kept = app.manager.library().unwrap().records();
+    assert!(kept.iter().all(|r| r.linked_video == Some(NEW_NO)));
+}
+
+/// 확실하지 않으면 잇지 않는다: 시작이 1분 다름, 같은 시작이 둘, 길이가 많이 다름(받은 영상만), 견줄 값이 없음.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn links_only_when_certain() {
+    // 1분 다르다
+    let one = [(NEW_NO, POSTED, 3600)];
+    let l = Linking::new(&[old_video(1), recording(2)], &one).await;
+    l.started(NEW_NO, "2026-01-02 12:01:00").await;
+    assert_eq!((l.link().await, l.linked()), (0, vec![None, None]));
+
+    // 시작이 같은 영상이 둘이다
+    let two = [(NEW_NO, POSTED, 3600), (9000102, POSTED, 3600)];
+    let l = Linking::new(&[old_video(1), recording(2)], &two).await;
+    l.started(NEW_NO, START).await;
+    l.started(9000102, START).await;
+    assert_eq!((l.link().await, l.linked()), (0, vec![None, None]));
+
+    // 길이는 5%(180초)까지만 봐준다. 녹화는 일부일 수 있어 보지 않는다
+    for (secs, want) in [(3780, Some(NEW_NO)), (3781, None)] {
+        let l = Linking::new(&[old_video(1), recording(2)], &[(NEW_NO, POSTED, secs)]).await;
+        l.started(NEW_NO, START).await;
+        l.link().await;
+        assert_eq!(l.linked(), [want, Some(NEW_NO)], "{secs}");
+    }
+
+    // 견줄 값이 없거나 남의 채널 것이거나 이미 목록에 있는 기록은 묻지도 않는다
+    let r = [
+        LibraryRecord {
+            broadcast_at: Some("2026-01-02".into()),
+            ..old_video(1)
+        },
+        LibraryRecord {
+            broadcast_at: Some("2026-01-02".into()),
+            ..recording(2)
+        },
+        LibraryRecord {
+            published_at: None,
+            ..old_video(3)
+        },
+        LibraryRecord {
+            duration_secs: None,
+            ..old_video(4)
+        },
+        LibraryRecord {
+            channel_id: Some(CLIPS.into()),
+            ..old_video(5)
+        },
+        LibraryRecord {
+            channel_id: None,
+            ..old_video(6)
+        },
+        LibraryRecord {
+            content: ContentRef::Video { video_no: NEW_NO },
+            ..old_video(7)
+        },
+    ];
+    let l = Linking::new(&r, &one).await;
+    l.started(NEW_NO, START).await;
+    assert_eq!((l.link().await, l.linked()), (0, vec![None; 7]));
+    assert!(l.asked().await.is_empty());
+}
+
+/// 후보를 다 알기 전에는 잇지 않는다. 한 번에 20개까지 묻고, 아는 것은 다시 묻지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn links_after_every_candidate_is_known() {
+    let list: Vec<Listed> = (0..21).map(|i| (NEW_NO + i, POSTED, 3600)).collect();
+    let l = Linking::new(&[old_video(1)], &list).await;
+    for (no, ..) in &list {
+        let at = if *no == NEW_NO { START } else { POSTED };
+        l.started(*no, at).await;
+    }
+    assert_eq!((l.link().await, l.linked()), (0, vec![None]));
+    assert_eq!(l.asked().await.len(), 20);
+    assert_eq!((l.link().await, l.linked()), (1, vec![Some(NEW_NO)]));
+    assert_eq!(l.asked().await.len(), 21);
+}
+
+/// 하나라도 묻지 못하면 이번에는 잇지 않고, 다음 부름이 못 물은 것만 다시 묻는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn links_after_a_failed_lookup_recovers() {
+    let list = [(NEW_NO, POSTED, 3600), (9000102, POSTED, 3600)];
+    let l = Linking::new(&[old_video(1)], &list).await;
+    l.started(NEW_NO, START).await;
+    assert_eq!((l.link().await, l.linked()), (0, vec![None]));
+    l.started(9000102, POSTED).await;
+    assert_eq!((l.link().await, l.linked()), (1, vec![Some(NEW_NO)]));
+    assert_eq!(l.asked().await, [NEW_NO, 9000102, 9000102]);
+}
+
+/// 폴더에서 찾아 채널을 모르는 기록은 번호가 목록에 있으면 이 채널의 것이 된다. 묻지 않고, 센 수에도 넣지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn listed_records_get_their_channel() {
+    let unknown = |id, video_no| LibraryRecord {
+        content: ContentRef::Video { video_no },
+        channel_id: None,
+        origin: Origin::Linked,
+        ..old_video(id)
+    };
+    let list = [(NEW_NO, POSTED, 3600)];
+    let l = Linking::new(&[unknown(1, NEW_NO), unknown(2, OLD_NO)], &list).await;
+    assert_eq!(l.link().await, 0);
+    let channels: Vec<_> = l.app.manager.library().unwrap().records();
+    assert_eq!(channels[0].channel_id.as_deref(), Some(VIDEOS));
+    assert_eq!(channels[1].channel_id, None);
+    assert!(l.asked().await.is_empty());
+}
+
+/// 볼 수 없는 채널은 거부하고, 끝까지 받은 목록이 없거나 고칠 수 없는 기록이면 묻지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linking_needs_permission_list_and_writable_records() {
+    let l = Linking::new(&[old_video(1)], &[(NEW_NO, POSTED, 3600)]).await;
+    l.started(NEW_NO, START).await;
+    for (id, code) in [
+        (OTHER, ErrorCode::NotOwnContent),
+        ("../../x", ErrorCode::InvalidInput),
+    ] {
+        let e = l.app.link_channel_library(id).await.unwrap_err();
+        assert_eq!(e.code, code);
+    }
+    assert_eq!(l.app.link_channel_library(OWN).await.unwrap(), 0);
+
+    // 목록 파일이 끝까지 받은 것이 아니라고 하면
+    let file = std::fs::read_dir(l.e.root().join("cache/lists"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let partial = text.replace(r#""truncated":false"#, r#""truncated":true"#);
+    assert_ne!(partial, text);
+    std::fs::write(&file, partial).unwrap();
+    assert_eq!(l.link().await, 0);
+    std::fs::write(&file, text).unwrap();
+    l.app.auth_logout().await.unwrap();
+    let e = l.app.link_channel_library(VIDEOS).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotLoggedIn);
+    assert!(l.asked().await.is_empty());
+
+    // 뒤 버전의 기록 파일은 고치지 않는다
+    let l = Linking::new(&[], &[(NEW_NO, POSTED, 3600)]).await;
+    l.started(NEW_NO, START).await;
+    let Linking { e, app } = l;
+    drop(app);
+    let newer = serde_json::json!({
+        "v": LIBRARY_VERSION + 1, "nextId": 2, "records": [recording(1)],
+    });
+    std::fs::write(e.root().join("data/library.json"), newer.to_string()).unwrap();
+    let app = e.open();
+    assert_eq!(app.manager.library().unwrap().records().len(), 1);
+    assert_eq!(app.link_channel_library(VIDEOS).await.unwrap(), 0);
+    let l = Linking { e, app };
+    assert!(l.asked().await.is_empty());
+}
+
+/// 이 조회는 카드에서 본 정보를 밀어내지 않는다: 카드를 띄운 뒤 여럿을 물어도 추가한 작업에 그 정보가 적힌다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linking_keeps_facts_of_the_card() {
+    let list: Vec<Listed> = (0..40).map(|i| (NEW_NO + i, POSTED, 3600)).collect();
+    let l = Linking::new(&[old_video(1)], &list).await;
+    for (no, ..) in &list {
+        l.started(*no, POSTED).await;
+    }
+    let card = ContentRef::Video { video_no: 9000001 };
+    let mut info: serde_json::Value =
+        serde_json::from_slice(&fixture("testdata/hls/video_info.json")).unwrap();
+    info["content"]["channel"]["channelId"] = VIDEOS.into();
+    mount(
+        &l.e.api,
+        path("/service/v2/videos/9000001"),
+        ResponseTemplate::new(200).set_body_json(info),
+    )
+    .await;
+    l.app
+        .resolve(&chzzk_core::url::public_page_url(&card))
+        .await
+        .unwrap();
+    l.link().await;
+    l.link().await;
+    assert_eq!(l.asked().await.len(), 41);
+    let job = l
+        .app
+        .enqueue(enqueue_body(card, PlaybackKind::LiveRewindHls, "720p"))
+        .await
+        .unwrap();
+    assert_eq!(job.broadcast_at.as_deref(), Some(START));
 }

@@ -672,7 +672,7 @@ async fn show_library_file<R: Runtime, T: Send + 'static>(
 /// 번호가 바뀐 영상과 녹화를 이 채널의 영상에 잇는다. 새로 이은 수를 준다
 #[tauri::command]
 pub async fn link_channel_library(state: State<'_, App>, channel_id: String) -> Res<u32> {
-    state.channels.link_library(&channel_id).await
+    state.link_channel_library(&channel_id).await
 }
 
 #[tauri::command]

@@ -831,6 +831,14 @@ impl App {
         }
     }
 
+    /// `link_channel_library`([`ChannelService::link_library`]).
+    pub async fn link_channel_library(&self, channel_id: &str) -> Result<u32, AppError> {
+        match self.manager.library() {
+            Some(l) => self.channels.link_library(l, channel_id).await,
+            None => Ok(0),
+        }
+    }
+
     /// `list_channels`: 목록을 볼 수 있는 채널. 본인이 앞, 맡은 채널이 뒤다. 로그인을 쓰지 않는 빌드는 비었다.
     pub fn list_channels(&self) -> Result<Vec<MyChannelDto>, AppError> {
         let Some(auth) = &self.auth else {

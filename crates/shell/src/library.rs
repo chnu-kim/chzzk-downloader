@@ -510,6 +510,30 @@ impl Library {
         done
     }
 
+    /// 기록마다 `f`를 부르고 준 것으로 바꾼다. 바뀐 것이 있으면 한 번만 저장하고 알린다. 바뀐 수를 준다.
+    pub(crate) fn revise(&self, f: impl Fn(&LibraryRecord) -> Option<LibraryRecord>) -> u32 {
+        let mut changed = 0;
+        {
+            let mut st = self.lock();
+            if st.health != Health::Ok {
+                return 0;
+            }
+            for r in &mut st.records {
+                if let Some(new) = f(r) {
+                    *r = Arc::new(new);
+                    changed += 1;
+                }
+            }
+            if changed > 0 {
+                self.submit(&st);
+            }
+        }
+        if changed > 0 {
+            self.notify();
+        }
+        changed
+    }
+
     /// 지금까지 바뀐 기록의 쓰기 시도가 끝날 때까지 막는다(실패해도 돌아온다). 읽지 못한 파일이면 먼저 다시 열어 본다:
     /// 메모리에만 있는 완료가 작업 목록에서 먼저 빠지지 않게.
     pub fn flush(&self) {

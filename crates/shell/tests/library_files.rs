@@ -7,7 +7,7 @@ mod common;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -23,7 +23,7 @@ use chzzk_shell::library_files::{
 };
 use chzzk_shell::{ErrorCode, JobId};
 use common::fake::{ChatScript, FakeBackend, Script};
-use common::harness::{Harness, request, until};
+use common::harness::{Harness, manager, request, unsavable, until};
 use tempfile::TempDir;
 
 const CHANNEL: &str = "000000000000000000000000000000e5";
@@ -236,6 +236,31 @@ impl Lab {
         Lab { files, probe, h }
     }
 
+    /// `broken`인 동안 받은 기록을 저장하지 못한다. 작업 목록은 저장한다.
+    fn unsavable(broken: &Arc<AtomicBool>) -> Self {
+        let mut h = Harness::new(1);
+        let data = h.dir.path().join("data");
+        h.mgr = manager(&data, &h.fake, unsavable(&data, broken));
+        Self::over(h, LIMITS)
+    }
+
+    /// 지금 디스크에 있는 것만으로 다시 연다(앱이 꺼졌다). 기록의 자리와 작업의 자리를 준다.
+    fn after_crash(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let after = TempDir::new().unwrap();
+        std::fs::create_dir_all(after.path().join("data")).unwrap();
+        for f in ["data/jobs.json", "data/library.json"] {
+            if self.h.dir.path().join(f).exists() {
+                std::fs::copy(self.h.dir.path().join(f), after.path().join(f)).unwrap();
+            }
+        }
+        let again = common::harness::open_with(after.path(), &self.h.fake, 1, false);
+        let records = again.library().unwrap().records();
+        (
+            records.iter().map(|r| r.output.clone()).collect(),
+            again.list().iter().map(|j| (&j.output).into()).collect(),
+        )
+    }
+
     fn dir(&self) -> PathBuf {
         self.h.dir.path().join("files")
     }
@@ -311,6 +336,7 @@ fn record(no: u64, output: impl Into<PathBuf>, bytes: usize) -> LibraryRecord {
         replaced: false,
         linked_video: None,
         range_unknown: false,
+        earlier: Vec::new(),
     }
 }
 
@@ -709,6 +735,7 @@ async fn relink_moves_the_record_and_its_job() {
         LibraryRecord {
             output: moved.clone(),
             bytes: Some(body.len() as u64),
+            earlier: vec![before.output.clone()],
             ..LibraryRecord::clone(&before)
         }
     );
@@ -765,6 +792,89 @@ async fn older_completions_follow_the_record_after_a_crash() {
     let list = again.list();
     assert_eq!(list.len(), 2);
     assert!(list.iter().all(|j| Path::new(&j.output) == moved));
+}
+
+/// 받은 기록을 저장하지 못하면 잇지 않은 것이다: 오류를 돌려주고 기록도 작업도 그대로다. 작업만 새 자리로 저장되면 다음
+/// 시작이 옛 기록에 맞춰 되돌린다. 저장할 수 있게 되면 이어진다.
+#[tokio::test(start_paused = true)]
+async fn a_relink_that_cannot_be_saved_is_an_error() {
+    let broken = Arc::new(AtomicBool::new(false));
+    let lab = Lab::unsavable(&broken);
+    let job = lab.download(request("a"), &video(1, "제목", 0)).await;
+    lab.h.mgr.flush();
+    std::fs::remove_file(lab.h.output("a")).unwrap();
+    let moved = lab.dir().join("b.mp4");
+    put(&moved, &video(1, "제목", 0));
+    put(&lab.dir().join("c.mp4"), &video(2, "제목", 0));
+    let before = lab.records();
+    broken.store(true, Ordering::SeqCst);
+    let e = lab.files.relink(before[0].id, &moved).unwrap_err();
+    assert_eq!(e.code, ErrorCode::DiskFull);
+    let ticket = lab.files.begin_scan().unwrap();
+    let e = lab.files.scan(&ticket, &lab.dir()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::DiskFull);
+    drop(ticket);
+    assert_eq!(lab.records(), before);
+    assert_eq!(lab.h.job(job).output, lab.h.output("a").to_string_lossy());
+    lab.h.mgr.flush();
+    assert_eq!(
+        lab.after_crash(),
+        (vec![lab.h.output("a")], vec![lab.h.output("a")])
+    );
+
+    broken.store(false, Ordering::SeqCst);
+    assert_eq!(lab.files.relink(before[0].id, &moved).unwrap(), linked(0));
+    lab.h.mgr.flush();
+    assert_eq!(lab.after_crash(), (vec![moved.clone()], vec![moved]));
+}
+
+/// 기록을 저장하지 못하는 동안 같은 파일을 두 번 받고 목록을 비웠다. 다시 이은 뒤 작업 목록을 새로 저장하기 전에 꺼져도
+/// 옛 자리의 기록이 생기지 않는다.
+#[tokio::test(start_paused = true)]
+async fn unsaved_completions_do_not_return_to_the_old_path() {
+    let broken = Arc::new(AtomicBool::new(true));
+    let lab = Lab::unsavable(&broken);
+    for _ in 0..2 {
+        lab.download(request("a"), &video(1, "제목", 0)).await;
+    }
+    lab.h.mgr.clear_finished();
+    lab.h.mgr.flush();
+    assert_eq!(lab.after_crash().0, [lab.h.output("a")]);
+    broken.store(false, Ordering::SeqCst);
+    let moved = lab.dir().join("b.mp4");
+    put(&moved, &video(1, "제목", 0));
+    let id = lab.records()[0].id;
+    assert_eq!(lab.files.relink(id, &moved).unwrap(), linked(0));
+    lab.h.mgr.library().unwrap().flush();
+    assert_eq!(lab.after_crash(), (vec![moved], vec![]));
+}
+
+/// 같은 파일을 만든 더 이른 완료에 받다 만 채팅이 있으면 그 작업은 옛 자리에 남는다. 그래도 그 자리의 기록이 새로 생기지
+/// 않는다. 두 번 옮겨도 같다.
+#[tokio::test(start_paused = true)]
+async fn an_older_completion_left_behind_does_not_become_a_record() {
+    let lab = Lab::new(LIMITS);
+    let out = lab.h.output("a");
+    let part = ChatScript::new().part(3).wait_cancel();
+    lab.h.fake.chat_for(out.clone(), part);
+    let mut req = request("a");
+    req.save_chat = true;
+    let first = lab.download(req, &video(1, "제목", 0)).await;
+    let phase = || lab.h.job(first).chat.map(|c| c.phase);
+    until("채팅 받는 중", || phase() == Some(ChatPhase::Running)).await;
+    lab.h.mgr.pause_chat(first).unwrap();
+    until("채팅 멈춤", || phase() == Some(ChatPhase::Paused)).await;
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    let id = lab.records()[0].id;
+    assert_eq!(lab.records().len(), 1);
+    for name in ["b.mp4", "c.mp4"] {
+        let moved = lab.dir().join(name);
+        put(&moved, &video(1, "제목", 0));
+        assert_eq!(lab.files.relink(id, &moved).unwrap(), linked(0));
+        lab.h.mgr.flush();
+        let want = (vec![moved.clone()], vec![out.clone(), moved]);
+        assert_eq!(lab.after_crash(), want);
+    }
 }
 
 /// 이름에 유니코드로 적을 수 없는 글자가 든 파일은 `library.json`에 적지 못한다. 하나라도 들면 그 뒤로 아무 기록도 저장되지
@@ -1330,6 +1440,7 @@ async fn scan_adds_records_with_what_the_file_says() {
             replaced: false,
             linked_video: None,
             range_unknown: false,
+            earlier: Vec::new(),
         }
     );
     for (name, title, r, unknown) in [

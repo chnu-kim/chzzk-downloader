@@ -323,6 +323,7 @@ impl FoundFile {
             live: None,
             replaced: false,
             linked_video: None,
+            earlier: Vec::new(),
             range_unknown: self.range_unknown,
         }
     }
@@ -679,7 +680,7 @@ impl<B: Backend> LibraryFiles<B> {
         // 고르는 사이 앱이 찾아 이었어도 사용자가 고른 것이 이긴다. 작업도 지금 자리로 찾는다
         let now = self.record(id)?;
         let moves = [(now, picked.to_path_buf(), len)];
-        if self.apply(&moves, Vec::new(), true).0.is_empty() {
+        if self.apply(&moves, Vec::new(), true)?.0.is_empty() {
             // 파일을 읽는 사이 기록이 지워졌거나 다른 기록이 그 파일을 가졌다
             return match library.get(id) {
                 Some(_) => Ok(RelinkResultDto::Taken),
@@ -716,17 +717,16 @@ impl<B: Backend> LibraryFiles<B> {
 
     /// 기록들의 파일을 새 자리로 바꾸고 그 완료 작업도 옮긴다. 이은 기록의 번호와 더한 수를 준다.
     ///
-    /// 받은 기록을 먼저, 작업 목록을 나중에 바꾼다. 그 사이 꺼지면 작업의 자리만 옛것이고, 다음 시작이 기록의 자리로
-    /// 맞춘다(`DownloadManager::open_at`). `picked`면 사용자가 고른 것이라 그 사이 앱이 이은 자리를 바꾼다.
+    /// 받은 기록이 저장된 뒤에 작업 목록을 바꾼다. 저장하지 못하면 둘 다 그대로이고 오류다. 그 사이 꺼지면 작업의 자리만
+    /// 옛것이고, 다음 시작이 기록의 자리로 맞춘다(`DownloadManager::open_at`).
+    /// `picked`면 사용자가 고른 것이라 그 사이 앱이 이은 자리를 바꾼다.
     fn apply(
         &self,
         moves: &[(Arc<LibraryRecord>, PathBuf, u64)],
         new: Vec<LibraryRecord>,
         picked: bool,
-    ) -> (Vec<u64>, u32) {
-        let Some(library) = self.inner.manager.library() else {
-            return (Vec::new(), 0);
-        };
+    ) -> Result<(Vec<u64>, u32), AppError> {
+        let library = self.library()?;
         // 작업은 자리로도 찾으므로 자리를 바꾸기 전에 찾는다
         let jobs: Vec<_> = moves
             .iter()
@@ -741,7 +741,7 @@ impl<B: Backend> LibraryFiles<B> {
                 seen: (!picked).then(|| (r.output.clone(), r.replaced)),
             })
             .collect();
-        let done = library.apply(&relinks, new);
+        let done = library.apply(&relinks, new)?;
         for ((r, output, _), jobs) in moves.iter().zip(jobs) {
             if done.relinked.contains(&r.id) {
                 for job in jobs {
@@ -749,7 +749,7 @@ impl<B: Backend> LibraryFiles<B> {
                 }
             }
         }
-        (done.relinked, done.added)
+        Ok((done.relinked, done.added))
     }
 
     /// `dir` 한 층에서 지금 없는 기록의 파일을 찾아 잇고 그 수를 준다. 하나로 정해지지 않으면 잇지 않는다.
@@ -850,7 +850,13 @@ impl<B: Backend> LibraryFiles<B> {
         if moves.is_empty() {
             return 0;
         }
-        self.apply(&moves, Vec::new(), false).0.len() as u32
+        match self.apply(&moves, Vec::new(), false) {
+            Ok((relinked, _)) => relinked.len() as u32,
+            Err(e) => {
+                tracing::warn!(code = ?e.code, "함께 옮긴 파일을 기록에 저장하지 못했다");
+                0
+            }
+        }
     }
 
     // ----- 폴더에서 찾기 -----
@@ -906,7 +912,7 @@ impl<B: Backend> LibraryFiles<B> {
             }
         }
         let (moves, new) = self.place(library, files, finished);
-        let (relinked, added) = self.apply(&moves, new, false);
+        let (relinked, added) = self.apply(&moves, new, false)?;
         out.linked = relinked.len() as u32 + added;
         tracing::info!(
             linked = out.linked,

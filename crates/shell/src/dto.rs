@@ -1833,6 +1833,7 @@ impl From<&LibraryRecord> for LibraryRecordDto {
             replaced,
             linked_video,
             range_unknown,
+            earlier: _,
         } = r;
         LibraryRecordDto {
             id: *id,

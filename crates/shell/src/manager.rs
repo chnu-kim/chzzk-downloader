@@ -592,39 +592,38 @@ fn move_record(rec: &mut JobRecord, to: &Path) -> bool {
     true
 }
 
-/// 다시 이은 자리가 받은 기록에만 저장되고 꺼졌으면(기록을 먼저 쓴다) 완료 작업을 기록의 자리로 맞춘다. 같은 파일을 만든
-/// 더 이른 완료도 함께 옮긴다: 옛 자리에 남기면 `Library::fill`이 기록을 하나 더 만든다.
+/// 다시 이은 자리가 받은 기록에만 저장되고 꺼졌으면 완료 작업을 기록의 자리로 맞춘다. 기록이 디스크에 닿은 뒤에만 작업을
+/// 옮기므로(`Library::apply`) 둘이 다르면 기록이 새것이다. 받다 만 채팅이 있어 남는 작업은 `Library::fill`이 건너뛴다.
 fn follow_records(jobs: &mut BTreeMap<JobId, Job>, records: &[Arc<LibraryRecord>]) {
-    for r in records.iter().filter(|r| r.job_id != 0 && !r.replaced) {
-        let Some(old) = jobs
-            .get(&JobId(r.job_id))
-            .map(|j| &j.rec)
-            .filter(|j| made(r, j) && j.output != r.output)
-            .map(|j| output_key(&j.output))
-        else {
-            continue;
-        };
-        for j in jobs.values_mut() {
-            if made(r, &j.rec) || made_same_file(r, &j.rec, &old) {
-                move_record(&mut j.rec, &r.output);
-            }
+    for j in jobs.values_mut() {
+        if let Some(r) = record_of(&j.rec, records)
+            && !r.replaced
+            && r.output != j.rec.output
+        {
+            move_record(&mut j.rec, &r.output);
         }
     }
 }
 
-/// 이 완료가 기록 `r`을 만들었는가.
-fn made(r: &LibraryRecord, j: &JobRecord) -> bool {
-    j.status == JobStatus::Completed
-        && r.job_id != 0
-        && j.id.0 == r.job_id
-        && j.finished_at.unwrap_or(j.created_at) == r.finished_at
-}
-
-/// 기록 `r`과 같은 것을 `key` 자리에 받은 완료인가.
-fn made_same_file(r: &LibraryRecord, j: &JobRecord, key: &str) -> bool {
-    j.status == JobStatus::Completed
-        && r.same_content(&j.content, j.range)
-        && output_key(&j.output) == key
+/// 이 완료의 기록: 이 완료가 만든 것, 없으면 같은 파일을 다시 받아 이 완료를 대신한 것.
+fn record_of<'a>(
+    j: &JobRecord,
+    records: &'a [Arc<LibraryRecord>],
+) -> Option<&'a Arc<LibraryRecord>> {
+    if j.status != JobStatus::Completed {
+        return None;
+    }
+    let finished_at = j.finished_at.unwrap_or(j.created_at);
+    let key = output_key(&j.output);
+    records
+        .iter()
+        .find(|r| r.job_id == j.id.0 && r.finished_at == finished_at)
+        .or_else(|| {
+            records.iter().rev().find(|r| {
+                r.same_content(&j.content, j.range)
+                    && (output_key(&r.output) == key || r.was_at(&j.output, finished_at))
+            })
+        })
 }
 
 fn same_completion(a: &JobRecord, b: &JobRecord) -> bool {
@@ -819,14 +818,12 @@ impl<B: Backend> DownloadManager<B> {
 
     /// 받은 기록 `r`과 같은 파일을 만든 완료 작업. 기록을 지울 때 함께 목록에서 빼지 않으면 다음 시작이 되살린다.
     pub(crate) fn completed_of(&self, r: &LibraryRecord) -> Vec<JobId> {
-        let key = output_key(&r.output);
-        self.inner
-            .lock()
-            .jobs
+        let st = self.inner.lock();
+        let records = self.library().map(Library::records).unwrap_or_default();
+        st.jobs
             .values()
-            .map(|j| &j.rec)
-            .filter(|j| made(r, j) || made_same_file(r, j, &key))
-            .map(|j| j.id)
+            .filter(|j| record_of(&j.rec, &records).is_some_and(|o| o.id == r.id))
+            .map(|j| j.rec.id)
             .collect()
     }
 

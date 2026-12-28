@@ -36,7 +36,7 @@
 //   identity       (이력) 작성자·커미터·태거 이메일이 허용 목록(noreply 주소, 공개하기로 한 작성자 이메일)에 없는 것
 //   unscannable    검사 오류: PNG 압축 메타데이터(zTXt·iTXt)가 풀린 크기 상한(8 MiB)을 넘어 다 볼 수 없는 것(fail closed)
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
@@ -762,6 +762,12 @@ export function chunkBySize(entries, max = BLOB_CHUNK_BYTES) {
   return chunks;
 }
 
+/** [sha, 크기] 목록을 크기순으로 n조각에 돌아가며 나눈 것 가운데 i번째. 조각을 모두 합치면 빠지거나 겹치는 것이 없다. */
+export function shardOf(entries, { i, n }) {
+  const sorted = [...entries].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  return sorted.filter((_, k) => k % n === i).map(([sha]) => sha);
+}
+
 /** cat-file --batch로 blob 여러 개를 읽는다. */
 function readBlobs(cwd, shas) {
   const map = new Map();
@@ -828,8 +834,9 @@ function scanStaged(cwd, deny) {
  * rev 인자(revs)로 닿는 blob(경로 포함), 커밋·태그 메시지, 작성자·커미터·태거를 검사한다.
  * revs가 ['--all']이면 모든 ref(이름 포함)를, 아니면 그 범위(예: ['B', '^A'] 또는 ['B', '--not', '--remotes=origin'])를 본다.
  * refNames는 추가로 검사할 ref 이름이다(push할 원격 ref 이름은 공개 저장소에 그대로 남는다).
+ * shard가 { i, n }이면 blob은 n조각 가운데 i번째만 보고, blob이 아닌 것(경로·메시지·작성자·태그·ref 이름)은 0번 조각만 본다.
  */
-function scanRevs(cwd, deny, revs, refNames = []) {
+function scanRevs(cwd, deny, revs, refNames = [], shard = null) {
   const all = revs.length === 1 && revs[0] === '--all';
   const out = [];
   const objs = git(['rev-list', '--objects', ...revs, '--'], { cwd }).toString().split('\n').filter(Boolean);
@@ -847,7 +854,8 @@ function scanRevs(cwd, deny, revs, refNames = []) {
     paths.add(p);
     if (!pathOf.has(sha)) pathOf.set(sha, p);
   }
-  for (const p of paths) {
+  const first = !shard || shard.i === 0;
+  if (first) for (const p of paths) {
     for (const f of scanText(p, deny)) out.push({ where: `${p} (경로)`, rule: f.rule });
   }
   const shas = [...pathOf.keys(), ...bare];
@@ -866,7 +874,8 @@ function scanRevs(cwd, deny, revs, refNames = []) {
       types.set(sha, type);
       sizes.set(sha, Number(size));
     }
-    const blobs = [...pathOf.keys()].filter((sha) => types.get(sha) === 'blob');
+    const every = [...pathOf.keys()].filter((sha) => types.get(sha) === 'blob');
+    const blobs = shard ? shardOf(every.map((sha) => [sha, sizes.get(sha)]), shard) : every;
     for (const chunk of chunkBySize(blobs.map((sha) => [sha, sizes.get(sha)]))) {
       for (const [sha, body] of readBlobs(cwd, chunk)) {
         for (const f of scanBuffer(body, deny)) {
@@ -875,6 +884,7 @@ function scanRevs(cwd, deny, revs, refNames = []) {
       }
     }
   }
+  if (!first) return out;
   const log = git(['log', '--no-show-signature', ...revs, '--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x00', '--'], { cwd })
     .toString()
     .split('\0');
@@ -925,7 +935,29 @@ function scanRevs(cwd, deny, revs, refNames = []) {
   return out;
 }
 
-const scanHistory = (cwd, deny) => scanRevs(cwd, deny, ['--all']);
+const scanHistory = (cwd, deny, shard) => scanRevs(cwd, deny, ['--all'], [], shard);
+
+/** 이력 검사를 나눌 조각 수. GitHub 러너의 코어 수(4)에 맞춘다: nightly private-scan이 15분 제한을 넘겼다(cicd.md 구현 중 변경 141) */
+const HISTORY_SHARDS = 4;
+
+/** 조각들의 종료 코드(신호로 죽으면 null) → 전체 종료 코드. 하나라도 끝내지 못했으면 2다: 못 본 조각을 깨끗하다고 하지 않는다. */
+export function shardVerdict(codes) {
+  if (codes.length === 0 || codes.some((c) => c !== 0 && c !== 1)) return 2;
+  return codes.includes(1) ? 1 : 0;
+}
+
+/** --all-history를 조각마다 프로세스 하나로 동시에 돌린다. 발견과 요약은 조각이 직접 찍는다. */
+async function runHistoryShards(argv) {
+  const run = (i) =>
+    new Promise((done) => {
+      const p = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, '--shard', `${i}/${HISTORY_SHARDS}`], { stdio: 'inherit' });
+      p.on('error', () => done(2));
+      p.on('close', (code) => done(code));
+    });
+  const code = shardVerdict(await Promise.all(Array.from({ length: HISTORY_SHARDS }, (_, i) => run(i))));
+  console.error(['public-scan: 전체 이력 깨끗함', 'public-scan: 전체 이력에서 발견(위 조각별 목록)', 'public-scan: 전체 이력 검사를 끝내지 못한 조각이 있다'][code]);
+  return code;
+}
 
 /** `A..B` → ['B', '^A'], `B` → ['B']. 옵션처럼 보이는 값과 빈 쪽은 거부한다(git 인자 주입 방지). */
 export function parseRange(spec) {
@@ -941,7 +973,11 @@ function parseArgs(argv) {
     const a = argv[i];
     const val = () => (i + 1 < argv.length ? argv[++i] : (opts.bad.push(`${a}(값 없음)`), null));
     if (a === '--all-history') (opts.mode = 'history'), opts.modes++;
-    else if (a === '--staged') (opts.mode = 'staged'), opts.modes++;
+    else if (a === '--shard') {
+      const m = /^(\d+)\/(\d+)$/.exec(val() ?? '');
+      if (m && Number(m[1]) < Number(m[2])) opts.shard = { i: Number(m[1]), n: Number(m[2]) };
+      else opts.bad.push('--shard <i>/<n>');
+    } else if (a === '--staged') (opts.mode = 'staged'), opts.modes++;
     else if (a === '--rev-range') {
       opts.mode = 'range';
       opts.modes++;
@@ -968,6 +1004,7 @@ function parseArgs(argv) {
   }
   if (opts.modes > 1) opts.bad.push('(모드는 하나만: --staged | --all-history | --rev-range | --message-file)');
   if ((opts.notRemotes.length || opts.refs.length) && opts.mode !== 'range') opts.bad.push('--not-remote·--ref는 --rev-range와 함께만');
+  if (opts.shard && opts.mode !== 'history') opts.bad.push('--shard는 --all-history와 함께만');
   const env = process.env.PUBLIC_SCAN_DENYLIST;
   if (env) opts.denylists.push(...env.split(delimiter).filter(Boolean));
   return opts;
@@ -1006,12 +1043,13 @@ function main(argv) {
     process.stderr.write(`denylist 파일이 없다: ${missing.join(' ')}\n`);
     return 2;
   }
+  if (opts.mode === 'history' && !opts.shard) return runHistoryShards(argv);
   const deny = loadDenylist(opts.denylists);
   const cwd = process.cwd();
   const scan = {
     tree: scanWorkTree,
     staged: scanStaged,
-    history: scanHistory,
+    history: (c, d) => scanHistory(c, d, opts.shard),
     range: (c, d) => scanRevs(c, d, [...opts.revs, ...opts.notRemotes.flatMap((r) => ['--not', `--remotes=${r}`])], opts.refs),
     // 원문 그대로 본다: git은 -m·-F·--cleanup=verbatim|whitespace에서 # 줄과 scissors 아래도 이력에 남긴다(어느 cleanup 모드든 이 검사의 부분집합이다)
     message: (_c, d) => scanText(readFileSync(opts.messageFile, 'utf8').replace(/\r\n/g, '\n'), d).map((f) => ({ where: `메시지:${f.line}`, rule: f.rule })),
@@ -1023,7 +1061,7 @@ function main(argv) {
   const found = scan(cwd, deny);
   const uniq = [...new Map(found.map((f) => [`${f.where} ${f.rule}`, f])).values()];
   for (const f of uniq) console.log(`${f.where}  [${f.rule}]`);
-  const scope = { tree: '추적 중인 파일', staged: '인덱스', history: '전체 이력', range: '범위 이력', message: '커밋 메시지' }[opts.mode];
+  const scope = { tree: '추적 중인 파일', staged: '인덱스', history: `전체 이력(조각 ${opts.shard ? `${opts.shard.i + 1}/${opts.shard.n}` : '1/1'})`, range: '범위 이력', message: '커밋 메시지' }[opts.mode];
   if (uniq.length) {
     console.error(`public-scan: ${scope}에서 ${uniq.length}건 발견`);
     return 1;
@@ -1034,5 +1072,5 @@ function main(argv) {
 
 // 심볼릭 링크 경로(/tmp → /private/tmp 등)로 불러도 main이 돌도록 실제 경로로 비교한다. 안 돌면 조용히 0으로 끝난다.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exit(main(process.argv.slice(2)));
+  process.exit(await main(process.argv.slice(2)));
 }

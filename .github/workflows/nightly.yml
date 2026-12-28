@@ -305,7 +305,7 @@ jobs:
     name: nightly private-scan
     if: github.event.schedule == '17 18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.only == 'all' || inputs.only == 'private-scan'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment: ${{ github.ref == 'refs/heads/master' && 'audit' || '' }}
     permissions:
       contents: read # checkout

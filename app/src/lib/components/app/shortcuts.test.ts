@@ -149,16 +149,40 @@ describe('GlobalShortcuts', () => {
     }
   });
 
-  it('내 파일의 Mod+L은 홈으로 간 뒤 주소 칸으로 간다', async () => {
+  it('주소 칸은 내 파일에도 있다: Mod+L과 붙여넣기가 홈으로 옮기지 않고 그 칸으로 간다', async () => {
     render(GlobalShortcuts);
     platform.set('windows');
     const focus = vi.fn();
-    ui.urlTarget = { focus, paste: vi.fn() };
+    const paste = vi.fn();
+    ui.urlTarget = { focus, paste };
     ui.goFiles();
-    await fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
-    await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
-    expect(ui.view).toBe('home');
-    ui.urlTarget = null;
+    try {
+      await fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
+      await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+      expect(ui.view).toBe('files');
+      expect(await fireEvent.paste(document.body, { clipboardData: { getData: () => 'https://chzzk.naver.com/video/1' } })).toBe(false);
+      expect(paste).toHaveBeenCalledTimes(1);
+    } finally {
+      ui.urlTarget = null;
+    }
+  });
+
+  it('설정에서는 Mod+L이 홈으로 간 뒤 주소 칸으로 가고, 붙여넣기는 받지 않는다', async () => {
+    render(GlobalShortcuts);
+    platform.set('windows');
+    const focus = vi.fn();
+    const paste = vi.fn();
+    ui.urlTarget = { focus, paste };
+    ui.goSettings();
+    try {
+      expect(await fireEvent.paste(document.body, { clipboardData: { getData: () => 'https://chzzk.naver.com/video/1' } })).toBe(true);
+      expect(paste).not.toHaveBeenCalled();
+      await fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
+      await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+      expect(ui.view).toBe('home');
+    } finally {
+      ui.urlTarget = null;
+    }
   });
 
   it('Esc는 ui.escape로, Mod+,는 설정으로', async () => {

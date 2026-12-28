@@ -41,7 +41,8 @@
     }
     if (k === 'l') {
       e.preventDefault();
-      if (ui.view !== 'home') {
+      // 주소 칸은 내 파일에도 있다. 설정이거나 칸이 없는 화면이면 홈으로 간 뒤 그 칸으로 간다
+      if (ui.view === 'settings' || !ui.urlTarget) {
         ui.goHome();
         await tick();
       }
@@ -60,7 +61,7 @@
   // (사용자 제스처 안이라 권한이 필요 없고, 웹뷰에 클립보드 읽기 권한을 주지 않는다).
   function onpaste(e: ClipboardEvent) {
     // 창이 떠 있는 동안에는 새 주소를 불러오지 않는다(카드가 바뀐다, RE15)
-    if (!auth.unlocked || ui.downloadOpen || modalLayerDepth() > 0 || editable(e.target) || ui.view !== 'home' || !ui.urlTarget) return;
+    if (!auth.unlocked || ui.downloadOpen || modalLayerDepth() > 0 || editable(e.target) || ui.view === 'settings' || !ui.urlTarget) return;
     const text = e.clipboardData?.getData('text/plain')?.trim();
     if (!text) return;
     e.preventDefault();

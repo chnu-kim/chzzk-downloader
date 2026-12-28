@@ -1009,6 +1009,23 @@ async fn links_only_when_certain() {
     assert!(l.asked().await.is_empty());
 }
 
+/// 이미 이은 기록은 시작이 같은 다른 영상이 생겨도 묻지도 바꾸지도 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linked_records_are_left_alone() {
+    let before = |r: LibraryRecord| LibraryRecord {
+        linked_video: Some(9000102),
+        ..r
+    };
+    let l = Linking::new(
+        &[before(old_video(1)), before(recording(2))],
+        &[(NEW_NO, POSTED, 3600)],
+    )
+    .await;
+    l.started(NEW_NO, START).await;
+    assert_eq!((l.link().await, l.linked()), (0, vec![Some(9000102); 2]));
+    assert!(l.asked().await.is_empty());
+}
+
 /// 후보를 다 알기 전에는 잇지 않는다. 한 번에 20개까지 묻고, 아는 것은 다시 묻지 않는다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn links_after_every_candidate_is_known() {

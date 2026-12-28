@@ -22,14 +22,17 @@
   import Notice from '../ui/Notice.svelte';
   import { notesOf, pathParts, titleOf, windowLine } from './recordText';
 
-  let { target }: { target: FileDialogTarget } = $props();
+  const props: { target: FileDialogTarget } = $props();
+  // 닫히며 흐려지는 동안에는 prop이 이미 null이다(`files.dialog`를 그대로 받는다). 연 때의 것을 끝까지 쓴다
+  const target = untrack(() => props.target);
 
   const uid = $props.id();
-  const current = $derived(target.ids.map((id) => library.records?.find((r) => r.id === id)).filter((r) => r !== undefined));
-  // 마지막 기록이 없어져 닫히는 동안에는 있던 내용을 그대로 둔다
+  /** 지금 있는 것. 기록을 읽지 못했으면 null(없어진 것이 아니다) */
+  const current = $derived(library.records && target.ids.map((id) => library.records?.find((r) => r.id === id)).filter((r) => r !== undefined));
+  // 마지막 기록이 없어져 닫히는 동안과 기록을 읽지 못한 동안에는 있던 내용을 그대로 둔다
   let kept: LibraryRecordDto[] = [];
   const records = $derived.by(() => {
-    if (current.length > 0) kept = current;
+    if (current?.length) kept = current;
     return kept;
   });
   const stateOf = (r: LibraryRecordDto) => library.fileState(r.id);
@@ -81,17 +84,21 @@
   /** 다른 동작을 하는 동안 막힌다. 까닭은 하고 있는 단추다 */
   const block = (id: string) => (busy !== null && busy !== id ? { 'aria-disabled': 'true' as const, 'aria-describedby': busy } : {});
 
-  const close = () => (files.dialog = null);
+  /** 닫히는 중인가. 흐려지는 동안 단추는 아직 눌린다: 두 번 누른 것이 두 번 하지 않게 */
+  const closing = () => files.dialog !== target;
+  const close = () => {
+    if (!closing()) files.dialog = null;
+  };
   $effect(() => library.watch(target.ids));
   $effect(() => {
-    if (current.length === 0) close();
+    if (current?.length === 0) close();
   });
   // 첫 초점은 [닫기]: 고르기나 지우기가 아니라 안전한 쪽
   $effect(() => untrack(() => closeEl?.focus()));
 
   /** 한 번에 하나만. 하는 동안 다른 단추는 막힌다 */
   async function run(id: string, job: () => Promise<void>) {
-    if (busy !== null) return;
+    if (busy !== null || closing()) return;
     busy = id;
     ok = '';
     problem = null;
@@ -142,6 +149,7 @@
     });
 
   function downloadAgain(r: LibraryRecordDto) {
+    if (closing()) return;
     const opener = target.opener?.isConnected ? target.opener : target.returnTo?.();
     close();
     download.openCard(refOf(r), opener ?? document.body);

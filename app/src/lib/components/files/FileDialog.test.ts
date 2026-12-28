@@ -285,6 +285,44 @@ describe('닫기', () => {
     openCard.mockRestore();
   });
 
+  it('흐려지며 닫히는 동안 두 번 눌러도 한 번만 한다', async () => {
+    const style = document.head.appendChild(document.createElement('style'));
+    style.textContent = '.scrim { transition-duration: 0.16s }';
+    // jsdom에는 없다. 끝나지 않는 퇴장 전환이다
+    Element.prototype.animate = () => ({ cancel() {}, finished: new Promise(() => {}) }) as unknown as Animation;
+    const openCard = vi.spyOn(download, 'openCard').mockImplementation(() => {});
+    try {
+      await open([rec(1)], { 1: 'missing' });
+      const forget = btn(t('file.forget'));
+      const again = btn(t('file.again'));
+      await userEvent.click(forget);
+      await waitFor(() => expect(files.dialog).toBeNull());
+      expect(forget).toBeInTheDocument();
+      await userEvent.click(forget);
+      await userEvent.click(again);
+      expect(api.removeLibraryRecord.mock.calls).toEqual([[1, 'hold']]);
+      expect(toasts.visible[0].message).toBe(t('toast.removed', { title: list[0].title }));
+      expect(openCard).not.toHaveBeenCalled();
+    } finally {
+      openCard.mockRestore();
+      style.remove();
+      delete (Element.prototype as Partial<Element>).animate;
+    }
+  });
+
+  it('열린 동안 기록을 다시 읽지 못해도 보던 내용을 두고 닫지 않는다', async () => {
+    await open([rec(1, { title: '겨울밤' })], { 1: 'missing' });
+    api.listLibrary.mockRejectedValueOnce(appError('settings'));
+    await library.reload();
+    await tick();
+    expect(library.records).toBeNull();
+    expect(files.dialog).not.toBeNull();
+    expect(dialog()).toHaveTextContent('겨울밤');
+    await library.reload();
+    await tick();
+    expect(names(foot())).toHaveLength(4);
+  });
+
   it('열린 동안 기록이 사라지면 줄을 빼고, 남은 것이 없으면 닫는다', async () => {
     await open([rec(1), rec(2)]);
     list = [list[1]];

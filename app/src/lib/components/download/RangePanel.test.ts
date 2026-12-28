@@ -645,9 +645,13 @@ describe('안내', () => {
   it('웹뷰가 스스로 읽는 영상이면 앱이 옮길 수 없다: 찍기와 지금 위치가 없고 까닭을 말한다', async () => {
     d.FakeHls.supported = false;
     const { user } = await open(rewind(), ['0:01:00', '0:01:30']);
+    const times = screen.getByRole('group', { name: t('range.label') });
+    expect(times).not.toHaveAttribute('aria-describedby');
     await user.click(screen.getByRole('button', { name: /영상 보기$/ }));
     await waitFor(() => expect(document.querySelector('video')).not.toBeNull());
     expect(d.hint()).toHaveTextContent(t('rangeEditor.uncoupled.body'));
+    // 찍기 둘이 한 까닭으로 막힌다: 묶음도 같은 글을 가리킨다
+    expect(times).toHaveAttribute('aria-describedby', d.hint().id);
     expect(mark('start')).toHaveAttribute('aria-disabled', 'true');
     expect(mark('start')).toHaveAttribute('aria-describedby', d.hint().id);
     await user.click(mark('start'));

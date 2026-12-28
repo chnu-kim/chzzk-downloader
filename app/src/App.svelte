@@ -381,12 +381,6 @@
   .main.has-toast {
     scroll-padding-bottom: calc(max(var(--row-h), var(--p)) + 2 * var(--edge));
   }
-  /* 가장자리 둘. 스크롤 영역의 안쪽 여백으로 두면 그만큼은 줄지 못해, 가장 낮은 창에서 아래 막대가 창 밖으로 밀리고 문서가 스크롤됐다 */
-  .main.has-toast::after {
-    content: '';
-    display: block;
-    height: calc(2 * var(--edge));
-  }
   .toast-room {
     height: var(--p);
     margin-bottom: calc(2 * var(--edge));

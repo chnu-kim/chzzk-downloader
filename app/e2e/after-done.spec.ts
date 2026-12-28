@@ -6,19 +6,21 @@
 import { resolved } from '../src/test/fixtures';
 import { job, prog } from '../src/test/jobFixtures';
 import { t } from './copy';
-import { expect, test } from './fixtures';
+import { expect, openWithJobs, test } from './fixtures';
 import { activeOption, listOf, pick } from './select';
 import type { Page } from '@playwright/test';
 
 const select = (page: Page) => page.getByRole('combobox', { name: t('afterDone.label') });
+/** 목록 제목 줄은 작업이 있어야 선다. 멈춘 작업 하나라 [완료 항목 지우기]는 없다 */
+const jobs = [job(9, { title: '멈춘 영상', status: 'paused', partialBytes: 1_288_490_189 })];
 const d9 = (page: Page) => page.getByRole('alertdialog', { name: t('dialog.afterDoneShutdown.title') });
 
 test('키보드만으로 고르고 되돌리며, 상태 줄이 따라온다(AC-F6-15)', async ({ app }) => {
   const { page } = app;
-  await app.open();
+  await openWithJobs(app, { jobs });
   const sel = select(page);
   await expect(sel).toHaveText(t('afterDone.none'));
-  // Tab으로 닿는다(사양 F6 (1) 키보드): 목록 제목(프로그램 초점만 받는 머리)에서 Tab 한 번이 Select다(빈 목록이라 [완료 항목 지우기] 없음).
+  // Tab으로 닿는다(사양 F6 (1) 키보드): 목록 제목(프로그램 초점만 받는 머리)에서 Tab 한 번이 Select다(완료 작업이 없어 [완료 항목 지우기] 없음).
   // Select에 tabindex=-1이 붙거나 제목 줄이 inert 층에 들어가면 여기서 빨개진다(F6-M4 리뷰 D6)
   await page.getByRole('heading', { name: t('list.title'), exact: true }).focus();
   await page.keyboard.press('Tab');
@@ -52,7 +54,7 @@ test('키보드만으로 고르고 되돌리며, 상태 줄이 따라온다(AC-F
 
 test('고를 수 없는 항목은 꺼진 채 보이고 이유 줄이 설명이다(macOS 가짜, AC-F6-02)', async ({ app }) => {
   const { page } = app;
-  await app.open({ platform: 'macos', afterAction: { sleep: 'notVerified', shutDown: 'notVerified' } });
+  await openWithJobs(app, { jobs, platform: 'macos', afterAction: { sleep: 'notVerified', shutDown: 'notVerified' } });
   const sel = select(page);
   await expect(sel).toHaveAccessibleDescription(t('platform.mac.afterDoneReason'));
   await sel.focus();
@@ -86,7 +88,7 @@ test('고를 수 없는 항목은 꺼진 채 보이고 이유 줄이 설명이�
 test('D9: [더 기다리기]는 30초로 되돌리고, 창이 비활성이면 경고 OS 알림 하나(알림 종류 전부 꺼도), 30초가 차면 실행 1(AC-F6-15)', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
-  await app.open({ afterAction: { choice: 'shutDown' }, settings: { notifyCompleted: false, notifyProblems: false } });
+  await openWithJobs(app, { jobs, afterAction: { choice: 'shutDown' }, settings: { notifyCompleted: false, notifyProblems: false } });
   await app.ctl((c) => c.windowFocus(false), null);
   expect(await app.ctl((c) => c.fireAfterAction(), null)).toBe(true);
   const d = d9(page);
@@ -119,7 +121,7 @@ test('D9: [더 기다리기]는 30초로 되돌리고, 창이 비활성이면 �
 test('D9: Esc는 켜 두기와 같고(실행 0) 선택은 아무것도 안 하기로, 창이 활성이면 OS 알림 0', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
-  await app.open({ afterAction: { choice: 'shutDown' } });
+  await openWithJobs(app, { jobs, afterAction: { choice: 'shutDown' } });
   await app.ctl((c) => c.fireAfterAction(), null);
   await expect(d9(page)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -134,7 +136,7 @@ test('카운트다운 중 새 받기가 들어오면 닫히고 실행 0·선택 
   const { page } = app;
   const r = resolved();
   await page.clock.install();
-  await app.open({ afterAction: { choice: 'shutDown' }, resolve: { [r.url]: r } });
+  await openWithJobs(app, { jobs, afterAction: { choice: 'shutDown' }, resolve: { [r.url]: r } });
   await app.ctl((c) => c.fireAfterAction(), null);
   await expect(d9(page)).toBeVisible();
   await page.clock.runFor(10_000);
@@ -166,7 +168,7 @@ test('카운트다운 중 새 받기가 들어오면 닫히고 실행 0·선택 
 test('다른 대화상자가 열린 채 발동하면 보이지 않은 동안은 세지 않는다(T73.6)', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
-  await app.open({
+  await openWithJobs(app, {
     afterAction: { choice: 'shutDown' },
     jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog(), partialBytes: 2_469_606_195 })],
   });
@@ -190,7 +192,7 @@ test('다른 대화상자가 열린 채 발동하면 보이지 않은 동안은 
 test('잠재우기가 실패하면 Select 아래 안내가 뜨고 [✕]로 닫히며, 다시 고르면 사라진다(C-f6-13, F6-M4 리뷰 D2)', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
-  await app.open({
+  await openWithJobs(app, {
     afterAction: { choice: 'sleep', fail: true },
     jobs: [job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 })],
   });

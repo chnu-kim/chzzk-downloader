@@ -1,13 +1,12 @@
 // 폼 행·선택 컨트롤 배치(UI 개편 M4, DC-21). 하네스(e2e-verify)의 탐침 기준을 웹 E2E로도 고정한다:
-//   T21.4 720×520@1 받기 카드(빠른 다시보기·일반 VOD 미리보기 접음): [받기]가 스크롤 없이 보이고 첫 FieldRow 윗변이 뷰포트 안, 라벨은 컨트롤 위
+//   T21.4 720×520@1 다운로드 창(빠른 다시보기·일반 VOD): [다운로드]가 스크롤 없이 보이고 첫 설정 줄 윗변이 뷰포트 안, 라벨은 왼쪽·값은 오른쪽 끝
 //   T21.5 같은 묶음 Select 폭 차·왼쪽 변 차 ≤ 1px(설정 받기 절의 고르는 칸 넷)
 //   T21.6 Windows 켬↔끔 전후 스위치 왼쪽 x ±1px(상태 글자 칸 폭 = 두 낱말 중 넓은 쪽)
 import type { AuthStatusDto } from '../src/lib/bindings';
 import { resolved, vodResolved } from '../src/test/fixtures';
 import { installHook } from '../e2e-verify/ipc-hook';
 import { LOADER_DELAY_MS, t } from './copy';
-import type { Locator } from '@playwright/test';
-import { expect, test, type App } from './fixtures';
+import { expect, openDownload, test } from './fixtures';
 
 const signedIn: AuthStatusDto = {
   state: 'signedIn',
@@ -23,61 +22,35 @@ const signedIn: AuthStatusDto = {
   delegationsCheckedAt: null,
 };
 
-// 카드 종류(M4 리뷰 D2): 빠른 다시보기(구간 줄 하나)와 일반 VOD(미리보기 섹션). 일반 VOD는 미리보기를 접은 상태로 잰다.
-// 미리보기를 펼친 채(처음 값)의 상자 높이는 DC-37(M7, 720×520에서 ⌊520 × 0.3⌋ = 156)이 정하고 그 기준(T37.3~T37.5)이 그때 본다.
-// 지금(M4)의 펼친 상자는 열 폭 16:9라 첫 폼 행이 화면 밖이다: 펼친 카드에서는 [받기]가 화면 안인지만 본다
-async function loadCard(app: App, r: ReturnType<typeof resolved>) {
-  const { page } = app;
-  await page.setViewportSize({ width: 720, height: 520 });
-  await app.open({ resolve: { [r.url]: r } });
-  await page.getByLabel(t('url.label')).fill(r.url);
-  await page.getByRole('button', { name: t('common.load') }).click();
-  const card = page.getByRole('region', { name: r.meta.title });
-  await expect(card).toBeVisible();
-  return card;
+// 영상 종류(M4 리뷰 D2): 빠른 다시보기와 일반 VOD. 설정 줄(components.md §2.49)은 라벨이 왼쪽, 값이 오른쪽 끝인 한 줄이다
+for (const [kind, r] of [['빠른 다시보기', resolved()], ['일반 VOD', vodResolved()]] as const) {
+  test(`T21.4: 720×520 ${kind} 다운로드 창에서 [다운로드]가 스크롤 없이 보이고 첫 설정 줄 윗변이 화면 안, 줄마다 라벨 왼쪽 변과 값 오른쪽 변이 같다`, async ({ app }) => {
+    const { page } = app;
+    await page.setViewportSize({ width: 720, height: 520 });
+    await app.open({ resolve: { [r.url]: r } });
+    const dialog = await openDownload(app, r.url);
+    // 스크롤 없이: 연 그대로의 화면에서 [다운로드] 상자가 뷰포트 안에 다 들어온다
+    const sb = (await dialog.getByRole('button', { name: t('card.download'), exact: true }).boundingBox())!;
+    expect(sb.y).toBeGreaterThanOrEqual(0);
+    expect(sb.y + sb.height).toBeLessThanOrEqual(520);
+    const rows = await dialog.locator('.setting').evaluateAll((els) =>
+      els.map((el) => {
+        const box = el.getBoundingClientRect();
+        const lab = el.querySelector('.select-row-label, .rowbutton-label')!.getBoundingClientRect();
+        const ends = [...el.querySelectorAll('svg')].map((x) => x.getBoundingClientRect().right);
+        return { top: box.top, bottom: box.bottom, labelLeft: lab.left - box.left, labelMid: (lab.top + lab.bottom) / 2, end: box.right - Math.max(...ends), mid: (box.top + box.bottom) / 2 };
+      }),
+    );
+    expect(rows.length).toBe(4);
+    expect(rows[0].top).toBeGreaterThanOrEqual(0);
+    expect(rows[0].top).toBeLessThan(520);
+    for (const row of rows) {
+      expect(Math.abs(row.labelLeft - rows[0].labelLeft), '라벨 왼쪽 변').toBeLessThanOrEqual(1);
+      expect(Math.abs(row.end - rows[0].end), '값 오른쪽 변').toBeLessThanOrEqual(1);
+      expect(Math.abs(row.labelMid - row.mid), '라벨이 줄 가운데').toBeLessThanOrEqual(1);
+    }
+  });
 }
-
-async function expectSubmitInView(app: App, card: Locator) {
-  const submit = card.getByRole('button', { name: t('card.download'), exact: true });
-  await expect(submit).toBeVisible();
-  const vp = app.page.viewportSize()!;
-  const sb = (await submit.boundingBox())!;
-  expect(sb.y).toBeGreaterThanOrEqual(0);
-  expect(sb.y + sb.height).toBeLessThanOrEqual(vp.height);
-}
-
-async function expectFirstRowInViewAndLabelsAbove(app: App, card: Locator) {
-  const vp = app.page.viewportSize()!;
-  const rows = card.locator('.fieldrow');
-  expect(await rows.count()).toBeGreaterThan(0);
-  const first = (await rows.first().boundingBox())!;
-  expect(first.y).toBeGreaterThanOrEqual(0);
-  expect(first.y).toBeLessThan(vp.height);
-  // 모든 폼 행: 라벨 아랫변 ≤ 값 칸 윗변, 왼쪽 변 같음(DC-21 21-1)
-  for (const row of await rows.all()) {
-    const lab = (await row.locator(':scope > .fieldrow-label').boundingBox())!;
-    const val = (await row.locator(':scope > .fieldrow-value').boundingBox())!;
-    expect(lab.y + lab.height).toBeLessThanOrEqual(val.y + 1);
-    expect(Math.abs(lab.x - val.x)).toBeLessThanOrEqual(1);
-  }
-}
-
-test('T21.4: 720×520 빠른 다시보기 카드에서 [받기]가 스크롤 없이 보이고 첫 폼 행 윗변이 화면 안, 라벨은 컨트롤 위', async ({ app }) => {
-  const card = await loadCard(app, resolved());
-  // 스크롤 없이: 불러온 그대로의 화면에서 [받기] 상자가 뷰포트 안에 다 들어온다
-  await expectSubmitInView(app, card);
-  await expectFirstRowInViewAndLabelsAbove(app, card);
-});
-
-test('T21.4: 720×520 일반 VOD 카드(미리보기 접음)에서 [받기]가 스크롤 없이 보이고 첫 폼 행 윗변이 화면 안, 라벨은 컨트롤 위', async ({ app }) => {
-  const card = await loadCard(app, vodResolved());
-  // 미리보기를 펼친 처음 상태에서도 [받기]는 화면 안이다(바닥 고정 줄)
-  await expectSubmitInView(app, card);
-  await card.getByText(t('watch.toggle'), { exact: true }).click();
-  await expect(card.locator('.watch details')).not.toHaveAttribute('open', '');
-  await expectSubmitInView(app, card);
-  await expectFirstRowInViewAndLabelsAbove(app, card);
-});
 
 for (const vp of [
   { width: 1366, height: 768 },

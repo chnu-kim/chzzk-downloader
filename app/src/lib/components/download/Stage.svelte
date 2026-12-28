@@ -102,7 +102,7 @@
         </span>
       {/if}
     {:else if phase === 'failed'}
-      <div class="lost" role={gateCopy ? undefined : 'alert'}>
+      <div class="download-lost lost" role={gateCopy ? undefined : 'alert'}>
         {#if gateCopy}
           <Notice variant="inline" tone={errorTone(gate?.code ?? 'internal')} title={gateCopy.title} actions={gateActions(gateCopy, () => player.start(), store)} help={noticeHelp(gateCopy.helpId)}>
             {#if gateCopy.body}<p class="line">{gateCopy.body}</p>{/if}
@@ -230,15 +230,11 @@
     pointer-events: none;
   }
   .lost {
-    position: absolute;
-    inset: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: var(--space-12);
     padding: var(--space-16);
-    overflow-y: auto;
     background: var(--stage);
     text-align: center;
   }

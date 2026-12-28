@@ -1,178 +1,165 @@
-// 구간 받기(range.md §5.7, range-editor.md): 카드 구간 줄 → [구간 편집…] → 편집 화면에서 시각 → [구간 적용하기] → [받기] → 작업 행 1줄 조각.
+// 구간 받기(range.md §5.7, docs/design/system/patterns.md §6.6): 다운로드 창 [구간] → 시각 → [구간 다운로드] → 작업 행 조각.
 // 가짜 백엔드가 check_output에서 접미사를 붙인다. 화면 글자는 모두 e2e/copy.ts(copy deck)에서 가져온다.
-import type { Locator } from '@playwright/test';
+import type { ResolvedDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
 import { errorCopy, rangeChip, t } from './copy';
-import { expect, test, type App } from './fixtures';
+import { blocked, choose, dialogOf, enabled, field, go, hint, leave, length, nameRow, part, pickQuality, quality, requests, savedAs, setTimes } from './download-window';
+import { expect, openDownload, openJobs, test, type App } from './fixtures';
+import { listOf } from './select';
 import { jobRowName } from '../src/test/jobRow';
 
-const editBtn = (card: Locator) => card.getByRole('button', { name: t('range.edit.label') });
-const clearBtn = (card: Locator) => card.getByRole('button', { name: t('range.clear.label') });
-const dialog = (app: App) => app.page.getByRole('dialog', { name: t('rangeEditor.title') });
-const start = (app: App) => dialog(app).getByRole('textbox', { name: t('range.start') });
-const end = (app: App) => dialog(app).getByRole('textbox', { name: t('range.end') });
-const applyBtn = (app: App) => dialog(app).getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) });
-const enqReqs = async (app: App) => ((await app.args('enqueue')) as { req: Record<string, unknown> }[]).map((e) => e.req);
+const url = (app: App) => app.page.locator('#url-input');
 
-async function openCard(app: App, r = resolved()) {
+async function open(app: App, r: ResolvedDto = resolved()) {
   await app.open({ resolve: { [r.url]: r } });
-  await app.page.getByLabel(t('url.label')).fill(r.url);
-  await app.page.getByRole('button', { name: t('common.load') }).click();
-  const card = app.page.getByRole('region', { name: r.meta.title });
-  await expect(card).toBeVisible();
-  return card;
+  await openDownload(app, r.url);
+  await enabled(app);
 }
-
-/** [구간 편집…] → 두 칸 입력 → [구간 적용하기] */
-async function setRange(app: App, card: Locator, s: string, e: string) {
-  await editBtn(card).click();
-  await expect(dialog(app)).toBeVisible();
-  if (s) await start(app).fill(s);
-  if (e) await end(app).fill(e);
-  await applyBtn(app).click();
-  await expect(dialog(app)).toBeHidden();
+async function openRange(app: App, r?: ResolvedDto) {
+  await open(app, r);
+  await choose(app, 'range');
 }
-
-const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download'), exact: true });
 
 test('구간을 골라 받으면 이름에 구간이 한 번 붙고 작업 행에 조각이 보인다', async ({ app }) => {
   const r = resolved();
-  const card = await openCard(app, r);
-  await expect(card.getByText(t('files.whole'))).toBeVisible();
-  await setRange(app, card, '0:10:00', '0:20:00');
-  await expect(card.getByText(t('range.summary.label', { range: rangeChip({ startMs: 600000, endMs: 1200000 }), length: '0:10:00' }))).toBeVisible();
-  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~0.20.00).mp4` }))).toBeVisible();
-  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
-  // 카드를 입력줄 바로 아래에 두고 잰다
-  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await app.axe('구간 줄(확정값)');
+  await open(app, r);
+  await expect(part(app, 'whole')).toBeChecked();
+  await choose(app, 'range');
+  await setTimes(app, '0:10:00', '0:20:00');
+  await expect(length(app)).toHaveText('0:10:00');
+  await savedAs(app, `${r.suggestedFileName} (0.10.00~0.20.00).mp4`);
+  await enabled(app);
+  await app.axe('구간을 정한 창', '[role=dialog]');
 
-  await downloadBtn(card).click();
-  await expect(card).toBeHidden();
-  const reqs = await enqReqs(app);
-  expect(reqs).toHaveLength(1);
-  expect(reqs[0].range).toEqual({ startMs: 600000, endMs: 1200000 });
-  expect(reqs[0].fileName).toBe(`${r.suggestedFileName} (0.10.00~0.20.00)`);
-  expect((reqs[0].fileName as string).split('(0.10.00~')).toHaveLength(2);
+  await go(app).click();
+  await expect.poll(async () => (await requests(app)).length).toBe(1);
+  const [req] = await requests(app);
+  expect(req.range).toEqual({ startMs: 600000, endMs: 1200000 });
+  expect(req.fileName).toBe(`${r.suggestedFileName} (0.10.00~0.20.00)`);
+  expect((req.fileName as string).split('(0.10.00~')).toHaveLength(2);
+  await leave(app).click();
+  await openJobs(app);
   const item = app.page.getByRole('article', { name: jobRowName(r.meta.title) });
   await expect(item.locator('.job-meta')).toContainText(`1080p · ${rangeChip({ startMs: 600000, endMs: 1200000 })}`);
 });
 
-test('손대지 않고 받으면 구간이 없다(구간 줄은 "전체")', async ({ app }) => {
-  const card = await openCard(app);
-  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
-  await downloadBtn(card).click();
-  await expect(card).toBeHidden();
-  const reqs = await enqReqs(app);
+test('손대지 않고 받으면 구간이 없다([영상 전체])', async ({ app }) => {
+  await open(app);
+  await expect(part(app, 'whole')).toBeChecked();
+  await go(app).click();
+  await expect(dialogOf(app)).toHaveCount(0);
+  const reqs = await requests(app);
   expect(reqs).toHaveLength(1);
   expect('range' in reqs[0]).toBe(false);
 });
 
-test('편집 화면을 [닫기]로 닫으면 확인을 거쳐 초안을 버리고 앞에 적용한 구간으로 받는다', async ({ app }) => {
-  const card = await openCard(app);
-  await setRange(app, card, '0:10:00', '0:20:00');
-  await editBtn(card).click();
-  await start(app).fill('0:15:00');
-  await dialog(app).getByRole('button', { name: t('common.close') }).click();
-  // 바뀐 초안이라 확인을 거쳐 버린다(UI 개편 DC-48)
-  await app.page.getByRole('alertdialog').getByRole('button', { name: t('rangeEditor.discard.confirm') }).click();
-  await expect(dialog(app)).toBeHidden();
-  await expect(editBtn(card)).toBeFocused();
-  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
-  await downloadBtn(card).click();
-  await expect(card).toBeHidden();
-  const reqs = await enqReqs(app);
-  expect(reqs[0].range).toEqual({ startMs: 600000, endMs: 1200000 });
-});
-
-test('카드의 [구간 지우기]는 곧바로 전체로 되돌린다', async ({ app }) => {
-  const card = await openCard(app);
-  await setRange(app, card, '0:10:00', '0:20:00');
-  await clearBtn(card).click();
-  await expect(clearBtn(card)).toHaveCount(0);
-  await expect(editBtn(card)).toBeFocused();
-  await expect(card.getByText(t('files.whole'))).toBeVisible();
-  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
-  await downloadBtn(card).click();
-  await expect(card).toBeHidden();
-  const reqs = await enqReqs(app);
-  expect(reqs).toHaveLength(1);
-  expect('range' in reqs[0]).toBe(false);
-});
-
-test('T42.9: 카드 [구간 지우기] → 포커스 → 편집 화면 열기·닫기 왕복에서 지운 값이 되살아나지 않고 포커스가 돌아온다', async ({ app }) => {
+test('고치다 닫으면 묻지 않고 닫히며, 다시 열면 적은 시각이 그대로라 그 구간으로 받는다', async ({ app }) => {
   const r = resolved();
-  const card = await openCard(app, r);
-  await setRange(app, card, '0:10:00', '0:20:00');
-  await clearBtn(card).click();
-  await expect(editBtn(card)).toBeFocused();
-  // 키보드로 편집 화면을 연다: 지운 구간이 초안으로 돌아오지 않는다(두 칸 비어 전체)
-  await app.page.keyboard.press('Enter');
-  await expect(dialog(app)).toBeVisible();
-  await expect(start(app)).toHaveValue('');
-  await expect(end(app)).toHaveValue('');
-  // Esc로 닫으면 [구간 편집…]으로 돌아오고 카드는 그대로 전체
-  await app.page.keyboard.press('Escape');
-  await expect(dialog(app)).toBeHidden();
-  await expect(editBtn(card)).toBeFocused();
-  await expect(card.getByText(t('files.whole'))).toBeVisible();
-  await expect(clearBtn(card)).toHaveCount(0);
-  // 지운 구간의 이름 접미사가 남지 않는다(구간 없는 이름은 "저장될 이름" 줄이 없다)
-  await expect(card.getByText(/\(0\.10\.00~0\.20\.00\)/)).toHaveCount(0);
-  // 다시 열어 [닫기]로 닫아도 같다(두 번째 왕복)
-  await editBtn(card).click();
-  await expect(start(app)).toHaveValue('');
-  await dialog(app).getByRole('button', { name: t('common.close') }).click();
-  await expect(dialog(app)).toBeHidden();
-  await expect(editBtn(card)).toBeFocused();
-  await expect(clearBtn(card)).toHaveCount(0);
-  // 왕복 뒤에도 새 구간을 고를 수 있다
-  await setRange(app, card, '0:05:00', '0:06:00');
-  await expect(clearBtn(card)).toHaveCount(1);
-  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.05.00~0.06.00).mp4` }))).toBeVisible();
+  await openRange(app, r);
+  await setTimes(app, '0:10:00', '0:20:00');
+  await field(app, 'start').fill('0:15:00');
+  await leave(app).click();
+  await expect(dialogOf(app)).toHaveCount(0);
+  await expect(app.page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(url(app)).toBeFocused();
+  await openDownload(app, r.url);
+  await expect(part(app, 'range')).toBeChecked();
+  await expect(field(app, 'start')).toHaveValue('0:15:00');
+  await expect(field(app, 'end')).toHaveValue('0:20:00');
+  await enabled(app);
+  await go(app).click();
+  await expect.poll(async () => (await requests(app)).map((q) => q.range)).toEqual([{ startMs: 900000, endMs: 1200000 }]);
 });
 
-test('형식이 틀리면 [구간 적용하기] 때 칸 아래에 알리고 입력을 지우지 않는다. 화면은 열린 채다', async ({ app }) => {
-  const card = await openCard(app);
-  await editBtn(card).click();
-  await start(app).fill('abc');
-  await expect(dialog(app).getByRole('alert')).toHaveCount(0);
-  await applyBtn(app).click();
-  await expect(dialog(app).getByRole('alert')).toHaveText(t('range.error.format', { example: '0:10:00' }));
-  await expect(start(app)).toHaveAttribute('aria-invalid', 'true');
-  await expect(start(app)).toBeFocused();
-  await expect(start(app)).toHaveValue('abc');
-  await app.axe('구간 형식 오류(편집 화면)');
-  expect(await enqReqs(app)).toHaveLength(0);
-  await expect(dialog(app)).toBeVisible();
+test('구간을 정한 뒤 [영상 전체]로 바꾸면 곧바로 전체다: 이름의 구간도 사라진다', async ({ app }) => {
+  const r = resolved();
+  await openRange(app, r);
+  await setTimes(app, '0:10:00', '0:20:00');
+  await savedAs(app, `${r.suggestedFileName} (0.10.00~0.20.00).mp4`);
+  await choose(app, 'whole');
+  await savedAs(app, `${r.suggestedFileName}.mp4`);
+  await enabled(app);
+  await go(app).click();
+  await expect(dialogOf(app)).toHaveCount(0);
+  const reqs = await requests(app);
+  expect(reqs).toHaveLength(1);
+  expect('range' in reqs[0]).toBe(false);
+  expect(reqs[0].fileName).toBe(r.suggestedFileName);
+});
+
+test('T42.9: 지운 시각은 창을 닫았다 열어도 되살아나지 않고, 초점이 돌아오며, 다시 고를 수 있다', async ({ app }) => {
+  const r = resolved();
+  const whole = async () => {
+    await expect(field(app, 'start')).toHaveValue('0:00:00');
+    await expect(field(app, 'end')).toHaveValue('3:12:45');
+    await blocked(app);
+    await expect(nameRow(app)).not.toHaveAccessibleName(/0\.10\.00/);
+  };
+  await openRange(app, r);
+  await setTimes(app, '0:10:00', '0:20:00');
+  await savedAs(app, `${r.suggestedFileName} (0.10.00~0.20.00).mp4`);
+  await setTimes(app, '', '');
+  await whole();
+  // 두 길로 닫는다: Esc, [취소]
+  for (const shut of [() => app.page.keyboard.press('Escape'), () => leave(app).click()]) {
+    await shut();
+    await expect(dialogOf(app)).toHaveCount(0);
+    await expect(url(app)).toBeFocused();
+    await openDownload(app, r.url);
+    if (!(await part(app, 'range').isChecked())) await choose(app, 'range');
+    await whole();
+  }
+  await setTimes(app, '0:05:00', '0:06:00');
+  await savedAs(app, `${r.suggestedFileName} (0.05.00~0.06.00).mp4`);
+  await enabled(app);
+});
+
+test('형식이 틀리면 다 고쳤을 때 안내 줄이 알리고 입력을 지우지 않는다. 창은 열린 채다', async ({ app }) => {
+  await openRange(app);
+  await field(app, 'start').fill('abc');
+  // 고치는 중에는 아직 말하지 않는다. 막기는 바로 막는다
+  await expect(hint(app)).toHaveText(t('download.need'));
+  await expect(field(app, 'start')).not.toHaveAttribute('aria-invalid', 'true');
+  await blocked(app);
+  await app.page.keyboard.press('Control+Enter');
+  await expect(hint(app)).toHaveText(t('range.error.format', { example: '0:10:00' }));
+  await expect(hint(app)).toHaveAttribute('role', 'status');
+  await expect(field(app, 'start')).toHaveAttribute('aria-invalid', 'true');
+  await expect(field(app, 'start')).toHaveAccessibleDescription(t('range.error.format', { example: '0:10:00' }));
+  await expect(field(app, 'start')).toBeFocused();
+  await expect(field(app, 'start')).toHaveValue('abc');
+  await app.axe('구간 형식 오류', '[role=dialog]');
+  expect(await requests(app)).toHaveLength(0);
+  await expect(dialogOf(app)).toBeVisible();
 });
 
 test('끝이 시작보다 앞이면 끝 칸에 알린다', async ({ app }) => {
-  const card = await openCard(app);
-  await editBtn(card).click();
-  await start(app).fill('0:30:00');
-  await end(app).fill('0:20:00');
-  await applyBtn(app).click();
-  await expect(dialog(app).getByRole('alert')).toHaveText(t('range.error.order'));
-  await expect(end(app)).toHaveAttribute('aria-invalid', 'true');
-  await expect(end(app)).toBeFocused();
+  await openRange(app);
+  await field(app, 'start').fill('0:30:00');
+  await field(app, 'end').fill('0:20:00');
+  await app.page.keyboard.press('Control+Enter');
+  await expect(hint(app)).toHaveText(t('range.error.order'));
+  await expect(field(app, 'end')).toHaveAttribute('aria-invalid', 'true');
+  await expect(field(app, 'start')).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(field(app, 'end')).toBeFocused();
+  expect(await requests(app)).toHaveLength(0);
 });
 
-test('구간만 바꾸고 바로 [받기]를 눌러도 새 구간 이름으로 받는다', async ({ app }) => {
-  const card = await openCard(app);
-  await setRange(app, card, '0:10:00', '0:20:00');
-  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
-  await setRange(app, card, '', '0:30:00');
-  await downloadBtn(card).click();
-  // 검사가 끝나 활성이 된 뒤 카드가 남아 있으면 한 번 더 누른다
+test('구간만 바꾸고 바로 [구간 다운로드]를 눌러도 새 구간 이름으로 받는다', async ({ app }) => {
+  await openRange(app);
+  await setTimes(app, '0:10:00', '0:20:00');
+  await enabled(app);
+  await field(app, 'end').fill('0:30:00');
+  // 단추가 켜지기를 기다리지 않고 사람처럼 곧바로 누른다
+  await go(app).click({ force: true });
   await expect(async () => {
-    if (await card.isVisible()) {
-      await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 1000 });
-      await downloadBtn(card).click({ timeout: 1000 });
+    if ((await requests(app)).length === 0) {
+      await expect(go(app)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 1000 });
+      await go(app).click({ timeout: 1000 });
     }
-    expect((await enqReqs(app)).length).toBeGreaterThan(0);
+    expect((await requests(app)).length).toBeGreaterThan(0);
   }).toPass();
-  const reqs = await enqReqs(app);
+  const reqs = await requests(app);
   for (const req of reqs) {
     const name = req.fileName as string;
     expect(name.split('(0.10.00~0.30.00)')).toHaveLength(2);
@@ -184,64 +171,64 @@ test('구간만 바꾸고 바로 [받기]를 눌러도 새 구간 이름으로 �
 test('길이를 모르면 끝 칸을 비워 끝까지 받는다', async ({ app }) => {
   const base = resolved();
   const r = resolved({ meta: { ...base.meta, durationSecs: null } });
-  const card = await openCard(app, r);
-  await editBtn(card).click();
-  await expect(end(app)).toHaveValue('');
-  await expect(end(app)).toHaveAttribute('placeholder', t('range.toEnd'));
-  await start(app).fill('0:10:00');
-  await applyBtn(app).click();
-  await expect(dialog(app)).toBeHidden();
-  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~).mp4` }))).toBeVisible();
-  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
-  await downloadBtn(card).click();
-  await expect(card).toBeHidden();
-  const reqs = await enqReqs(app);
-  expect(reqs[0].range).toEqual({ startMs: 600000, endMs: null });
+  await openRange(app, r);
+  await expect(field(app, 'end')).toHaveValue('');
+  await expect(field(app, 'end')).toHaveAttribute('placeholder', t('range.toEnd'));
+  await field(app, 'start').fill('0:10:00');
+  await field(app, 'start').press('Tab');
+  await savedAs(app, `${r.suggestedFileName} (0.10.00~).mp4`);
+  await enabled(app);
+  await go(app).click();
+  await expect.poll(async () => (await requests(app)).map((q) => q.range)).toEqual([{ startMs: 600000, endMs: null }]);
+  await leave(app).click();
+  await openJobs(app);
   const item = app.page.getByRole('article', { name: jobRowName(r.meta.title) });
   await expect(item.locator('.job-meta')).toContainText(`1080p · ${rangeChip({ startMs: 600000, endMs: null })}`);
 });
 
-test('일반 VOD도 구간을 골라 받는다. "오디오만"을 고르면 구간 줄이 꺼지고 전체를 받는다', async ({ app }) => {
+test('일반 VOD도 구간을 골라 받는다. "오디오만"은 전체에만 있고, 다녀와도 시각과 화질이 그대로다', async ({ app }) => {
   const r = vodResolved();
-  const card = await openCard(app, r);
-  await editBtn(card).click();
-  await expect(dialog(app)).toContainText(t('rangeEditor.context.label', { kind: t('kind.vod'), title: r.meta.title }));
-  await start(app).fill('0:10:00');
-  await end(app).fill('0:20:00');
-  await app.axe('구간 편집(일반 VOD)');
-  await applyBtn(app).click();
-  await expect(dialog(app)).toBeHidden();
-  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~0.20.00).mp4` }))).toBeVisible();
+  const audio = t('quality.audioOnly');
+  await openRange(app, r);
+  await setTimes(app, '0:10:00', '0:20:00');
+  await pickQuality(app, '720p');
+  await savedAs(app, `${r.suggestedFileName} (0.10.00~0.20.00).mp4`);
+  await app.axe('구간(일반 VOD)', '[role=dialog]');
 
-  const summary = t('range.summary.label', { range: rangeChip({ startMs: 600000, endMs: 1200000 }), length: '0:10:00' });
-  await card.locator('label').filter({ hasText: t('quality.audioOnly') }).click();
-  await expect(editBtn(card)).toBeDisabled();
-  await expect(card.getByText(summary)).toHaveCount(0);
-  await card.locator('label').filter({ hasText: '720p' }).click();
-  await expect(card.getByText(summary)).toBeVisible();
+  await choose(app, 'whole');
+  await pickQuality(app, audio);
+  await savedAs(app, `${r.suggestedFileName}.m4a`);
+  await choose(app, 'range');
+  await expect(quality(app)).toContainText('720p');
+  await quality(app).click();
+  await expect(listOf(quality(app)).getByRole('option').filter({ hasText: audio })).toHaveCount(0);
+  await app.page.keyboard.press('Escape');
+  await expect(field(app, 'start')).toHaveValue('0:10:00');
+  await expect(field(app, 'end')).toHaveValue('0:20:00');
+  await savedAs(app, `${r.suggestedFileName} (0.10.00~0.20.00).mp4`);
 
-  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
-  await downloadBtn(card).click();
-  await expect(card).toBeHidden();
-  const reqs = await enqReqs(app);
-  expect(reqs).toHaveLength(1);
-  expect(reqs[0]).toMatchObject({ range: { startMs: 600000, endMs: 1200000 }, expectedKind: 'progressive', qualityId: 'q720' });
+  await enabled(app);
+  await go(app).click();
+  await expect.poll(async () => (await requests(app)).length).toBe(1);
+  expect((await requests(app))[0]).toMatchObject({ range: { startMs: 600000, endMs: 1200000 }, expectedKind: 'progressive', qualityId: 'q720' });
 });
 
-test('생방송 카드에는 구간 줄이 없다', async ({ app }) => {
-  const r = liveResolved();
-  const card = await openCard(app, r);
-  await expect(card.getByText(t('card.live.body'))).toBeVisible();
-  await expect(editBtn(card)).toHaveCount(0);
+test('생방송에는 고르기가 없다', async ({ app }) => {
+  await open(app, liveResolved());
+  await expect(dialogOf(app).getByText(t('card.live.body'))).toBeVisible();
+  await expect(dialogOf(app).getByRole('radio')).toHaveCount(0);
+  await expect(dialogOf(app).getByRole('slider')).toHaveCount(0);
 });
 
 test('구간을 찾지 못하면 작업 행이 알린다', async ({ app }) => {
   const r = resolved();
-  const card = await openCard(app, r);
-  await setRange(app, card, '0:10:00', '0:20:00');
-  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
-  await downloadBtn(card).click();
-  await expect(card).toBeHidden();
+  await openRange(app, r);
+  await setTimes(app, '0:10:00', '0:20:00');
+  await enabled(app);
+  await go(app).click();
+  await expect.poll(async () => (await requests(app)).length).toBe(1);
+  await leave(app).click();
+  await openJobs(app);
   const e = { code: 'rangeOutOfBounds', message: 'x', stage: null, resumable: false, payload: null } as const;
   await app.ctl((c, error) => c.fail(1, error), e);
   const item = app.page.getByRole('article', { name: jobRowName(r.meta.title) });

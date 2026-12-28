@@ -314,7 +314,7 @@
     column-gap: var(--space-8);
     min-height: calc(var(--row-h) + var(--space-4));
     padding-block: var(--space-4);
-    padding-inline-start: var(--space-12);
+    padding-inline: var(--space-12) calc(var(--space-12) + var(--icon-sm) + var(--space-8));
     border-color: transparent;
     background: transparent;
   }

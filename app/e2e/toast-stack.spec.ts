@@ -1,7 +1,6 @@
 // 토스트 동시 표시(UI 개편 M9, DC-60 T60.11~T60.14)와 지우기 되돌리기(DC-54 T54.3).
 // 복사 실패(danger)와 지우기([되돌리기])는 둘 다 닫을 때까지 남아 두 장이 쌓인다
 import { clipGraphemes } from '../src/lib/format/display';
-import { resolved } from '../src/test/fixtures';
 import { job } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { t } from './copy';
@@ -227,25 +226,24 @@ test('T60.11(M9 리뷰 D5): 되돌리기 + danger + 정보 세 장 — 정보는
   await app.axe('토스트 세 장');
 });
 
-test('T61.3(M9 리뷰 D4): 720×520 카드 바닥 줄이 고정돼 붙어 있으면 묶음은 그 줄 위끝보다 위(겹침 0), 1366은 줄이 떠 있어 --edge 자리', async ({ app }) => {
+test('T61.3(M9 리뷰 D4): 창 아래 다운로드 막대가 있으면 묶음은 막대 위끝보다 위(겹침 0), 막대가 없는 설정 화면에서는 --edge 자리', async ({ app }) => {
   const { page } = app;
-  const R = resolved();
   await page.setViewportSize({ width: 720, height: 520 });
-  await openWithJobs(app, { jobs: [done(1, A), done(2, B)], resolve: { [R.url]: R } });
+  await openWithJobs(app, { jobs: [done(1, A), done(2, B)] });
   await page.getByRole('article', { name: jobRowName(B) }).focus();
   await page.keyboard.press('Delete');
   await page.locator('.notice-toast').first().waitFor();
-  await page.getByLabel(t('url.label')).fill(R.url);
-  await page.getByRole('button', { name: t('common.load') }).click();
-  await expect(page.getByRole('region', { name: R.meta.title })).toBeVisible();
   const at = () =>
-    page.evaluate(() => {
-      const f = document.querySelector('.main .card-footer')!.getBoundingClientRect();
-      const b = document.querySelector('.toast-band')!.getBoundingClientRect();
-      return { footTop: f.top, bandBottom: b.bottom, vh: innerHeight };
-    });
-  await expect.poll(async () => { const p = await at(); return p.bandBottom <= p.footTop; }).toBe(true);
-  await page.setViewportSize({ width: 1366, height: 768 });
-  // 카드 끝이 화면 안 위쪽이라 바닥 줄이 붙지 않음: 묶음은 창 아래 --edge(20px) 자리
+    page.evaluate(() => ({
+      barTop: document.querySelector('.download-bar')?.getBoundingClientRect().top ?? null,
+      bandBottom: document.querySelector('.toast-band')!.getBoundingClientRect().bottom,
+      vh: innerHeight,
+    }));
+  for (const size of [{ width: 720, height: 520 }, { width: 1366, height: 768 }]) {
+    await page.setViewportSize(size);
+    await expect.poll(async () => { const p = await at(); return p.barTop !== null && p.barTop < p.vh && p.bandBottom <= p.barTop; }, { message: `${size.width}` }).toBe(true);
+  }
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await expect(page.locator('.download-bar')).toHaveCount(0);
   await expect.poll(async () => { const p = await at(); return Math.round(p.vh - p.bandBottom); }).toBe(20);
 });

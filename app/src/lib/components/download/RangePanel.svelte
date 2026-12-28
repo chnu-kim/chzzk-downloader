@@ -153,7 +153,8 @@
     >
   {/snippet}
 
-  <div class="download-times" role="group" aria-label={t('range.label')}>
+  <!-- 찍기 둘이 한 까닭으로 막히면 묶음도 그 글을 가리킨다 -->
+  <div class="download-times" role="group" aria-label={t('range.label')} aria-describedby={player.nativeOnly ? hintId : undefined}>
     <div class="time">
       <span class="cell">{@render field('start')}</span>
       {@render mark('start')}
@@ -190,7 +191,8 @@
     justify-content: center;
     min-height: var(--timeline-lane-sm-h);
     margin: 0;
-    padding: var(--space-4) var(--space-8);
+    /* 두 줄로 접혀도 트랙과 같은 높이다 */
+    padding: 0 var(--space-8);
     border-radius: var(--radius-control);
     background: var(--bg);
     font-size: var(--text-caption);

@@ -15,20 +15,10 @@
   let { entry, onclose }: Props = $props();
 
   const uid = $props.id();
-  /** 아래 막대의 높이. 펼치면 따라 올라간다 */
-  let bar = $state(0);
 
   function arrive(el: HTMLElement) {
     if (untrack(() => entry) === 'focus') el.focus({ preventScroll: true });
     else announcer.say(`${t('guide.done.title')}. ${t('guide.done.body')}`);
-    const dock = document.querySelector<HTMLElement>('.download-bar');
-    if (!dock) return;
-    const measure = () => (bar = dock.offsetHeight);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(dock);
-    return () => ro.disconnect();
   }
 </script>
 
@@ -39,7 +29,7 @@
   aria-describedby="{uid}-body"
   tabindex="-1"
   data-focus-container
-  style:--p="{bar + toasts.height}px"
+  style:--p="{toasts.height}px"
   {@attach arrive}
 >
   <span class="mark"><Icon name="check" /></span>

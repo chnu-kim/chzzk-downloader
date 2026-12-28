@@ -26,7 +26,7 @@
     const el =
       document.querySelector<HTMLElement>(`article[data-job-id="${id}"]`) ??
       document.querySelector<HTMLElement>('[aria-controls="download-panel"]') ??
-      document.querySelector<HTMLElement>('.list-title');
+      document.querySelector<HTMLElement>('.list > h2');
     el?.focus();
     el?.scrollIntoView?.({ block: 'nearest' });
   }

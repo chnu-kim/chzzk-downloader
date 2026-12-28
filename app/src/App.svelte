@@ -16,7 +16,6 @@
   import DownloadDialog from './lib/components/download/DownloadDialog.svelte';
   import FileDialog from './lib/components/files/FileDialog.svelte';
   import GuideLayer from './lib/components/guide/GuideLayer.svelte';
-  import DownloadBar from './lib/components/home/DownloadBar.svelte';
   import JobDialogs from './lib/components/jobs/JobDialogs.svelte';
   import { modalLayerDepth } from './lib/components/ui/modalLayer';
   import PageContainer from './lib/components/ui/PageContainer.svelte';
@@ -335,8 +334,6 @@
          마지막 행을 가리지 않는다(DC-60 ⑧, DC-61, Y4). 묶음이 카드 바닥 줄 위로 올라갔으면 그 높이도 더한다. 높이는 Toaster가 잰다 -->
     {#if toasts.visible.length > 0}<div class="toast-room" aria-hidden="true" style:--p="{Math.max(0, toasts.height + toasts.lift)}px"></div>{/if}
   </main>
-  <!-- 아래 막대는 스크롤 영역 밖이다: 어느 화면에서도 같은 자리에 남는다 -->
-  {#if auth.unlocked}<DownloadBar />{/if}
 </div>
 {#if auth.unlocked}
   <DownloadDialog />

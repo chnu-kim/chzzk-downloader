@@ -157,8 +157,9 @@ const base = {
   'conflict.inQueue': '이미 다운로드 목록에 있는 영상이에요',
 
   'list.title': '다운로드',
-  'list.clearFinished': '완료 항목 지우기',
-  'list.clearFinished.help': '목록에서만 지워요. 파일은 그대로 있어요.',
+  'list.selectAll': '전체 선택',
+  'list.selected': '{n}개 선택',
+  'list.removeSelected.help': '목록에서만 지워요. 파일은 그대로 있어요.',
   'list.empty.title': '아직 다운로드한 영상이 없어요',
   'list.empty.scope': '내 채널의 영상과 클립을 다운로드할 수 있어요',
   'list.empty.scopeDelegated': '내 채널과 맡은 채널의 영상과 클립을 다운로드할 수 있어요',

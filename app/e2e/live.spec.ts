@@ -6,7 +6,7 @@ import { libraryRecord, liveResolved } from '../src/test/fixtures';
 import { err, job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, signedInAs } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { errorCopy, formatFileSize, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS, t, tRegex, type CopyKey } from './copy';
-import { expect, openDownload, openJobs, test, type App } from './fixtures';
+import { expect, openDownload, openJobs, pickMenu, test, type App } from './fixtures';
 import type { Scenario } from './mock/backend';
 import { expectReady, goOf, qualityOf, whenOf, windowOf } from './window';
 
@@ -95,7 +95,7 @@ test('방송이 다시 시작되어 끝난 녹화는 [다시 녹화]로 그 주�
   await app.axe('재시작으로 끝난 녹화');
 
   // [다시 녹화]: 그 주소를 다시 불러와 다운로드 창이 열린다. [녹화하기]는 사용자가 누른다(자동으로 시작하지 않는다)
-  await item.getByRole('button', { name: t('action.recordAgain') }).click();
+  await pickMenu(item, t('action.recordAgain'));
   await expect(page.getByLabel(t('url.label'))).toHaveValue(r.url);
   const again = windowOf(page);
   await expect(again).toHaveAccessibleName(r.meta.title);
@@ -227,7 +227,7 @@ test('녹화 중인 작업을 취소하면 녹화한 부분이 지워진다고 �
   await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   // 생방송 행 [취소]의 이름은 '녹화 취소'(DC-26 ②), D2 생방송 분기는 제목·유지 단추가 '녹화'이고 다운로드 낱말 0(T26.7)
-  await item.getByRole('button', { name: t('a11y.cancelLive', { title: r.meta.title }), exact: true }).click();
+  await pickMenu(item, t('common.cancel'));
   const dialog = page.getByRole('alertdialog', { name: t('dialog.cancel.live.title') });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(tRegex('dialog.cancel.live.body'))).toBeVisible();
@@ -545,23 +545,6 @@ test('영상 카드의 녹화 줄을 누르면 생방송 탭의 그 녹화로 �
   await tab(app, 'kind.live').focus();
   await expect(card).not.toHaveAttribute('data-highlighted', '');
 });
-
-for (const textScale of ['default', 'x-large'] as const) {
-  test(`아래 막대의 녹화 줄은 생방송 탭의 줄처럼 진하고 굵고, 점은 글 가운데에 있다(${textScale})`, async ({ app }) => {
-    await openLive(app, { jobs: [running(1)], settings: { textScale } });
-    const line = app.page.locator('.bar-line');
-    const look = (l: Locator) => l.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).fontWeight]);
-    expect(await look(line)).toEqual(await look(nowLine(app).locator('.status')));
-    const off = await line.evaluate((e) => {
-      const dot = e.querySelector('.bar-rec')!.getBoundingClientRect();
-      const text = document.createRange();
-      text.selectNodeContents([...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()).at(-1)!);
-      const r = text.getClientRects()[0];
-      return dot.y + dot.height / 2 - (r.y + r.height / 2);
-    });
-    expect(Math.abs(off)).toBeLessThanOrEqual(1);
-  });
-}
 
 test('생방송 탭: 창 폭 600에서도 줄이 넘치지 않고 단추가 보인다', async ({ app }) => {
   await app.page.setViewportSize({ width: 600, height: 700 });

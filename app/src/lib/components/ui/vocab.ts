@@ -16,6 +16,7 @@ export const SURFACE_VARIANT = ['group', 'card'] as const;
 export const DISCLOSURE_VARIANT = ['section', 'inline', 'group', 'row'] as const;
 export const RADIO_GROUP_VARIANT = ['list', 'inline'] as const;
 /** 빈 상태 변형 둘(UI 개편 DC-23 23-1: 쓰는 곳 없던 page를 뺐다) */
+export const CHECKBOX_VARIANT = ['line', 'bare'] as const;
 export const EMPTY_STATE_VARIANT = ['inline', 'panel'] as const;
 export const SKELETON_VARIANT = ['line', 'title', 'control', 'row', 'select', 'switch'] as const;
 export const PAGE_CONTAINER_VARIANT = ['content', 'reading'] as const;
@@ -65,6 +66,7 @@ export type NoticeLive = (typeof NOTICE_LIVE)[number];
 export type SurfaceVariant = (typeof SURFACE_VARIANT)[number];
 export type DisclosureVariant = (typeof DISCLOSURE_VARIANT)[number];
 export type RadioGroupVariant = (typeof RADIO_GROUP_VARIANT)[number];
+export type CheckboxVariant = (typeof CHECKBOX_VARIANT)[number];
 export type EmptyStateVariant = (typeof EMPTY_STATE_VARIANT)[number];
 export type SkeletonVariant = (typeof SKELETON_VARIANT)[number];
 export type PageContainerVariant = (typeof PAGE_CONTAINER_VARIANT)[number];

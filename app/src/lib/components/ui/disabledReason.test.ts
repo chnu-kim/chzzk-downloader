@@ -70,12 +70,11 @@ describe('aria-disabled에는 aria-describedby(T13.4, DC-13 ③)', () => {
   });
 });
 
-// 숨김 처리는 목록 머리 동작에만(T13.7, DC-13 ②): 쓸 대상이 0개라 쓸 수 없는 동작을 감추는 자리는 목록 머리의 [완료 항목 지우기] 하나다.
+// 숨김 처리는 목록 머리 동작에만(T13.7, DC-13 ②): 쓸 대상이 0개라 쓸 수 없는 동작을 감추는 자리는 다운로드 목록의 머리(고르기 줄) 하나이고, 그 줄은 단추만이 아니라 줄째 없다.
 // 그 밖에 개수·있음 조건({#if has…}·.length·count·> 0)으로 단추를 통째로 빼거나 단추에 hidden을 다는 자리가 생기면
 // 이유 없는 비활성을 숨긴 것이다: disabled로 보이게 두거나(DC-13 ②) 이 목록에 근거와 함께 적는다
 /** 숨김을 허용한 자리: [파일, 조건 글자, 까닭] */
 const HIDE_ALLOWED: [string, string, string][] = [
-  ['lib/components/jobs/JobList.svelte', 'jobs.hasFinished', '목록 머리 [완료 항목 지우기]: 완료가 0개면 숨김(patterns.md §6.4, DC-54)'],
 ];
 /** 단추를 감싼 {#if 조건}의 조건이 "쓸 대상이 있다"인가 */
 const EMPTY_GUARD = /\bhas[A-Z]\w*|\.length\b|[cC]ount\b|>\s*0\b|>=\s*1\b|\.size\b/;

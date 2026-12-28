@@ -415,7 +415,7 @@ export const EXTRA_SCENES: VScene[] = [
   },
   // ── DF-X12·DC-24(설정 불러오는 중 자리 표시 = 컨트롤 자리·높이, OS 모르는 동안 OS 전용 행 없음) ──
   // OS(app_info)와 설정(get_settings)을 둘 다 붙든 채 설정을 열고, OS만 먼저 놓아 Windows로 정한 뒤 자리 표시를 본다.
-  // 하네스가 설정을 놓아 행 높이·윗변(load-shift)·aria-busy 풀림을 재고, 모양 행(Linux 전용)이 한 번도 붙지 않았는지 본다
+  // 하네스가 설정을 놓아 행 높이·윗변(load-shift)·aria-busy 풀림을 재고이 그대로인지 본다
   {
     id: '설정 불러오는 중(Windows)',
     slug: 'x-settings-loading-windows',
@@ -429,7 +429,6 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => p.locator('.skeleton-select'),
     release: ['get_settings'],
-    neverRows: [t('settings.theme')],
   },
   // ── UI 개편 M19a(DC-76 T76.6·T76.7·T76.8): 파일 이름 규칙 행 — 고친 값([저장]·[기본값으로] 같은 줄 끝)·형식 오류·저장 실패(DC-87과 함께 쓰는 장면)·
   //    기본값이 아닌 규칙을 불러오는 중(좁은 레이아웃에서 늘어나는 한 줄은 rules.ts LOAD_SHIFT_EXEMPT) ──

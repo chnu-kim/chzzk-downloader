@@ -38,6 +38,10 @@
 | D 파일까지 지우기를 선택으로 | qBittorrent: 제거 창 [토렌트 제거] + 체크 [콘텐츠 파일도 제거] | 이유 설명 없음 | 못 찾음 | [Q1] "콘텐츠 파일도 제거" (번역 원본) | 한 창에서 두 뜻을 가르는 형태. 사용자는 비개발자라 별도 확인 필요 | 휴지통/영구 삭제가 별도 설정에 따라 갈림(포럼 검색 요약만) |
 | E 접힌 상태 요약 | GNOME HIG: 동시에 도는 하위 작업(여러 파일 받기)은 합친 막대 하나 권장. Edge: 버튼 고리에 전체 진행률 | GNOME 문장에는 이유 없음. Edge는 도구 막대에서 바로 지켜보게 하려고 | 공식 지침 / 만든 팀 | [G1] "show a single progress bar that indicates combined progress for all tasks" / [E1] "monitor your overall download progress right from the toolbar" | 검토 대상. 현행은 작업 하나 + [다운로드 n](ADR-0809). 파일 크기 차이가 크고 실패·대기가 섞이면 합계가 흐려질 수 있음(내 추론) | ADR-0809: 단추의 동작이 어느 작업인지 분명해야 함. GNOME은 Windows 지침이 아님 |
 | E 끝난 뒤 남는 것 | Edge: 모두 끝날 때까지 버튼이 남고 고리가 초록 체크로. 열어 보면 버튼이 사라짐(항상 보이기 설정 있음). Apple: 진행 표시는 끝나면 사라짐 | Edge: 끝난 것을 확인하게. 항상 보이기는 피드백 때문 | 만든 팀 / 공식 지침 | [E1] "progress ring will change into a green checkmark" / [H3] "disappearing after it completes" | '본 뒤에 사라짐'은 참고. 우리는 초록색 성공 표시를 안 쓰기로 함(adr/0004) | Chrome은 완료 때 스스로 열었다 닫음. 사례가 갈림 |
+| 끝난 항목의 보관 기간 | Chrome: 끝난 지 24시간까지, 많아야 30개 | 글에는 기간만 있고 하루로 정한 이유는 없음 | 못 찾음 | [C1], [C3] `kShowItemInBubbleDuration = base::Hours(24)` | 맞음. 우리도 전체 기록(내 파일)이 따로 있다 | 기간의 근거가 없다 |
+| 끝난 항목의 보관 기간 | Safari: 기본값으로 하루 뒤 스스로 뺀다. 바꾸는 설정이 있다 | 이유 설명 없음 | 못 찾음 | [A1] "removes an item after one day" | 맞음. 하루라는 같은 값 | 우리는 바꾸는 설정을 두지 않았다 |
+| 끝난 항목의 보관 기간 | Firefox: 단추의 목록은 이번 실행 동안만, 전체는 기록 창 | 이유 설명 없음 | 못 찾음 | [F2] `shouldPersistDownload` | 다름. 밤새 받고 앱을 다시 켜면 결과를 못 본다(내 추론) | 하루보다 짧은 쪽의 예다 |
+| 끝난 항목의 보관 기간 | JDownloader: 스스로 지우지 않음이 기본 | 이유 설명 없음 | 못 찾음 | [J1] `CleanAfterDownloadAction` 기본 `NEVER` | 다름. 받은 기록을 따로 두는 곳이 목록뿐이다(내 추론) | 스스로 빼는 것을 싫어할 사람이 있을 수 있다 |
 
 ## 출처
 - [C1] https://blog.chromium.org/2023/08/redesigning-chrome-downloads-to-keep.html (Jasika Bawa, 2023-08-03)
@@ -60,6 +64,10 @@
 - [N2] https://www.nngroup.com/videos/bulk-actions-design-guidelines/
 - [N3] https://www.nngroup.com/articles/confirmation-dialog/
 - [G1] https://developer.gnome.org/hig/patterns/feedback/progress-bars.html
+- [C3] https://chromium.googlesource.com/chromium/src/+/main/chrome/browser/download/bubble/download_bubble_update_service.cc
+- [A1] https://support.apple.com/guide/safari/download-items-from-the-web-sfri40598/mac
+- [F2] Firefox 소스 `DownloadIntegration.sys.mjs`
+- [J1] JDownloader 소스 `CleanAfterDownloadAction`
 
 ## 못 찾았거나 확인하지 못한 것
 - Spotify, YouTube Studio 업로드 패널, Google Drive·Dropbox·OneDrive 업로드 패널: 목록 구성·완료 항목이 언제 사라지는지·이유. (검색 1~2회. 공식 설명 페이지를 못 엶)

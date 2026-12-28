@@ -7,7 +7,7 @@ import { channelClips, channelVideo, channelVideos } from '../src/test/channelFi
 import { finishedSet, job, jobStateSet, liveProg, MY_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { formatClock } from '../src/lib/format/duration';
 import { CHECK_DEBOUNCE_MS, revealLabel, t, tRegex, type CopyKey } from './copy';
-import { expect, openDownload, openJobs, type App } from './fixtures';
+import { expect, openDownload, openJobs, pickMenu, type App } from './fixtures';
 import type { ChannelScenario, Scenario } from './mock/backend';
 import { jobRowName } from '../src/test/jobRow';
 import { listOf, pick } from './select';
@@ -214,7 +214,7 @@ export const zoomEditor = (page: Page, at: number, deltaY = -900) =>
       [at, deltaY] as const,
     );
 
-/** 펼친 다운로드 목록 안의 단추(아래 막대의 단추와 이름이 같을 수 있다) */
+/** 다운로드 목록 안의 단추(카드의 단추와 이름이 같을 수 있다) */
 const jobButton = (page: Page, name: string) => page.locator('#download-panel').getByRole('button', { name, exact: true });
 
 export const SCREENS: Screen[] = [
@@ -233,7 +233,7 @@ export const SCREENS: Screen[] = [
     ready: (p) => p.getByText(t('list.cleared')),
   },
   {
-    // 채널 홈의 카드와 아래 막대(ADR-0809). 최근 영상 목록은 없어졌고 이 격자가 그 자리다
+    // 채널 홈의 카드(ADR-0809). 최근 영상 목록은 없어졌고 이 격자가 그 자리다
     id: '홈 영상 카드',
     slug: 'home-videos',
     scenario: () => ({
@@ -243,7 +243,7 @@ export const SCREENS: Screen[] = [
       jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })],
     }),
     ready: (p) => p.locator('[data-card-title]', { hasText: WORST_TITLE }),
-    aligned: ['주소 칸 왼쪽', '주소 칸 오른쪽', '툴바 끝 요소', '카드 격자 왼쪽', '카드 격자 오른쪽', '아래 막대 왼쪽', '아래 막대 오른쪽'],
+    aligned: ['주소 칸 왼쪽', '주소 칸 오른쪽', '툴바 끝 요소', '카드 격자 왼쪽', '카드 격자 오른쪽'],
   },
   {
     id: '홈 찾은 것 없음',
@@ -340,7 +340,7 @@ export const SCREENS: Screen[] = [
     },
     ready: (p) => downloadWindow(p).getByRole('heading', { name: WORST_TITLE }),
     settle: settleWindowTop,
-    aligned: ['주소 칸 왼쪽', '배너 왼쪽', '배너 오른쪽', '창 왼쪽', '창 오른쪽', '아래 막대 왼쪽'],
+    aligned: ['주소 칸 왼쪽', '배너 왼쪽', '배너 오른쪽', '창 왼쪽', '창 오른쪽'],
     card: true,
   },
   {
@@ -697,14 +697,14 @@ export const SCREENS: Screen[] = [
     }),
     drive: openJobs,
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
-    aligned: ['배너 왼쪽', '배너 오른쪽', '툴바 끝 요소', '다운로드 목록 왼쪽', '다운로드 목록 오른쪽', '아래 막대 왼쪽', '아래 막대 오른쪽'],
+    aligned: ['배너 왼쪽', '배너 오른쪽', '툴바 끝 요소', '다운로드 목록 왼쪽', '다운로드 목록 오른쪽'],
   },
   {
     id: '작업 목록(완료 12개 접힘)',
     slug: 'jobs-folded',
     scenario: (_env, now) => ({ jobs: finishedSet(12) }),
     drive: openJobs,
-    ready: (p) => p.getByRole('button', { name: t('list.group.finished', { n: 12 }) }),
+    ready: (p) => p.getByRole('button', { name: new RegExp(`^${t('list.group.finished', { n: 12 })}`) }),
   },
   {
     id: '작업 목록(완료 12개 펼침)',
@@ -712,7 +712,7 @@ export const SCREENS: Screen[] = [
     scenario: (_env, now) => ({ jobs: finishedSet(12) }),
     drive: async (app) => {
       await openJobs(app);
-      await app.page.getByRole('button', { name: t('list.group.finished', { n: 12 }) }).click();
+      await app.page.getByRole('button', { name: new RegExp(`^${t('list.group.finished', { n: 12 })}`) }).click();
     },
     ready: (p) => p.getByRole('article', { name: jobRowName('완료한 영상 1') }),
   },
@@ -749,9 +749,8 @@ export const SCREENS: Screen[] = [
       await open(app.page, t('header.settings')).click();
     },
     ready: (p) => p.getByRole('heading', { name: t('header.settings'), level: 1 }),
-    // 모양 행은 Linux에만 있다
-    extra: async (p, os) => {
-      await expect(p.getByText(t('settings.theme'), { exact: true })).toHaveCount(os === 'linux' ? 1 : 0);
+    extra: async (p) => {
+      await expect(p.getByText(t('settings.theme'), { exact: true })).toHaveCount(1);
     },
   },
   ...(['macos', 'linux', 'windows'] as const).map(
@@ -765,7 +764,7 @@ export const SCREENS: Screen[] = [
       },
       ready: (p) => p.getByRole('heading', { name: t('header.settings'), level: 1 }),
       extra: async (p) => {
-        await expect(p.getByText(t('settings.theme'), { exact: true })).toHaveCount(os === 'linux' ? 1 : 0);
+        await expect(p.getByText(t('settings.theme'), { exact: true })).toHaveCount(1);
         await expect(p.getByRole('button', { name: revealLabel(os), exact: true })).toBeVisible();
       },
       only: ['라이트 720', '다크 960'],
@@ -912,7 +911,7 @@ export const SCREENS: Screen[] = [
     scenario: (_env, now) => ({ jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog(), partialBytes: 2_469_606_195 })] }),
     drive: async (app) => {
       await openJobs(app);
-      await jobButton(app.page, t('a11y.cancelJob', { title: '받는 중인 영상' })).click();
+      await pickMenu(app.page.locator('article[data-job-id]').first(), t('common.cancel'));
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.cancel.title', { title: '받는 중인 영상' }) }),
     dialog: true,
@@ -1002,7 +1001,7 @@ export const SCREENS: Screen[] = [
     scenario: (_env, now) => ({ jobs: [job(1, { title: '같은 이름이 있어 받지 않은 영상', status: 'skipped', output: '/e2e/videos/같은 이름.mp4', finishedAt: 1_767_322_800 })] }),
     drive: async (app) => {
       await openJobs(app);
-      await jobButton(app.page, t('action.overwriteAndDownload')).click();
+      await pickMenu(app.page.locator('article[data-job-id]').first(), t('action.overwriteAndDownload'));
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.overwrite.title') }),
     dialog: true,

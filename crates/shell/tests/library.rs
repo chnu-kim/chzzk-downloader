@@ -12,9 +12,10 @@ use chzzk_core::{
     ContentRef, DownloadOutcome, Error, LiveEnd, LiveEndReason, LiveProgress, Phase, PlaybackKind,
 };
 use chzzk_shell::dto::{self, EnqueueRequest, JobStatus, LiveEndDto};
+use chzzk_shell::jobs::now_secs;
 use chzzk_shell::jobs::{ContentFacts, JobStore};
 use chzzk_shell::library::{Health, LIBRARY_VERSION, Library, LibraryRecord, Origin};
-use chzzk_shell::manager::{ClientFn, MAX_FINISHED};
+use chzzk_shell::manager::{ClientFn, FINISHED_KEEP_SECS, MAX_FINISHED};
 use chzzk_shell::{DownloadManager, ErrorCode, ManagerConfig};
 use common::fake::{FakeBackend, Script, progress};
 use common::harness::{Harness, live_request, manager, request, settle, unsavable, until};
@@ -66,6 +67,31 @@ async fn records_outlive_the_job_list() {
     let mut ids: Vec<u64> = records(&again).iter().map(|r| r.id).collect();
     ids.dedup();
     assert_eq!(ids.len(), n);
+}
+
+/// 끝난 지 하루가 지난 완료는 다운로드 목록에서만 빠진다. 파일과 받은 기록은 남고, 끝나지 않은 작업은 그대로다.
+#[tokio::test(start_paused = true)]
+async fn finished_jobs_leave_the_list_after_a_day() {
+    let h = Harness::new(1);
+    let done = complete(&h, video(1, "done")).await;
+    let failing = h.output("failed");
+    h.fake
+        .script_for(&failing, Script::new().ends(Err(Error::RefreshExhausted)));
+    let failed = h.mgr.enqueue(video(2, "failed"), &h.defaults()).unwrap().id;
+    until("실패", || h.status(failed) == JobStatus::Failed).await;
+    let at = h.job(done).finished_at.unwrap();
+
+    h.mgr.tick_schedules_at(at + FINISHED_KEEP_SECS - 1);
+    assert_eq!(h.mgr.list().len(), 2, "하루가 되기 전에는 남는다");
+    h.mgr.tick_schedules_at(at + FINISHED_KEEP_SECS);
+    let ids: Vec<_> = h.mgr.list().iter().map(|j| j.id).collect();
+    assert_eq!(ids, [failed], "실패한 작업은 남는다");
+    assert_eq!(records(&h.mgr).len(), 1, "받은 기록은 남는다");
+    // 시계가 뒤로 가도 지우지 않는다
+    let kept = complete(&h, video(3, "kept")).await;
+    h.mgr
+        .tick_schedules_at(now_secs().saturating_sub(FINISHED_KEEP_SECS * 2));
+    assert_eq!(h.status(kept), JobStatus::Completed);
 }
 
 /// 구간으로 받은 일반 영상은 구간과 함께 적힌다. 같은 영상의 전체와 다른 기록이다.

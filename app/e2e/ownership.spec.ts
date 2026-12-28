@@ -89,6 +89,8 @@ test('다른 채널의 멈춘 작업은 이어받을 수 없고 B1이 세지 않
   await app.axe('다른 채널 작업');
 
   // 이어받을 영상이 하나라 B1 단추는 [이어받기](UI 개편 DC-33 ②)
+  // 열린 목록은 알림을 덮는다: 닫고 누른다
+  await page.keyboard.press('Escape');
   await page.locator('[data-banner-slot]').getByRole('button', { name: t('action.resume') }).click();
   await expect.poll(async () => (await app.args('resume_job')).length).toBe(1);
   expect(await app.args('resume_job')).toEqual([{ id: 1, restart: false }]);

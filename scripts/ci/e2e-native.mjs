@@ -607,7 +607,7 @@ export async function run(exe) {
     await wd.click(sid, btn);
     log('다운로드를 눌렀다');
     await until('다운로드 창 닫힘', () => wd.exec(sid, WINDOW_GONE), STEP_MS);
-    await wd.click(sid, await until('아래 막대의 다운로드 목록 단추', () => wd.find(sid, 'css selector', JOBS_TOGGLE), STEP_MS));
+    await wd.click(sid, await until('위 막대의 다운로드 단추', () => wd.find(sid, 'css selector', JOBS_TOGGLE), STEP_MS));
 
     // 목록 항목이 완료(실패면 바로 멈춘다)
     const state = await until(

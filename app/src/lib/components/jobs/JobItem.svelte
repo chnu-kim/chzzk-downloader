@@ -1,7 +1,7 @@
 <script lang="ts">
   // 다운로드 목록 행(docs/design/system/patterns.md §3.2·§10.3·§14.3). `job`과 `progress`로 그리고(남은 양 다시 맞춤 중인지와 다시 줄 세우는 중인지만 전역 `jobs` 스토어에서 읽는다: 갤러리·단독 렌더에서는 둘 다 꺼진다), 동작은 전부 `onaction`으로 올린다.
-  // 세로로 제목 줄 · 메타 줄(종류 배지 · 화질) · 막대 줄 · 상태 줄(명사형 조각) · 본문 줄(해요체 한 문장) · 동작 줄이 쌓인다(UI 개편 DC-51·DC-56). 상태 레일은 없다(ADR-0003):
-  // 상태는 막대 색 + 아이콘 + 글자 세 겹으로 말한다(색만으로 말하지 않는다).
+  // 확인란 | 그림 | 제목·메타·막대·상태·본문 | 동작 하나 + [⋯](ADR-0812). 나머지 동작은 [⋯] 안에 있다.
+  // 상태는 막대 색 + 글자로 말하고 문제는 아이콘을 더한다(색만으로 말하지 않는다).
   import type { JobDto, ProgressDto } from '../../bindings';
   import { t } from '../../copy/ko';
   import { sizeBaseOf } from '../../format/bytes';
@@ -16,7 +16,6 @@
     MENU_DESTRUCTIVE,
     REQUEUE_ACTIONS,
     jobButtons,
-    actionGroups,
     isWaitingNetwork,
     jobSpeech,
     qualityParts,
@@ -31,19 +30,21 @@
   import { jobs } from '../../stores/jobs.svelte';
   import { kindTone } from '../../receive';
   import { auth } from '../../stores/auth.svelte';
+  import { channels } from '../../stores/channels.svelte';
   import { platform } from '../../stores/platform.svelte';
   import { ETA_REFRESH_MS } from '../../timing';
   import CopyLabel from '../app/CopyLabel.svelte';
   import Badge from '../ui/Badge.svelte';
-  import Icon from '../ui/Icon.svelte';
-  import type { IconName } from '../ui/icons';
   import Button from '../ui/Button.svelte';
+  import Checkbox from '../ui/Checkbox.svelte';
   import { isImeKey } from '../ui/focus';
   import Link from '../ui/Link.svelte';
+  import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
   import Notice from '../ui/Notice.svelte';
   import { keepSepWithPrev } from '../../format/display';
   import ProgressBar from '../ui/ProgressBar.svelte';
+  import Thumb from '../ui/Thumb.svelte';
 
   interface Props {
     job: JobDto;
@@ -69,6 +70,10 @@
     tabbable: boolean;
     /** 이 행의 [문제 보고용 정보 복사]가 막 성공했다: 주 단추 라벨이 '복사했어요'다(DC-16 T16.2) */
     reportCopied?: boolean;
+    /** 고를 수 있는가. null이면 목록에 고를 것이 없어 확인란 자리도 없다 */
+    pickable?: boolean | null;
+    picked?: boolean;
+    onpick?: (on: boolean) => void;
     onaction: (a: JobAction) => void;
     onkeydown: (e: KeyboardEvent) => void;
     onfocus: () => void;
@@ -95,6 +100,9 @@
     highlighted,
     tabbable,
     reportCopied = false,
+    pickable = null,
+    picked = false,
+    onpick,
     onaction,
     onkeydown,
     onfocus,
@@ -102,24 +110,11 @@
     el = $bindable(null),
   }: Props = $props();
 
+  /** 이보다 긴 단추 이름은 아래 줄로 내린다(글자 수) */
+  const LONG_LABEL = 9;
+
   const uid = $props.id();
   const tone = $derived(kindTone(job.kind, job.playbackKind));
-  // 상태 타일(디자인 개편 R1): 행 왼쪽의 상태 아이콘 상자. 장식이다(상태는 상태 줄 글자·막대가 말한다, aria-hidden)
-  const tileIcon = $derived<IconName>(
-    job.status === 'completed'
-      ? 'circle-check'
-      : job.status === 'failed'
-        ? 'circle-x'
-        : job.status === 'skipped'
-          ? 'triangle-alert'
-          : job.status === 'paused' || job.status === 'pausing' || job.status === 'interrupted'
-            ? 'pause'
-            : job.status === 'queued'
-              ? 'clock'
-              : job.playbackKind === 'live'
-                ? 'file-video'
-                : 'download',
-  );
   const bar = $derived(barView(job, progress, floor));
   const waiting = $derived(isWaitingNetwork(job, progress));
   // 연결 대기 중에는 진행률 이벤트가 없어도 경과 시간(`{elapsed}째`)이 흐른다: 대기 중일 때만 1초 시계를 켠다
@@ -157,15 +152,18 @@
   const buttons = $derived(
     jobButtons(job, progress, cookiesEnabled, block, naverCookiesSaved, cookiesAtFailure, titleTruncated),
   );
-  /** 조건 동작(앞 묶음)과 고정 동작(끝 묶음 첫 덩어리), DC-52 ③·④ */
-  const groups = $derived(actionGroups(job, buttons));
+  /** 완료 행의 폴더는 아이콘 단추다. 여는 길이 하나뿐인 파일 없음 행도 같은 자리에 같은 모양으로 둔다 */
+  const folder = $derived(job.status === 'completed' && buttons.primary.includes('openFolder'));
+  /** 글자 단추로 보일 하나: 그 상태에서 먼저 할 일, 할 일이 없으면 [취소] */
+  const main = $derived(buttons.primary.find((a) => !(folder && a === 'openFolder') && a !== 'recordAgain') ?? buttons.primary.find((a) => a === 'recordAgain') ?? (buttons.exit === 'cancel' ? 'cancel' : null));
+  /** 긴 이름의 단추는 제목 칸을 좁히지 않게 내용 아래 줄에 둔다 */
+  const long = $derived(main !== null && main !== 'cancel' && jobActionLabel(main, platform.os).length > LONG_LABEL);
   // 잘림이 풀리면 펼친 전체 제목도 걷는다(메뉴에 닫을 길이 없어진다)
   $effect(() => {
     if (!titleTruncated) titleOpen = false;
   });
   /** 다시 줄 세우는 중(DF-X16): 그 단추는 눌린 채 막힌다 */
   const requeuing = $derived(jobs.requeuing.has(job.id));
-  const cancel = $derived(cancelLabel(job, progress));
   // notOwnContent 제목은 맡은 채널 수로 넓어진다(카드와 같은 규칙, content.md §15.2)
   const err = $derived(
     job.status === 'failed' ? failedCopy(job, cookiesEnabled, auth.status?.delegatedChannels.length ?? 0, naverCookiesSaved, cookiesAtFailure) : null,
@@ -188,13 +186,18 @@
     if (!err) detailOpen = false;
   });
 
-  // 메뉴 항목: 아이콘 없음(DC-52 ⑥), 보기 → 복사 → 구분선 → 지우는 동작(⑤), [처음부터 다시 받기]만 danger(⑦)
+  // 메뉴 항목: 글자 단추로 나가지 못한 동작 → 보기 → 복사 → 구분선 → 지우는 동작(DC-52 ⑤·⑥). [처음부터 다시 다운로드]만 danger(⑦)
+  const menuActions = $derived([
+    ...buttons.primary.filter((a) => a !== main && !(folder && a === 'openFolder')),
+    ...buttons.menu,
+    ...(buttons.exit !== null && buttons.exit !== main ? [buttons.exit] : []),
+  ]);
   const menuItems = $derived(
-    buttons.menu.map((a) => ({
+    menuActions.map((a) => ({
       id: a,
-      label: jobActionLabel(a, platform.os),
+      label: a === 'cancel' ? cancelLabel(job, progress).label : jobActionLabel(a, platform.os),
       tone: jobActionTone(a),
-      separated: MENU_DESTRUCTIVE.includes(a),
+      separated: a === 'cancel' || a === 'remove' || MENU_DESTRUCTIVE.includes(a),
       disabled: REQUEUE_ACTIONS.includes(a) && requeuing,
       onclick: () =>
         a === 'showTitle' ? (titleOpen = !titleOpen) : a === 'showDetail' ? (detailOpen = !detailOpen) : onaction(a),
@@ -206,7 +209,10 @@
     if (isImeKey(e)) return;
     onkeydown(e);
   }
-  const qualities = $derived(qualityParts(job));
+  /** 구간·오디오만처럼 전체와 다르게 받은 것만 적는다: 같은 영상을 여러 번 받은 행을 가른다 */
+  const cut = $derived(job.range || job.audioOnly ? qualityParts(job) : null);
+  const otherChannel = $derived(!!job.channelName && job.channelId !== null && job.channelId !== channels.current?.channelId);
+  const live = $derived(job.playbackKind === 'live');
 </script>
 
 {#snippet statusText(text: string)}
@@ -224,6 +230,8 @@
   class="item job-item"
   class:new={highlighted}
   class:failed={job.status === 'failed'}
+  class:picked={picked && pickable}
+  class:wide={!!bar || !!err || !!body || !!block || missing}
   data-job-id={job.id}
   data-status={job.status}
   data-playback={job.playbackKind}
@@ -234,18 +242,21 @@
   onfocusin={onfocus}
   onpointerdown={onpointer}
 >
-  <span class="job-tile" aria-hidden="true"><Icon name={tileIcon} /></span>
-  <!-- 제목 줄은 제목만(DC-56 R56-3). 잘렸을 때만 포인터 툴팁이 전체 제목이다(R56-2) -->
-  <div class="job-head">
-    <span class="job-title clamp-2" {@attach measureTitle}>{job.title}</span>
-  </div>
-  <!-- 메타 줄: 종류 배지 → 채널 이름 → 화질(· 구간 또는 오디오만). 모든 상태에서 같은 자리, 좁으면 줄을 바꾼다(말줄임 없음) -->
-  <p class="job-meta">
-    <Badge kind={tone} />
-    {#if job.channelName}<span class="job-channel">{job.channelName}{PART_SEP}</span>{/if}
-    <!-- 화질·구간은 줄바꿈 없는 덩어리 둘(조각 사이에서만 감긴다). 구분 기호는 앞 덩어리 끝에 붙는다 -->
-    {#each qualities as part, i (i)}{#if i > 0}{' '}{/if}<span class="job-quality num">{part}{#if i < qualities.length - 1}{PART_SEP}{/if}</span>{/each}
-  </p>
+  {#if pickable !== null}
+    <span class="job-check">{#if pickable}<Checkbox variant="bare" label={job.title} value={picked} tabindex={innerTab} onchange={onpick} />{/if}</span>
+  {/if}
+  <div class="job-thumb"><Thumb src={job.thumb} kind={live ? 'video' : 'image'} /></div>
+  <!-- 제목은 잘렸을 때만 포인터 툴팁이 전체 제목이다(R56-2) -->
+  <div class="job-head"><span class="job-title clamp-2" {@attach measureTitle}>{job.title}</span></div>
+  {#if live || otherChannel || cut}
+    <!-- 메타 줄: 보고 있는 채널의 전체 영상이면 없다. 좁으면 줄을 바꾼다(말줄임 없음) -->
+    <p class="job-meta">
+      {#if live}<Badge kind={tone} />{/if}
+      {#if otherChannel}<span class="job-channel">{job.channelName}{#if cut}{PART_SEP}{/if}</span>{/if}
+      <!-- 화질·구간은 줄바꿈 없는 덩어리 둘(조각 사이에서만 감긴다). 구분 기호는 앞 덩어리 끝에 붙는다 -->
+      {#if cut}{#each cut as part, i (i)}{#if i > 0}{' '}{/if}<span class="job-quality num">{part}{#if i < cut.length - 1}{PART_SEP}{/if}</span>{/each}{/if}
+    </p>
+  {/if}
 
   {#if bar}
     <div class="job-bar">
@@ -259,8 +270,6 @@
     <Notice variant="row" tone="danger">{@render statusText(err.title)}</Notice>
   {:else if missing}
     <Notice variant="row" tone="warning">{@render statusText(statusLine(parts))}</Notice>
-  {:else if job.status === 'completed'}
-    <Notice variant="row" tone="success">{@render statusText(statusLine(parts))}</Notice>
   {:else if parts.length}
     <!-- 정해진 톤이 없는 보통 상태 줄(받는 중·대기·연결 대기 등)은 Notice가 아니라 글자다(DC-16 ③: Notice에는 늘 톤 아이콘이 있다) -->
     <p class="job-line">{@render statusText(statusLine(parts))}</p>
@@ -280,7 +289,7 @@
   <!-- 본문 줄: 연결 대기 · 회복 직후 · 멈춘 지 30일 · 완료(파일 없음) · 끝난 생방송 녹화(끝난 이유) · 건너뜀. 실패 작업은 위 오류 본문 아래에 멈춘 지 30일 줄만 더한다.
        완료 행은 상태 줄에 늘 아이콘(✓ 또는 ⚠)이 있으므로 들여쓴다 -->
   {#if body}
-    <p class="job-body" class:indent={job.status === 'completed' || !!err}>{body}</p>
+    <p class="job-body" class:indent={missing || !!err}>{body}</p>
   {/if}
 
   {#if err?.helpId && !block}
@@ -293,58 +302,28 @@
     <Notice variant="row" tone="warning" id="{uid}-blocked">{@render statusText(t(blockCopyKey(block)))}</Notice>
   {/if}
 
-  <!-- fit-row: 라벨이 줄 폭보다 긴 단추는 라벨 안에서 줄을 바꾼다. 아주 크게 320 원문 펼친 행의 [문제 보고용 정보 복사]가
-       행 왼쪽 변 밖으로 나갔다(M8 리뷰 D5 촬영, ui.css .fit-row) -->
-  <!-- data-action·article data-status는 같은 상태 행끼리 고정 동작 자리를 재는 하네스 점검(row/action-anchor, T52.5)과 시험이 쓴다 -->
-  <!-- 동작 줄(DC-52): 오른쪽 끝부터 [⋯] → 나가기([취소]·[목록에서 지우기]) → 고정 동작 → 조건 동작(맨 왼쪽). 아이콘 없음(⑥).
-       묶음 둘: 앞 묶음(조건 동작)과 끝 묶음(고정 동작 단추들 + 나가기·[⋯] 덩어리). 좁아서 줄을 바꾸면 앞 묶음째 위 줄에 남고
-       끝 묶음이 아래 줄 오른쪽에 붙어, 같은 상태·같은 고정 동작 행끼리 고정 동작의 자리가 같다(T52.5). 끝 묶음 안은 앞에서부터
-       채우고, 나가기와 [⋯]은 한 덩어리라 [⋯]만 홀로 줄을 바꾸지 않는다(app.md 구현 중 변경 179 ②·180 ①) -->
-  {#snippet actionButton(a: JobAction)}
+  <!-- data-action·article data-status는 시험과 네이티브 E2E가 쓴다 -->
+  {#snippet mainButton(a: JobAction)}
     <Button
       variant="ghost"
       size="sm"
-      class="edge-end"
       tabindex={innerTab}
+      aria-label={a === 'cancel' ? t(live ? 'a11y.cancelLive' : 'a11y.cancelJob', { title: job.title }) : undefined}
       loading={REQUEUE_ACTIONS.includes(a) && requeuing}
       data-action={a}
       onclick={() => onaction(a)}
     >
-      {#if a === 'copyReport'}<CopyLabel label={jobActionLabel(a, platform.os)} copied={reportCopied} />{:else}{jobActionLabel(a, platform.os)}{/if}
+      {#if a === 'cancel'}{cancelLabel(job, progress).label}{:else if a === 'copyReport'}<CopyLabel label={jobActionLabel(a, platform.os)} copied={reportCopied} />{:else}{jobActionLabel(a, platform.os)}{/if}
     </Button>
   {/snippet}
   <div class="job-actions">
-    {#if groups.lead.length}
-      <div class="job-actions-lead fit-row">
-        {#each groups.lead as a (a)}{@render actionButton(a)}{/each}
-      </div>
+    {#if main && !long}{@render mainButton(main)}{/if}
+    {#if folder}
+      <IconButton icon="folder" size="sm" label={jobActionLabel('openFolder', platform.os)} tabindex={innerTab} data-action="openFolder" onclick={() => onaction('openFolder')} />
     {/if}
-    <div class="job-actions-end fit-row">
-      {#each groups.fixed as a (a)}{@render actionButton(a)}{/each}
-      <div class="job-actions-tail fit-row">
-        {#if buttons.exit === 'cancel'}
-          <Button
-            variant="ghost"
-            size="sm"
-            class="edge-end"
-            tabindex={innerTab}
-            aria-label={t(job.playbackKind === 'live' ? 'a11y.cancelLive' : 'a11y.cancelJob', { title: job.title })}
-            data-action="cancel"
-            onclick={() => onaction('cancel')}
-          >
-            {cancel.label}
-          </Button>
-        {:else if buttons.exit === 'remove'}
-          <Button variant="ghost" size="sm" class="edge-end" tabindex={innerTab} data-action="remove" onclick={() => onaction('remove')}>
-            {jobActionLabel('remove', platform.os)}
-          </Button>
-        {/if}
-        <span class="job-more">
-          <Menu size="sm" label={t('a11y.more', { title: job.title })} items={menuItems} tabindex={innerTab} arrowOpens={false} />
-        </span>
-      </div>
-    </div>
+    <Menu size="sm" label={t('a11y.more', { title: job.title })} items={menuItems} tabindex={innerTab} arrowOpens={false} />
   </div>
+  {#if main && long}<div class="job-long fit-row">{@render mainButton(main)}</div>{/if}
 
   {#if titleOpen}
     <p class="job-fulltitle selectable">{job.title}</p>
@@ -352,54 +331,26 @@
 </article>
 
 <style>
-  /* 디자인 개편 R1: 왼쪽 상태 타일 + 오른쪽 내용 두 칸. 내용 줄들은 모두 둘째 칸에 쌓인다 */
-  /* 칸(타일 | 내용 | 동작)과 안쪽 여백은 styles/app-v2.css(.job-item)와 좁은 창의 layout.css가 맡는다 */
+  /* 칸 나누기는 styles/app-v2.css(.job-item)와 좁은 창의 layout.css가 맡는다 */
   .item {
     display: grid;
-    column-gap: var(--space-16);
-    row-gap: var(--space-6);
-    align-content: start;
-    border-radius: inherit;
+    column-gap: var(--space-12);
+    row-gap: var(--space-4);
+    align-content: center;
+    align-items: center;
+    border-radius: var(--radius-group);
     background: transparent;
     transition: background-color var(--motion-base) var(--ease-out);
   }
   /* 새 항목 강조: 클래스가 붙어 있는 동안(HIGHLIGHT_MS) 면을 칠하고, 떨어지면 --motion-base로 사라진다(reduce면 즉시) */
-  .item.new {
+  .item.new,
+  .item.picked {
     background: var(--accent-soft);
   }
-
-  .job-tile {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: calc(var(--control-h-lg) + var(--space-4));
-    height: calc(var(--control-h-lg) + var(--space-4));
-    border-radius: var(--radius-group);
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-  }
-  .item[data-status='completed'] .job-tile,
-  .item[data-status='skipped'] .job-tile {
-    background: var(--surface-2);
-    color: var(--fg-muted);
-  }
-  .item[data-status='failed'] .job-tile {
-    background: var(--danger-soft);
-    color: var(--danger-ink);
-  }
-  .item[data-status='paused'] .job-tile,
-  .item[data-status='pausing'] .job-tile,
-  .item[data-status='interrupted'] .job-tile,
-  .item[data-status='queued'] .job-tile {
-    background: var(--surface-2);
-    color: var(--fg-muted);
-  }
-  @media (forced-colors: active) {
-    .job-tile {
-      border: 1px solid CanvasText;
-    }
+  .job-check {
+    align-self: center;
+    /* 고를 수 없는 행도 그림이 같은 선에 선다. 확인란 바깥 여백은 누르는 자리만 넓힌다 */
+    width: var(--radio-size);
   }
   .job-head {
     min-width: 0;
@@ -415,6 +366,7 @@
   /* 메타 줄(DC-56 R56-3): 배지 → 화질, 흐린 글자, 좁으면 줄바꿈(말줄임 없음) */
   .job-meta {
     display: flex;
+    font-size: var(--text-caption);
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-4) var(--space-8);
@@ -455,12 +407,13 @@
   /* 상태 줄·오류 제목·막힌 이유: 줄을 바꾸고 말줄임하지 않는다(DC-56 R56-1, 상한 없음. 툴팁을 전체 글의 유일한 길로 쓰지 않는다) */
   .job-line {
     margin: 0;
-    line-height: var(--leading-body);
   }
   .job-status {
     display: block;
     min-width: 0;
     overflow-wrap: anywhere;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
     color: var(--fg-muted);
   }
 
@@ -480,50 +433,15 @@
     line-height: var(--leading-read);
   }
 
-  /* 동작 줄: 자기 줄이라 폭이 좁아도 접히지 않는다. [⋯]는 오른쪽 끝(edge-end 보정) */
   .job-actions {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--gap-sibling);
+    gap: var(--space-2);
+    /* 단추가 하나 빠지는 단계에서도 행 높이가 그대로다 */
     min-height: var(--control-h-sm);
-  }
-  /* 묶음·덩어리는 각자 안에서도 줄을 바꾼다(아주 크게 320: 단추 하나가 줄 폭보다 길 때, .fit-row가 라벨 감김을 맡는다).
-     끝 묶음은 고정 동작 단추와 나가기·[⋯] 덩어리를 앞에서부터 채운다(구현 중 변경 180 ①) */
-  .job-actions-lead,
-  .job-actions-end,
-  .job-actions-tail {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--gap-sibling);
-    min-width: 0;
-    max-width: 100%;
-  }
-  /* 글자 단추(조건·고정 동작·나가기)는 늘 끝자리 보정(edge-end)을 단다: 좁은 창에서 묶음이 감겨 그 단추가 줄 끝이 되면(아주 크게 320
-     완료 행 [열기] / [폴더에서 보기][⋯], 실패 행 [목록에서 지우기] / [⋯]) 글자 끝이 카드 내용 끝선에 맞아야 한다(#346, 하네스
-     align/ghost-edge). 같은 줄에서 뒤에 이어지는 단추·묶음과의 사이는 보정이 당긴 만큼 사이 간격을 넓혀 되돌린다(한 줄일 때 상자 사이
-     --gap-sibling 그대로, T52.5 자리도 그대로). 사이 간격은 같은 줄 항목 사이에만 들어가 감긴 줄의 시작·끝을 밀지 않는다. 묶음의 마지막
-     단추가 묶음 끝을 당기므로 바깥 줄(.job-actions)·끝 묶음의 사이 간격도 넓힌다. 강제 색에서는 단추 테두리가 보여 보정이 접히므로(ui.css)
-     간격도 되돌린다 */
-  .job-actions,
-  .job-actions-lead,
-  .job-actions-end,
-  .job-actions-tail {
-    column-gap: calc(var(--gap-sibling) + var(--space-6));
-  }
-  @media (forced-colors: active) {
-    .job-actions,
-    .job-actions-lead,
-    .job-actions-end,
-    .job-actions-tail {
-      column-gap: var(--gap-sibling);
-    }
-  }
-  .job-more {
-    margin-inline-end: calc(0px - var(--space-4));
+    /* 오른쪽 끝 아이콘 단추의 안쪽 여백만큼 당긴다 */
+    margin-inline-end: calc(0px - var(--space-6));
   }
 
   /* 오류 원문 상자: 들여쓰기는 .job-body.indent와 같은 값(본문과 x 차 0) */

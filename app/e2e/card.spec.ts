@@ -11,7 +11,7 @@ import { libraryRecord, liveResolved, resolved, vodResolved, worstCaseResolved }
 import { job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, signedInAs } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { t } from './copy';
-import { expect, openDownload, openJobs, openWithJobs, test, type App } from './fixtures';
+import { expect, openDownload, openJobs, openWithJobs, pickMenu, test, type App } from './fixtures';
 import type { Scenario } from './mock/backend';
 import type { Env } from './screens-data';
 import { listOf } from './select';
@@ -608,7 +608,7 @@ for (const c of [W1366, { name: '1366 아주 크게', vp: W1366.vp, scale: 'x-la
         return { y: Math.max(0, se.scrollHeight - se.clientHeight), x: Math.max(0, se.scrollWidth - se.clientWidth) };
       });
     expect(await over(), '토스트').toEqual({ y: 0, x: 0 });
-    // 좁은 창은 목록을 편 동안 주소 칸이 물러난다. 가장 낮은 창에서는 토스트가 막대까지 덮으므로(Toaster) 키로 접는다
+    // 가장 낮은 창에서는 토스트가 단추 가까이 오므로 키로 닫는다
     await app.page.locator('[aria-controls="download-panel"]').press('Enter');
     await expect(app.page.locator('#download-panel')).toHaveCount(0);
     expect(await over(), '접은 목록').toEqual({ y: 0, x: 0 });
@@ -715,7 +715,7 @@ for (const slug of ['x-update-installing', 'x-update-failed', 'x-update-untruste
 // UI 개편 DC-26 ② T26.7: 생방송만 다루는 대화상자(D2 생방송 분기·D8·받는 것이 모두 생방송인 D1)에는 '다운로드' 낱말이 없고 '녹화'가 있다
 const REC = '녹화 중인 방송';
 for (const [name, ask] of [
-  ['D2', (app: App) => app.page.getByRole('button', { name: t('a11y.cancelLive', { title: REC }), exact: true }).click()],
+  ['D2', (app: App) => pickMenu(app.page.locator('article[data-job-id]').first(), t('common.cancel'))],
   ['D8', (app: App) => app.page.locator('article[data-job-id]').getByRole('button', { name: t('action.stopRecording'), exact: true }).click()],
   ['D1', (app: App) => app.ctl((c) => c.emit('close-requested', { running: 1 }), null)],
 ] as const) {

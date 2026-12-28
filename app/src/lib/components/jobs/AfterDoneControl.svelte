@@ -1,7 +1,7 @@
 <script lang="ts">
-  // 모두 받은 뒤 동작 고르기(f6 DC-F6.1·F6.4, UI 개편 F6-M4): 목록 제목 줄 끝의 라벨 + Select(patterns.md §6.3, ADR-0401).
+  // 모두 받은 뒤 동작 고르기(f6 DC-F6.1·F6.4, UI 개편 F6-M4): 목록 바닥 줄의 라벨 + Select(patterns.md §6.3, ADR-0401).
   // 못 하는 항목은 숨기지 않고 꺼진 항목이고, 그런 항목이 하나라도 있으면 이유 한 줄(C-f6-6)이 Select의 설명이다(§6.4).
-  // 제목 줄 아래 두 줄(`AfterDoneLines`)과 짝이다: 이유 줄의 id를 같은 `uid`로 만든다
+  // 아래 이유 줄(JobList)의 id를 같은 `uid`로 만든다
   import { afterDoneOptions } from '../../afterDone';
   import type { AfterActionDto } from '../../bindings';
   import { t } from '../../copy/ko';
@@ -44,13 +44,6 @@
     row-gap: var(--space-4);
     justify-content: flex-end;
     min-width: 0;
-    /* 앞의 [완료 항목 지우기] 끝자리 보정만큼 되돌린다. 제목 줄(.list-head)이 같은 만큼 시작 쪽으로 넓어 감긴 줄 폭은 줄지 않는다(구현 중 변경 602 ①) */
-    margin-inline-start: var(--space-6);
-  }
-  @media (forced-colors: active) {
-    .after-done {
-      margin-inline-start: 0;
-    }
   }
   .after-done-label {
     flex: 1 1 8em;

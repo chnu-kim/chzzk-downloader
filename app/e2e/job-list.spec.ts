@@ -5,7 +5,7 @@ import type { AuthStatusDto } from '../src/lib/bindings';
 import { err, finishedSet, job, jobStateSet, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { revealLabel, t } from './copy';
-import { expect, openJobs, openWithJobs, test } from './fixtures';
+import { expect, openJobs, openWithJobs, pickMenu, test } from './fixtures';
 
 const row = (page: Page, title: string) => page.getByRole('article', { name: jobRowName(title) });
 
@@ -112,58 +112,37 @@ test.describe('실패 행 원문 펼침(DC-55 (3), T55.4)', () => {
   });
 });
 
-// #346: 동작 줄이 감겨 유령 단추가 줄 끝이 되면 글자 끝(테두리·안쪽 여백 안쪽)이 동작 줄 내용 끝선에 맞는다(edge-end 보정).
-// 한 줄에서 이어지는 단추 사이(상자 간격)는 보정 전과 같은 --gap-sibling 8이다(T52.5 고정 동작 자리 그대로). 데이터는 합성이다
-test.describe('동작 줄이 감겨도 줄 끝 단추 글자 끝 = 내용 끝선(#346)', () => {
+// 동작 줄은 어느 폭에서도 한 줄이고 행 안에 들며, 행마다 오른쪽 끝([⋯])이 같은 선이다(ADR-0812). 데이터는 합성이다
+test.describe('동작 줄은 한 줄이고 오른쪽 끝이 맞는다', () => {
   const GB = 1_073_741_824;
   const jobs = [
     job(1, { title: '받은 영상', status: 'completed', finalBytes: GB }),
     job(2, { title: '재시작으로 끝난 녹화', status: 'completed', playbackKind: 'live', finalBytes: GB, liveEnd: { reason: 'restarted', gaps: 0 } }),
     job(3, { title: '잠긴 파일', status: 'failed', error: err('fileLocked') }),
+    job(4, { title: '받는 영상', status: 'running', progress: prog() }),
   ];
   for (const c of [
-    { name: '아주 크게 320×231', vp: { width: 320, height: 231 }, scale: 'x-large' as const, wraps: true },
-    // 강제 색: 테두리가 보여 보정이 접히고 사이 간격도 되돌아간다. 줄 끝 단추는 상자 오른쪽 변이 끝선에 닿는다
-    { name: '아주 크게 320×231 강제 색', vp: { width: 320, height: 231 }, scale: 'x-large' as const, wraps: true, forced: true },
-    { name: '아주 크게 720', vp: { width: 720, height: 520 }, scale: 'x-large' as const, wraps: false },
-    { name: '기본 320', vp: { width: 320, height: 640 }, scale: 'default' as const, wraps: false },
-    { name: '기본 1366', vp: { width: 1366, height: 768 }, scale: 'default' as const, wraps: false },
+    { name: '아주 크게 320×231', vp: { width: 320, height: 231 }, scale: 'x-large' as const },
+    { name: '아주 크게 720', vp: { width: 720, height: 520 }, scale: 'x-large' as const },
+    { name: '기본 320', vp: { width: 320, height: 640 }, scale: 'default' as const },
+    { name: '기본 1366', vp: { width: 1366, height: 768 }, scale: 'default' as const },
   ]) {
-    test(`줄 끝 유령 단추는 글자 끝이 끝선에 붙고, 같은 줄 단추 사이는 8px(${c.name})`, async ({ app }) => {
+    test(c.name, async ({ app }) => {
       await app.page.setViewportSize(c.vp);
-      if ('forced' in c) await app.page.emulateMedia({ forcedColors: 'active' });
       await openWithJobs(app, { jobs, settings: { textScale: c.scale } });
-      await expect(row(app.page, '받은 영상')).toBeVisible();
-      const out = await app.page.locator('.job-actions').evaluateAll((rows, forced) =>
-        rows.map((actions) => {
-          const cs = getComputedStyle(actions);
-          const colEnd = actions.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
-          const btns = [...actions.querySelectorAll<HTMLElement>('button')];
-          const ends: number[] = [];
-          const gaps: number[] = [];
-          let wrapped = false;
-          btns.forEach((b, i) => {
-            const r = b.getBoundingClientRect();
-            const n = btns[i + 1]?.getBoundingClientRect();
-            const sameLine = n != null && Math.min(r.bottom, n.bottom) - Math.max(r.top, n.top) > 0;
-            if (n && !sameLine) wrapped = true;
-            if (sameLine) gaps.push(Math.round((n.left - r.right) * 10) / 10);
-            else if (b.classList.contains('btn-ghost')) {
-              const bs = getComputedStyle(b);
-              const end = forced ? r.right : r.right - parseFloat(bs.borderRightWidth) - parseFloat(bs.paddingRight);
-              ends.push(Math.round((colEnd - end) * 10) / 10);
-            }
-          });
-          return { wrapped, ends, gaps };
+      const out = await app.page.locator('article[data-job-id]').evaluateAll((rows) =>
+        rows.map((r) => {
+          const box = r.getBoundingClientRect();
+          const b = [...r.querySelectorAll('.job-actions button')].map((x) => x.getBoundingClientRect());
+          return { mid: b.map((x) => x.top + x.height / 2), end: b.at(-1)!.right, inside: b.every((x) => x.left >= box.left && x.right <= box.right), gaps: b.slice(1).map((x, i) => x.left - b[i].right) };
         }),
-        'forced' in c,
       );
       expect(out).toHaveLength(jobs.length);
-      // 아주 크게 320에서는 실제로 감겨 줄 끝 유령 단추가 생긴다(시험이 빈 채로 통과하지 않게)
-      if (c.wraps) expect(out.some((o) => o.wrapped && o.ends.length > 0)).toBe(true);
+      expect(new Set(out.map((o) => Math.round(o.end))).size).toBe(1);
       for (const o of out) {
-        for (const d of o.ends) expect(Math.abs(d)).toBeLessThanOrEqual(1);
-        for (const g of o.gaps) expect(g).toBeCloseTo(8, 0);
+        expect(o.inside).toBe(true);
+        expect(Math.max(...o.mid) - Math.min(...o.mid)).toBeLessThanOrEqual(1);
+        for (const g of o.gaps) expect(g).toBeGreaterThanOrEqual(0);
       }
     });
   }
@@ -222,6 +201,7 @@ test.describe('파일 없음(DC-55 (4), T55.4)', () => {
     // 설정 왕복
     await app.page.getByRole('banner').getByRole('button', { name: t('header.settings') }).click();
     await app.page.getByRole('button', { name: t('header.back') }).click();
+    await openJobs(app);
     await expect(item).toContainText(t('job.completedMissing'));
     // 새로고침: 셸은 그대로라 같은 표시가 남는다(파일을 다시 열어 보지 않아도)
     await app.page.reload();
@@ -280,11 +260,11 @@ test.describe('해결한 뒤 다시 받는 길(DC-55 (1), M8 리뷰 D1)', () => 
     await expect.poll(() => app.ctl((c) => c.job(1)?.status, null)).toBe('queued');
   });
 
-  test('settings 행은 [설정 폴더 열기] 옆에 [다시 시도]가 있다', async ({ app }) => {
+  test('settings 행은 [설정 폴더 열기]가 보이고 [다시 시도]는 [⋯] 안에 있다', async ({ app }) => {
     await openWithJobs(app, { jobs: [job(1, { title: '설정 저장 실패', status: 'failed', error: err('settings') })] });
     const item = row(app.page, '설정 저장 실패');
     await expect(item.getByRole('button', { name: t('common.openConfigFolder') })).toBeVisible();
-    await item.getByRole('button', { name: t('action.retry') }).click();
+    await pickMenu(item, t('action.retry'));
     await expect.poll(() => app.args('resume_job')).toEqual([{ id: 1, restart: false }]);
   });
 });
@@ -304,7 +284,7 @@ test.describe('UI 개편 M17 작업 목록', () => {
   test('T22.1·T53.5 접힌 완료 그룹: 영역 hidden·미리보기 5행만 보임, 펼치면 전부, 숨은 개수는 단추 안 따로', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 900 });
     await openWithJobs(app, { jobs: finishedSet(12) });
-    const toggle = app.page.getByRole('button', { name: t('list.group.finished', { n: 12 }) });
+    const toggle = app.page.locator('#download-panel .disclosure-toggle');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(toggle.locator('.disclosure-note')).toHaveText(t('list.group.hiddenCount', { n: 7 }));
     const panel = app.page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
@@ -331,24 +311,24 @@ test.describe('UI 개편 M17 작업 목록', () => {
     await expect(unknown).toHaveAttribute('aria-valuetext', t('job.status.resolving'));
   });
 
-  test('T52.1·T52.2 실패 행(실제 배치): [목록에서 지우기]는 [⋯] 바로 왼쪽 단추, 메뉴는 구분선 하나 뒤 지우는 동작, 아이콘 0', async ({ app }) => {
+  test('T52.1·T52.2 실패 행(실제 배치): 단추는 먼저 할 동작 하나와 [⋯], 메뉴는 구분선 하나 뒤 지우는 동작, 아이콘 0', async ({ app }) => {
     await app.page.setViewportSize({ width: 720, height: 520 });
     await openWithJobs(app, { jobs: [job(1, { title: '디스크', status: 'failed', partialBytes: 5, error: err('diskFull') })] });
     const r = row(app.page, '디스크');
     const buttons = r.locator('.job-actions button');
-    await expect(buttons.nth(-2)).toHaveText(t('action.remove'));
+    await expect(buttons).toHaveCount(2);
     await expect(r.locator('.job-actions button svg')).toHaveCount(1); // [⋯] 아이콘 하나뿐
     await r.getByRole('button', { name: t('a11y.more', { title: '디스크' }) }).click();
     const menu = app.page.getByRole('menu');
     await expect(menu.locator('hr')).toHaveCount(1);
-    await expect(menu.getByRole('menuitem').last()).toHaveText(t('action.restartFresh'));
+    await expect(menu.getByRole('menuitem').last()).toHaveText(t('action.remove'));
     await expect(menu.locator('svg')).toHaveCount(0);
   });
 
-  test('T56.3 메타 줄: 배지·화질은 제목 아래 줄, 320에서도 제목 칸이 행 폭을 쓴다', async ({ app }) => {
+  test('T56.3 메타 줄: 채널·화질은 제목 아래 줄, 320에서도 제목 칸이 눌리지 않는다', async ({ app }) => {
     await app.page.setViewportSize({ width: 320, height: 640 });
     const long = '메타 줄 아래로 배지가 내려간 긴 제목 영상';
-    await openWithJobs(app, { jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })] });
+    await openWithJobs(app, { jobs: [job(1, { title: long, status: 'completed', finalBytes: 1, range: { startMs: 0, endMs: 60_000 } })] });
     const r = row(app.page, long);
     const title = await r.locator('.job-title').boundingBox();
     const meta = await r.locator('.job-meta').boundingBox();
@@ -470,10 +450,10 @@ test.describe('UI 개편 M17 리뷰', () => {
     await expect(cleared).toHaveCount(0);
     await row(app.page, '받은 영상').focus();
     await app.page.keyboard.press('Delete');
-    await expect(app.page.locator('.download-bar')).toHaveCount(0);
+    await expect(app.page.locator('[aria-controls="download-panel"]')).toHaveCount(0);
     await expect(cleared).toBeVisible();
     await expect(steps).toHaveCount(0);
-    // 되돌리면 막대가 접힌 채 돌아오고 안내는 다시 없다
+    // 되돌리면 단추가 닫힌 채 돌아오고 안내는 다시 없다
     await app.page.locator('.notice-toast').getByRole('button', { name: t('action.undo') }).click();
     await expect(app.page.locator('[aria-controls="download-panel"]')).toHaveAttribute('aria-expanded', 'false');
     await expect(cleared).toHaveCount(0);
@@ -586,7 +566,7 @@ test.describe('UI 개편 M17 리뷰', () => {
     }
     // phase가 실제로 그려졌다(상태 줄 글자가 바뀜)
     expect(new Set(seen.map((s) => s.status)).size).toBeGreaterThanOrEqual(4);
-    expect(new Set(seen.map((s) => s.h)).size).toBe(1);
+    expect(new Set(seen.map((s) => s.h)).size, JSON.stringify(seen)).toBe(1);
 
     const style = () =>
       actions.evaluate((el) =>
@@ -605,9 +585,9 @@ test.describe('UI 개편 M17 리뷰', () => {
   });
 
   test('T56.3 제목은 잘렸을 때만 title·[제목 전체 보기], 창 폭이 바뀌면 다시 잰다. 상태 줄은 감긴다', async ({ app }) => {
-    const long = '창 폭이 좁아지면 두 줄을 넘어 잘리는 아주 긴 합성 제목입니다 '.repeat(2).trim();
+    const long = '좁은 창에서는 두 줄 안에 다 들지 않아 끝이 잘리는 합성 제목';
     await app.page.setViewportSize({ width: 1366, height: 768 });
-    await openWithJobs(app, { jobs: [job(1, { title: long, status: 'failed', partialBytes: 5, error: err('network') })] });
+    await openWithJobs(app, { jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })] });
     const item = row(app.page, long);
     const title = item.locator('.job-title');
     const more = item.getByRole('button', { name: t('a11y.more', { title: long }) });
@@ -623,7 +603,7 @@ test.describe('UI 개편 M17 리뷰', () => {
     await expect(title).not.toHaveAttribute('title');
     expect(await menuHasShowTitle()).toBe(0);
     // 좁히면 2줄을 넘어 잘린다 → 툴팁·메뉴 항목이 생긴다
-    await app.page.setViewportSize({ width: 320, height: 640 });
+    await app.page.setViewportSize({ width: 280, height: 640 });
     await expect(title).toHaveAttribute('title', long);
     expect(await menuHasShowTitle()).toBe(1);
     // 다시 넓히면 걷힌다

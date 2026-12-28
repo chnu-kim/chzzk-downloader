@@ -433,7 +433,7 @@ type DialogProps = {
 Worker: 없다. 되돌릴 수 없는 동작은 확인 페이지(README D54, web.md §7.3: 왼쪽 빨간 글자 폼 버튼, 오른쪽 링크. 웹에는 Enter 기본 버튼이 없어 채움이 없다).
 ### 2.11 ConfirmDialog
 
-Dialog + `body: string`(해요체 1~2문장, 마침표 있음, `<p>` 하나로 그려 설명이 이 문단을 가리킨다). 제목은 질문 한 문장이다. 길이 상한이 없는 대상 이름(작업 제목·파일 이름)은 제목에 넣지 않고 `target`으로 받아 본문 첫 블록(자르지 않고 `overflow-wrap: anywhere`로 감김, 아래 문단과 `--space-8`)에 두며 설명은 이 두 블록이다(D2·D8 "받기를 취소할까요?" + 작업 제목, D7은 ConfirmDialog가 아니라 Dialog `describe=2`; UI 개편 DC-70·ADR-0094), 버튼은 결과 동사다(`G-INTER-CF2`·`G-INTER-CF3`, README D46). 되돌릴 수 있는 동작에는 쓰지 않고 즉시 실행 + 토스트 [되돌리기]로 처리한다(`patterns.md` §4 판단표: 완료 항목 지우기·설정·대기 취소는 확인 없음; `.part`가 있는 취소·덮어쓰기·창 닫기·업데이트 재시작·로그아웃·이전 설정 가져오기는 대화상자). 강제: `design-copy` DC5(제목 끝 `?`, 버튼 라벨에 "예/아니오/확인" 금지), `R6`.
+Dialog + `body: string`(해요체 1~2문장, 마침표 있음, `<p>` 하나로 그려 설명이 이 문단을 가리킨다). 제목은 질문 한 문장이다. 길이 상한이 없는 대상 이름(작업 제목·파일 이름)은 제목에 넣지 않고 `target`으로 받아 본문 첫 블록(자르지 않고 `overflow-wrap: anywhere`로 감김, 아래 문단과 `--space-8`)에 두며 설명은 이 두 블록이다(D2·D8 "받기를 취소할까요?" + 작업 제목, D7은 ConfirmDialog가 아니라 Dialog `describe=2`; UI 개편 DC-70·ADR-0094), 버튼은 결과 동사다(`G-INTER-CF2`·`G-INTER-CF3`, README D46). 되돌릴 수 있는 동작에는 쓰지 않고 즉시 실행 + 토스트 [되돌리기]로 처리한다(`patterns.md` §4 판단표: 목록에서 지우기·설정·대기 취소는 확인 없음; `.part`가 있는 취소·덮어쓰기·창 닫기·업데이트 재시작·로그아웃·이전 설정 가져오기는 대화상자). 강제: `design-copy` DC5(제목 끝 `?`, 버튼 라벨에 "예/아니오/확인" 금지), `R6`.
 
 ```ts
 type ConfirmDialogProps = Omit<DialogProps, 'children' | 'describe'> & {
@@ -758,10 +758,13 @@ Worker: 없다.
 |---|---|---|---|
 | `value` | boolean | — | `$bindable`. 켜짐 = 체크 |
 | `label` | string | — | 보이는 라벨 = 접근 이름 |
+| `state` | `'mixed'` | — | 일부만 고름(전체 선택). 네모에 줄 하나 |
+| `variant` | `line` \| `bare` | `line` | `bare`는 네모만 그리고 라벨은 읽어 주기만 한다: 이름이 바로 옆에 보이는 목록 행 |
+| `tabindex`·`onchange` | — | — | 목록의 이동 규칙(roving)과 고르기 |
 
 - 네이티브 `input type=checkbox`를 `label.checkbox`가 감싼다(`for`·`id` 짝). 이름·Space·상태 낭독은 엔진 기본이고 줄 전체를 눌러도 바뀐다. 줄 높이 ≥ max(`--control-h`, `--hit-min`)(대상 크기 2.5.8, 누를 자리는 라벨 줄), 라벨과 `--gap-sibling`.
 - 모양은 CSS로 그린다(`appearance: none`): 라디오 동그라미와 같은 크기(`--radio-size`)·테두리(`--border-strong`)의 네모(`--radius-badge`), 켜짐 = `--accent-ink` 면 + `--surface` 체크 표시. forced: 테두리 CanvasText, 켜짐 면 Highlight + 체크 HighlightText. 엔진 기본 그림은 켜짐·꺼짐이 계산 스타일에 나타나지 않아 하네스 `state/same`이 구별을 잴 수 없고 `accent-color`는 웹뷰 하한 밖이다(foundations §11).
-- 쓰는 곳: 대화상자 안에서 [실행] 단추와 함께 정해지는 덧붙임 선택 하나(D10 '앞으로 자동으로 보내기', 기본 해제). 곧바로 저장되는 켜고 끄기는 `Switch`(§2.6)다. 진입 심사: 즉시 저장이 아닌 "고를 때 함께 정함"을 Switch로 그리면 [보내지 않기]를 골라도 켜진 것으로 읽힌다.
+- 쓰는 곳: 대화상자 안에서 [실행] 단추와 함께 정해지는 덧붙임 선택 하나(D10 '앞으로 자동으로 보내기', 기본 해제), 다운로드 목록에서 지울 항목 고르기(ADR-0812). 곧바로 저장되는 켜고 끄기는 `Switch`(§2.6)다. 진입 심사: 즉시 저장이 아닌 "고를 때 함께 정함"을 Switch로 그리면 [보내지 않기]를 골라도 켜진 것으로 읽힌다.
 
 Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(ADR-0802). `required`이고 미리 표시하지 않는다.
 

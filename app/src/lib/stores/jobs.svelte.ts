@@ -11,7 +11,6 @@ import { clipGraphemes } from '../format/display';
 import {
   FOLD_PREVIEW_COUNT,
   groupJobs,
-  isClearable,
   isWaitingNetwork,
   jobSpeech,
   nextQueueOrder,
@@ -98,8 +97,10 @@ export class JobsStore {
    * (동작 버튼이 아니라) `remove_job`을 부르고, [되돌리기]면 다시 보인다.
    */
   hidden = new SvelteSet<JobId>();
-  /** 아래 막대의 다운로드 목록을 펼쳤는가. 화면을 오가도 남는다 */
+  /** 위 막대의 다운로드 목록이 떠 있는가 */
   panelOpen = $state(false);
+  /** 목록을 닫은 사이 끝난 영상이 있는가. 목록을 열면 사라진다 */
+  unseenDone = $state(false);
   /** 완료 그룹을 펼쳤는가(`COMPLETED_FOLD_AT`개부터 기본 접힘, README D39) */
   finishedOpen = $state(false);
   /** B1을 이번 실행 동안 닫았는가 */
@@ -166,8 +167,8 @@ export class JobsStore {
         (j.status === 'queued' && j.scheduledAt == null && !this.#releasedWaiting.has(j.id)),
     ).length,
   );
-  /** "완료 항목 지우기"가 지울 것이 있는가. 받은 `.part`가 남은 건너뜀은 셸이 남긴다(manager `Job::clearable`). */
-  hasFinished = $derived([...this.state.jobs.values()].some((j) => !this.hidden.has(j.id) && isClearable(j)));
+  /** 골라서 한꺼번에 지울 수 있는 작업: 확인을 거치지 않고 목록에서만 빠지는 것(완료·건너뜀·받은 것 없는 실패) */
+  selectable = $derived(this.visible.filter((j) => removeRoute(j, this.state.progress.get(j.id)) === 'defer').map((j) => j.id));
   /** B1을 보일까: 이어받을 수 있는 중단 작업이 있고 닫지 않았다 */
   showInterruptedBanner = $derived(this.resumableCount > 0 && !this.bannerDismissed && !this.autoResumeSettling);
 
@@ -272,7 +273,10 @@ export class JobsStore {
     }
     // 완료는 여기서 알리지 않는다(1차 표시는 행 상태): 셸이 묶음 창(NOTIFY_BATCH_MS)이 닫힐 때 포커스를 한 번 보고 갈래 하나를 정한다
     // (UI 개편 DC-63 ①). 포커스가 있었으면 `completion-batch`로 오고(`notifyCompleted`), 없었으면 OS 알림이 알린다
-    if (job.status === 'completed') return;
+    if (job.status === 'completed') {
+      if (prev?.status !== 'completed' && !this.panelOpen) this.unseenDone = true;
+      return;
+    }
     const say = transitionAnnouncement(prev, job);
     if (say) announcer.say(say);
   }
@@ -602,6 +606,8 @@ export class JobsStore {
   }
 
   async #remove(id: JobId) {
+    // 되돌리기를 기다리는 사이 셸이 먼저 뺐다(끝난 지 하루)
+    if (!this.state.jobs.has(id)) return;
     try {
       await api.removeJob(id);
     } catch (e) {
@@ -637,12 +643,10 @@ export class JobsStore {
     });
   }
 
-  /**
-   * [완료 항목 지우기]: 그때의 완료·건너뜀 id 전부를 숨기고 되돌리기 토스트를 준다. 닫힐 때 숨긴 id마다
-   * `remove_job`을 부른다(`clear_finished`는 그 사이에 끝난 작업까지 지우므로 부르지 않는다).
-   */
-  clearFinished() {
-    const ids = [...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id) && isClearable(j)).map((j) => j.id);
+  /** 고른 항목을 한꺼번에 숨기고 되돌리기 토스트를 준다. 그사이 지울 수 없게 된 것은 남긴다 */
+  removeSelected(picked: Iterable<JobId>) {
+    const can = new Set(this.selectable);
+    const ids = [...picked].filter((id) => can.has(id));
     if (ids.length === 0) return;
     this.#deferRemove(ids, removedManyText(ids.length));
   }
@@ -671,8 +675,8 @@ export class JobsStore {
   }
 
   /**
-   * 셸이 정한 앱 안 완료 갈래(UI 개편 DC-63 ①④): 묶음 하나에 한 번. 홈이 아니면 토스트 하나(둘 이상이면 개수 토스트),
-   * 홈이면 토스트 없이 라이브 영역 한 줄(patterns.md §1.1-1). 화면은 알리는 그 순간의 것이다(창 동안 홈으로 가면 토스트 0).
+   * 셸이 정한 앱 안 완료 갈래(UI 개편 DC-63 ①④): 묶음 하나에 한 번. 다운로드 목록이 닫혀 있으면 토스트 하나(둘 이상이면 개수 토스트),
+   * 떠 있으면 행이 바뀌는 것이 보이므로 라이브 영역 한 줄(patterns.md §1.1-1, ADR-0812).
    * 포커스를 다시 얻는 것으로는 아무것도 다시 띄우지 않는다(③)
    */
   notifyCompleted(b: CompletionBatchDto) {
@@ -681,7 +685,7 @@ export class JobsStore {
       b.count === 1
         ? t('toast.completed', { title: clipGraphemes(b.title, TOAST_TITLE_GRAPHEMES) })
         : t('toast.completedMany', { n: b.count });
-    if (ui.view !== 'home') toasts.push(text, 'success');
+    if (!this.panelOpen) toasts.push(text, 'success');
     else announcer.say(b.count === 1 ? t('a11y.jobStatus', { title: b.title, status: t('job.status.completed') }) : text);
   }
 

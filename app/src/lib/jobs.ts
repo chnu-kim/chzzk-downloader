@@ -778,16 +778,9 @@ export function jobButtons(
   };
 }
 
-/**
- * 동작 줄의 두 갈래(DC-52 ③·④, T52.5): 조건 동작(맨 왼쪽, 재시작으로 끝난 녹화의 [다시 녹화])과 그 상태의 고정 동작.
- * 실패 행의 고정 동작은 오류 표가 고른 동작 전부다(T52.1 상태 × 오류 코드). 화면 순서는 `lead` → `fixed`로 `primary`와 같다.
- * `JobItem`은 `lead`만 앞 묶음에 두고 `fixed`는 나가기·[⋯]와 함께 끝 묶음에 둔다: 줄을 바꿔도 고정 동작이 한 덩어리로
- * 같은 자리에 남는다(app.md 구현 중 변경 180)
- */
-export function actionGroups(job: JobDto, b: Pick<JobButtons, 'primary'>): { lead: JobAction[]; fixed: JobAction[] } {
-  const n = job.status === 'completed' && b.primary[0] === 'recordAgain' ? 1 : 0;
-  return { lead: b.primary.slice(0, n), fixed: b.primary.slice(n) };
-}
+/** 위 막대 다운로드 단추의 이름: 전체 수와 묶음마다의 수(고리·점과 같은 내용을 글로) */
+export const downloadsLabel = (n: number, groups: readonly JobGroup[]): string =>
+  [t('bar.jobs', { n: formatCount(n) }), ...groups.map((g) => g.label)].join(', ');
 
 // ───────────────────────── 막힌 작업(A5) ─────────────────────────
 
@@ -899,11 +892,6 @@ export type RemoveRoute = 'confirm' | 'defer' | 'now';
 export function removeRoute(job: JobDto, p: ProgressDto | null | undefined): RemoveRoute {
   if (needsCancelConfirm(job, p)) return 'confirm';
   return job.status === 'completed' || job.status === 'skipped' || job.status === 'failed' ? 'defer' : 'now';
-}
-
-/** [완료 항목 지우기]가 지울 수 있는 작업: 완료와 받은 `.part`가 없는 건너뜀(남은 `.part`는 셸도 남긴다, manager `Job::clearable`) */
-export function isClearable(job: JobDto): boolean {
-  return job.status === 'completed' || (job.status === 'skipped' && job.partialBytes == null);
 }
 
 /** 저장된 파일 이름(경로의 마지막 조각). Windows·POSIX 구분자 모두 */

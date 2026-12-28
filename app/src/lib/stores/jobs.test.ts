@@ -209,10 +209,11 @@ describe('JobsStore 구독', () => {
       expect([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(msg)].length).toBeLessThanOrEqual(60);
     });
 
-    it('T63.1: 홈 → 토스트 없이 라이브 영역이 한 줄 읽는다(하나면 a11y.jobStatus, 여럿이면 묶음 글)', () => {
+    it('T63.1: 다운로드 목록이 열려 있으면 → 토스트 없이 라이브 영역이 한 줄 읽는다(하나면 a11y.jobStatus, 여럿이면 묶음 글)', () => {
       ui.view = 'home';
       const say = vi.spyOn(announcer, 'say');
       const s = new JobsStore();
+      s.panelOpen = true;
       s.notifyCompleted(one('금요 방송'));
       s.notifyCompleted({ count: 2, title: '금요 방송' });
       expect(toasts.items).toHaveLength(0);
@@ -221,6 +222,19 @@ describe('JobsStore 구독', () => {
         t('toast.completedMany', { n: 2 }),
       ]);
       say.mockRestore();
+    });
+
+    it('홈이어도 다운로드 목록이 닫혀 있으면 토스트로 알리고, 목록을 닫은 사이 끝난 것을 기억한다(ADR-0812)', async () => {
+      ui.view = 'home';
+      const s = new JobsStore();
+      const b = begin(s);
+      b.snapshot([job(1, { status: 'running' })]);
+      await b.started;
+      expect(s.unseenDone).toBe(false);
+      b.send({ type: 'status', job: job(1, { status: 'completed' }) });
+      expect(s.unseenDone).toBe(true);
+      s.notifyCompleted(one('금요 방송'));
+      expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
     });
 
     // AC-F4-04(DC-F4.3): OS 알림 두 스위치는 앱 안 완료 토스트에 닿지 않는다
@@ -497,11 +511,11 @@ describe('JobsStore 동작', () => {
     expect(s.confirm).toMatchObject({ id: 1, running: true });
   });
 
-  it('완료 지우기 대상: 받은 .part가 남은 건너뜀은 셸이 남기므로 세지 않는다', async () => {
+  it('고를 수 있는 것: 받은 .part가 남은 건너뜀·실패는 확인을 거쳐야 하므로 뺀다', async () => {
     const { s } = await loaded([job(1, { status: 'skipped', partialBytes: 7 })]);
-    expect(s.hasFinished).toBe(false);
+    expect(s.selectable).toEqual([]);
     const { s: s2 } = await loaded([job(1, { status: 'skipped' })]);
-    expect(s2.hasFinished).toBe(true);
+    expect(s2.selectable).toEqual([1]);
   });
 
   it('덮어쓰고 받기는 D7을 거쳐야 resume이 간다(저장된 파일 이름으로 묻는다)', async () => {
@@ -666,7 +680,7 @@ describe('지연 삭제(patterns.md §4): 되돌리기 토스트가 사는 동�
     expect(s.state.jobs.size).toBe(0);
   });
 
-  describe('[완료 항목 지우기]', () => {
+  describe('고른 항목 지우기', () => {
     it('그때의 완료·건너뜀 id를 숨기고, 닫힐 때 숨긴 id마다 remove_job(clear_finished는 부르지 않는다)', async () => {
       const { s, send } = await loaded([
         job(1, { status: 'completed' }),
@@ -674,10 +688,10 @@ describe('지연 삭제(patterns.md §4): 되돌리기 토스트가 사는 동�
         job(3, { status: 'skipped', partialBytes: 5 }),
         job(4, { status: 'running' }),
       ]);
-      expect(s.hasFinished).toBe(true);
-      s.clearFinished();
+      expect(s.selectable).toEqual([1, 2]);
+      s.removeSelected([1, 2, 3, 4]);
       expect(s.order.sort()).toEqual([3, 4]);
-      expect(s.hasFinished).toBe(false);
+      expect(s.selectable).toEqual([]);
       expect(toasts.items.map((i) => i.message)).toEqual([t('toast.removedMany', { n: 2 })]);
       // 토스트가 살아 있는 동안 끝난 작업은 지워지지 않는다
       send({ type: 'status', job: job(4, { status: 'completed' }) });
@@ -688,7 +702,7 @@ describe('지연 삭제(patterns.md §4): 되돌리기 토스트가 사는 동�
 
     it('[되돌리기]면 전부 돌아온다', async () => {
       const { s } = await loaded([job(1, { status: 'completed' }), job(2, { status: 'completed' })]);
-      s.clearFinished();
+      s.removeSelected(s.selectable);
       expect(s.order).toEqual([]);
       toasts.runAction(toasts.items[0].id);
       expect(s.order).toEqual([2, 1]);
@@ -697,7 +711,7 @@ describe('지연 삭제(patterns.md §4): 되돌리기 토스트가 사는 동�
 
     it('지울 것이 없으면 토스트도 없다', async () => {
       const { s } = await loaded([job(1, { status: 'running' })]);
-      s.clearFinished();
+      s.removeSelected(s.selectable);
       expect(toasts.items).toHaveLength(0);
     });
   });
@@ -975,7 +989,7 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     setInputModality('keyboard');
     const done: Array<() => void> = [];
     vi.mocked(api.removeJob).mockImplementation(() => new Promise<void>((r) => done.push(r)));
-    s.clearFinished();
+    s.removeSelected(s.selectable);
     let settled = false;
     const p = toasts.clear().then(() => (settled = true));
     await Promise.resolve();

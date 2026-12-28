@@ -4,7 +4,7 @@
 //
 // 환경 행렬은 한 번에 한 축씩 바꾼 목록이다(곱집합은 너무 크다. gallery.spec의 ui/ 행렬과 같은 방식):
 // 라이트·다크 × 960×700·720×520·320×231, forced-colors, contrast more, reduce 해제, 글자 "아주 크게"(720·320), OS(macOS·Windows·Linux).
-// 검사: axe 위반 0 · 가로 스크롤 0 · 정렬선(위 막대 = 창 가장자리 여백, 배너·카드 격자·토스트·아래 막대·펼친 목록 = 열 안쪽, 다운로드 창 = 창 가운데, 모두 ± 2) ·
+// 검사: axe 위반 0 · 가로 스크롤 0 · 정렬선(위 막대 = 창 가장자리 여백, 배너·카드 격자·토스트 = 열 안쪽, 다운로드 목록 = 창 오른쪽 여백, 다운로드 창 = 창 가운데, 모두 ± 2) ·
 //   `inert` 아닌 층의 `.btn-primary` ≤ 1(대화상자가 열려 있으면 그 안의 하나, 다운로드 창이면 바닥 줄의 하나) · 대화상자의 첫 포커스 = 오른쪽 끝 ·
 //   720×520 기본 글자·마우스에서 다운로드 창의 주 단추와 로그인 요소가 뷰포트 안(그 밖의 조합은 스크롤로 닿음) · 토스트 중 마지막 행 버튼이 가려지지 않음.
 // 화면의 글자는 모두 e2e/copy.ts(copy deck)에서 온다.
@@ -43,11 +43,11 @@ async function expectReachable(l: Locator, label: string, mustFit: boolean, full
 
 async function checkNoHorizontalScroll(page: Page, label: string) {
   const over = await page.evaluate(() => {
-    const boxes = ['.main', '#download-panel', '.window', '.window > .body', '.download', '.download-stage', '.download-side', '.download-foot'];
+    const boxes = ['.main', '#download-panel', '.job-scroll', '.window', '.window > .body', '.download', '.download-stage', '.download-side', '.download-foot'];
     const els: [string, Element][] = [['html', document.documentElement], ['body', document.body]];
     for (const sel of boxes) for (const el of document.querySelectorAll(sel)) els.push([sel, el]);
     const out = els.filter(([, el]) => el.scrollWidth > el.clientWidth).map(([name, el]) => `${name} ${el.scrollWidth - el.clientWidth}px`);
-    // 문서는 세로로도 스크롤하지 않는다: 스크롤은 안쪽 영역의 몫이고, 넘치면 아래 막대가 창 밖으로 밀린다
+    // 문서는 세로로도 스크롤하지 않는다: 스크롤은 안쪽 영역의 몫이다
     const tall = document.documentElement.scrollHeight - innerHeight;
     if (tall > 0) out.push(`문서 세로 ${tall}px`);
     return out;
@@ -57,7 +57,7 @@ async function checkNoHorizontalScroll(page: Page, label: string) {
 
 /**
  * 정렬선(± 2). 위 막대는 창 전체 폭이라 첫·끝 요소와 (줄이 갈리면) 주소 칸이 창 가장자리 여백에, 나머지는 본문 열 안쪽에 선다:
- * 배너·카드 격자·토스트·아래 막대·펼친 다운로드 목록. 다운로드 창은 가로 가운데이고 창 폭이나 920 중 작은 쪽을 채운다
+ * 배너·카드 격자·토스트. 다운로드 목록은 창 오른쪽 여백에 붙고 440이나 창 폭을 채운다. 다운로드 창은 가로 가운데이고 창 폭이나 920 중 작은 쪽을 채운다
  */
 async function checkAlignment(page: Page, label: string, expected: string[]) {
   const { misses, checked } = await page.evaluate(() => {
@@ -85,13 +85,14 @@ async function checkAlignment(page: Page, label: string, expected: string[]) {
     const bar = document.querySelector('header.toolbar > .col');
     // 홈·내 파일에는 마크가 없고 이름은 읽어 주기만 하므로 주소 칸이 첫 요소다. 주소 칸의 자리는 아래에서 따로 본다
     const first = [...(bar?.children ?? [])].find((e) => getComputedStyle(e).clipPath === 'none') as HTMLElement | undefined;
-    if (first && !first.matches('.topbar-url, .toolbar-end')) near('툴바 첫 요소', first.getBoundingClientRect().left - parseFloat(getComputedStyle(first).marginLeft), winLeft, '창 여백');
+    if (first?.matches('.topbar-url')) checked.push('툴바 첫 요소');
+    else if (first && !first.matches('.toolbar-end')) near('툴바 첫 요소', first.getBoundingClientRect().left - parseFloat(getComputedStyle(first).marginLeft), winLeft, '창 여백');
     const end = bar?.querySelector('.toolbar-end');
     const lastEnd = end?.lastElementChild as HTMLElement | null;
     if (lastEnd) near('툴바 끝 요소', lastEnd.getBoundingClientRect().right + parseFloat(getComputedStyle(lastEnd).marginRight), winRight, '창 여백');
-    // 위 막대 단추들은 안의 아이콘·글까지 옆 단추와 겹치지 않는다(좁은 창에서 계정 단추의 화살표가 설정 단추 위에 그려졌다)
-    const ink = [...(first && first !== end ? [first] : []), ...(end?.children ?? [])]
-      .map((e) => [e, ...e.querySelectorAll('*')].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1))
+    // 위 막대 단추들은 안의 아이콘·글까지 옆 단추와 겹치지 않는다. 열린 다운로드 목록은 단추 아래 뜨는 면이라 뺀다(좁은 창에서 계정 단추의 화살표가 설정 단추 위에 그려졌다)
+    const ink = [...(first && !first.matches('.topbar-url, .toolbar-end') ? [first] : []), ...(end?.children ?? [])]
+      .map((e) => [e, ...e.querySelectorAll('*')].filter((x) => !x.closest('#download-panel')).map((x) => x.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1))
       .filter((r) => r.length)
       .map((r) => ({ left: Math.min(...r.map((x) => x.left)), right: Math.max(...r.map((x) => x.right)) }));
     ink.slice(1).forEach((b, i) => {
@@ -118,12 +119,13 @@ async function checkAlignment(page: Page, label: string, expected: string[]) {
       const el = document.querySelector(sel);
       if (el) pair(name, el.getBoundingClientRect());
     }
-    for (const [name, sel] of [
-      ['아래 막대', '.bar-row'],
-      ['다운로드 목록', '#download-panel'],
-    ]) {
-      const el = document.querySelector(sel);
-      if (el) pair(name, inner(el));
+    // 다운로드 목록: 오른쪽 끝은 창 여백, 폭은 27.5rem과 창 안쪽 가운데 작은 쪽. 위 막대 아래에서 시작해 창 안에서 끝난다
+    const list = document.querySelector('#download-panel')?.getBoundingClientRect();
+    if (list) {
+      const w = Math.min(27.5 * parseFloat(getComputedStyle(document.documentElement).fontSize), innerWidth - 2 * edge);
+      pair('다운로드 목록', list, winRight - w, winRight, '창 여백');
+      const under = document.querySelector('header.toolbar')!.getBoundingClientRect().bottom;
+      if (list.top < under - 1 || list.bottom > innerHeight + 0.5) out.push(`다운로드 목록 위아래 ${list.top.toFixed(1)}~${list.bottom.toFixed(1)}(위 막대 ${under.toFixed(1)}, 창 ${innerHeight})`);
     }
     const win = document.querySelector('.window[data-size="wide"]');
     if (win) {
@@ -182,11 +184,14 @@ async function checkToastClearance(page: Page, label: string) {
       const b = e?.getBoundingClientRect();
       return b ? { name: (e?.textContent ?? "").trim().slice(0, 20), left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null;
     };
-    if (panel) panel.scrollTop = panel.scrollHeight;
+    // 보통은 행 묶음이, 아주 낮은 창에서는 면 전체가 스크롤된다
+    const rows = panel?.querySelector<HTMLElement>('.job-scroll');
+    const scroller = rows && getComputedStyle(rows).overflowY !== 'visible' ? rows : panel;
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
     const last = [...(panel?.querySelectorAll('article') ?? [])].at(-1);
     const buttons = [...(last?.querySelectorAll('button') ?? [])].map((b) => {
       // 4 = 링 자리
-      if (low && panel) panel.scrollTop += b.getBoundingClientRect().top - panel.getBoundingClientRect().top - 4;
+      if (low && scroller) scroller.scrollTop += b.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 4;
       return box(b)!;
     });
     return { panel: box(panel), toast: box(document.querySelector('.notice-toast')), buttons };

@@ -200,9 +200,9 @@ afterEach(() => {
   jobs.panelOpen = false;
 });
 
-/** 아래 막대를 눌러 다운로드 목록을 펼친다 */
+/** 위 막대의 단추를 눌러 다운로드 목록을 연다 */
 async function openJobs(n: number) {
-  await userEvent.click(await screen.findByRole('button', { name: t('bar.jobs', { n }) }));
+  await userEvent.click(await screen.findByRole('button', { name: new RegExp(`^${t('bar.jobs', { n })}, `) }));
 }
 
 /** 툴바 오른쪽 칸의 버튼 이름들(왼쪽부터) */
@@ -316,17 +316,19 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     return css.slice(at, css.indexOf('}', at));
   };
 
-  it('다운로드 창의 두 단추는 글보다 좁아지지 않고, 큰 글자의 낮은 창에서는 아래 막대에 [다운로드 n]만 남는다', () => {
+  it('다운로드 창의 두 단추는 글보다 좁아지지 않고, 낮은 창에서는 다운로드 목록이 통째로 스크롤된다', () => {
     const download = readFileSync(resolve(__dirname, '../../../styles/download.css'), 'utf8');
     expect(rule(download, '.download-foot > .btn')).toMatch(/min-width:\s*min-content/);
     const home = readFileSync(resolve(__dirname, '../../../styles/home.css'), 'utf8');
     const low = home.slice(home.indexOf('@media (max-height: 360px) {'));
-    expect(rule(low, ':root[data-text-scale="x-large"] .bar-row [data-action]')).toMatch(/display:\s*none/);
+    expect(rule(low, '.download-panel')).toMatch(/overflow-y:\s*auto/);
+    expect(rule(low, '.job-scroll')).toMatch(/overflow:\s*visible/);
   });
 
-  it('420보다 좁은 창에서 위 막대는 [내 파일]의 글과 계정 단추의 화살표를 그리지 않는다(단추끼리 겹쳤다)', () => {
+  it('1100보다 좁으면 [내 파일]은 아이콘만, 420보다 좁으면 계정 단추의 화살표도 없다', () => {
+    const mid = layout.slice(layout.indexOf('@media (max-width: 1099px) {'));
     const small = layout.slice(layout.indexOf('@media (max-width: 419px) {'));
-    expect(rule(small, '.topbar-nav .btn-label')).toMatch(/width:\s*var\(--icon-sm\)[^}]*overflow:\s*hidden/);
+    expect(rule(mid, '.topbar-nav .btn-label')).toMatch(/width:\s*var\(--icon-sm\)[^}]*overflow:\s*hidden/);
     expect(rule(small, '[data-account-button] .btn-label > .icon')).toMatch(/display:\s*none/);
   });
 
@@ -374,13 +376,9 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     expect(btn).toMatch(/max-width: 100%/);
   });
 
-  it('작업 목록 머리 줄은 줄을 바꾸고 제목은 낱말 가운데서 끊지 않는다("다운/로드", Y4)', () => {
+  it('다운로드 목록 머리 줄은 줄을 바꾼다(Y4)', () => {
     const css = readFileSync(resolve(__dirname, '../jobs/JobList.svelte'), 'utf8');
     expect(rule(css, '  .list-head')).toMatch(/flex-wrap: wrap/);
-    expect(rule(css, '  .list-title')).toMatch(/white-space: nowrap/);
-    // 내려간 버튼도 끝에 붙는다
-    expect(rule(css, '  .list-head')).toMatch(/justify-content: flex-end/);
-    expect(rule(css, '  .list-title')).toMatch(/margin-inline-end: auto/);
   });
 
   it('대화상자 층(.scrim)의 칸은 창 크기에 묶인다(대화상자 max-width·max-height가 창 기준)', () => {

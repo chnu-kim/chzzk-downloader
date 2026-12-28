@@ -33,7 +33,7 @@ describe('RangeSummary', () => {
       it(`T42.1·T42.2 ${label} × busy ${busy}: 값 형식·[구간 지우기] 수·변형`, () => {
         const { container } = mount(applied, d, busy);
         const value = container.querySelector('.value')!.textContent!.trim();
-        if (applied == null) expect(value).toBe(t('range.summaryWhole.label'));
+        if (applied == null) expect(value).toBe(t('files.whole'));
         else if (applied.endMs == null) expect(value).toMatch(OPEN);
         else expect(value).toMatch(CLOSED);
         // 카드 [구간 지우기]는 확정 구간이 있을 때만 하나(RE5)

@@ -1119,7 +1119,7 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
     expect(screen.queryByText('미리보기·구간')).toBeNull();
     const row = editButton().closest('.fieldrow') as HTMLElement;
     expect(row).toHaveTextContent(t('range.label'));
-    expect(row).toHaveTextContent(t('range.summaryWhole.label'));
+    expect(row).toHaveTextContent(t('files.whole'));
     expect(screen.queryByRole('button', { name: t('range.clear.label') })).toBeNull();
     expect(screen.queryByRole('textbox', { name: t('range.start') })).toBeNull();
     // 열기만으로는 요청이 없고 편집 화면도 뜨지 않는다
@@ -1195,7 +1195,7 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
     const user = await openCard();
     await openEditor(user);
     await applyEditor(user);
-    expect(editButton().closest('.fieldrow')).toHaveTextContent(t('range.summaryWhole.label'));
+    expect(editButton().closest('.fieldrow')).toHaveTextContent(t('files.whole'));
     await settle();
     await user.click(await downloadButton());
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
@@ -1255,7 +1255,7 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
     await user.click(rangeClearButton());
     expect(screen.queryByRole('button', { name: t('range.clear.label') })).toBeNull();
     expect(editButton()).toHaveFocus();
-    expect(editButton().closest('.fieldrow')).toHaveTextContent(t('range.summaryWhole.label'));
+    expect(editButton().closest('.fieldrow')).toHaveTextContent(t('files.whole'));
     expect(say).toHaveBeenCalledWith(t('range.cleared.body'));
     // T42.3: 알림 1회·확인 대화상자 0(neutral, 되돌리기 없음)
     expect(say.mock.calls.filter((c) => c[0] === t('range.cleared.body'))).toHaveLength(1);
@@ -1358,7 +1358,7 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
   it('일반 VOD 카드에는 구간 줄과 미리보기 섹션이 함께 있고, 적용한 구간으로 검사하고 받는다', async () => {
     const user = await openCard(vodResolved());
     const row = editButton().closest('.fieldrow') as HTMLElement;
-    expect(row).toHaveTextContent(t('range.summaryWhole.label'));
+    expect(row).toHaveTextContent(t('files.whole'));
     expect(row.compareDocumentPosition(sectionHead()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await setRange(user, '0:10:00', '0:20:00');
     const want = { startMs: 600_000, endMs: 1_200_000 };
@@ -1374,7 +1374,7 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
     const row = () => editButton().closest('.fieldrow') as HTMLElement;
     await user.click(screen.getAllByRole('radio')[2]);
     expect(editButton()).toBeDisabled();
-    expect(row()).toHaveTextContent(t('range.summaryWhole.label'));
+    expect(row()).toHaveTextContent(t('files.whole'));
     await waitFor(() => expect(lastCheckArg()).toMatchObject({ qualityId: 'audio' }));
     expect('range' in lastCheckArg()).toBe(false);
     await user.click(screen.getAllByRole('radio')[0]);
@@ -1952,7 +1952,7 @@ describe('최근 영상', () => {
     render(InputPanel);
     const rows = screen.getAllByRole('listitem');
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveTextContent(t('recent.meta', { kind: t('kind.liveRewind'), date: '2026. 10. 3.' }));
+    expect(rows[0]).toHaveTextContent(t('home.meta', { kind: t('kind.liveRewind'), date: '2026. 10. 3.' }));
     expect(rows[1]).toHaveTextContent(t('kind.clip'));
     expect(rows[1]).not.toHaveTextContent('·');
     // 옛 항목은 제목과 [다시 열기]뿐이다
@@ -2681,7 +2681,7 @@ describe('구간 편집 흐름(ResolveCard + RangeEditor 통합, range-editor.md
     await user.clear(urlInput());
     await user.type(urlInput(), 'https://chzzk.naver.com/video/1234567{Enter}');
     await screen.findByRole('heading', { name: /금요/ });
-    expect(editButton().closest('.fieldrow')).toHaveTextContent(t('range.summaryWhole.label'));
+    expect(editButton().closest('.fieldrow')).toHaveTextContent(t('files.whole'));
   });
 
   describe('Esc', () => {

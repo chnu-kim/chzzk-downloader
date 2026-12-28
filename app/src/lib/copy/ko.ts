@@ -1,9 +1,16 @@
-// copy deck(docs/design/system/content.md §2·§15.1). 화면 문구는 여기에만 둔다.
+// copy deck(docs/design/system/content.md §2·§15.1). 화면 문구는 여기와 조각 파일(`download`·`files`·`home`·`live`·`guide`)에만 둔다.
+// 웹뷰 밖(Rust)·E2E가 글자로 읽는 키(`notify.*`·`cli.*`·`card.download`·`auth.login`·`auth.pending.body`)는 이 파일에 둔다.
 // 해요체. `{name}` 자리는 `t(key, { name })`가 채운다. 값은 content.md §15.1의 굵은 글자 그대로다(design-copy DC10이 비교한다).
 // 같은 문구는 키 하나다(`common.*`). 숫자·날짜·크기는 `lib/format/`이 만들고 문구에는 변수만 둔다.
 // 웹뷰 밖 문구(OS 알림 `crates/shell/src/notify.rs`, 시작 실패 창 `app/src-tauri/src/lib.rs`)는 Rust 상수이고, `tauri` gate가 이 값과 비교한다.
 
-export const ko = {
+import { downloadCopy } from './download';
+import { filesCopy } from './files';
+import { guideCopy } from './guide';
+import { homeCopy } from './home';
+import { liveCopy } from './live';
+
+const base = {
   'app.title': 'VOD 클립 다운로더',
   'header.settings': '설정',
   'header.back': '뒤로',
@@ -61,7 +68,6 @@ export const ko = {
 
   'recent.title': '최근 영상',
   'recent.reopen': '다시 열기',
-  'recent.meta': '{kind} · {date}',
 
   'resolve.loading': '영상 정보를 불러오는 중',
 
@@ -120,7 +126,6 @@ export const ko = {
   'range.edit.label': '구간 편집…',
   'range.clear.label': '구간 지우기',
   'range.summary.label': '{range} · 길이 {length}',
-  'range.summaryWhole.label': '전체',
   'range.applied.body': '다운로드할 구간을 정했어요.',
   'range.appliedWhole.body': '영상 전체를 다운로드해요.',
   'range.cleared.body': '구간을 지웠어요. 영상 전체를 다운로드해요.',
@@ -136,7 +141,6 @@ export const ko = {
   'rangeEditor.timeline.title': '타임라인',
   'rangeEditor.timeline.help': '휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.',
   'rangeEditor.timeline.keys': '{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.',
-  'rangeEditor.track.video.label': '영상',
   'rangeEditor.track.audio.label': '소리',
   'rangeEditor.fit.label': '전체 보기',
   'rangeEditor.viewport.label': '보이는 범위',
@@ -659,7 +663,11 @@ export const ko = {
   'cli.paused.body': '멈췄어요. 같은 명령을 다시 실행하면 이어서 다운로드해요.',
   'cli.exists.label': '이미 있어요: {path}',
   'cli.liveUnsupported.body': '생방송은 앱에서 녹화해 주세요.',
+
+  // 채널 홈·내 파일·다운로드 창이 함께 쓰는 말
 } as const;
+
+export const ko = { ...base, ...downloadCopy, ...filesCopy, ...homeCopy, ...liveCopy, ...guideCopy } as const;
 
 export type CopyKey = keyof typeof ko;
 export type CopyVars = Record<string, string | number>;

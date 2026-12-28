@@ -47,7 +47,7 @@ export function recentSecondLine(item: Pick<RecentVodDto, 'kind' | 'date'>): str
   if (!item.kind) return null;
   const kind = kindLabel(item.kind);
   const wall = parseKstWall(item.date);
-  return wall ? t('recent.meta', { kind, date: formatDate(wall) }) : kind;
+  return wall ? t('home.meta', { kind, date: formatDate(wall) }) : kind;
 }
 
 /**

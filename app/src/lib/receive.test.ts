@@ -287,7 +287,7 @@ describe('shouldSuggestClipboard', () => {
 describe('recentSecondLine', () => {
   it('종류와 날짜 / 종류만 / 종류 없음', () => {
     expect(recentSecondLine({ kind: 'rewind', date: '2026-10-03 21:00:00' })).toBe(
-      t('recent.meta', { kind: t('kind.liveRewind'), date: '2026. 10. 3.' }),
+      t('home.meta', { kind: t('kind.liveRewind'), date: '2026. 10. 3.' }),
     );
     expect(recentSecondLine({ kind: 'clip', date: null })).toBe(t('kind.clip'));
     // 모양이 다른 날짜는 날짜 없음과 같다

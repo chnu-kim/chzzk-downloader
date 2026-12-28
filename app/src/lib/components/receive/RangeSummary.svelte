@@ -25,7 +25,7 @@
   const summary = $derived(rangeSummary(applied, durationSecs));
   const valueText = $derived(
     summary == null
-      ? t('range.summaryWhole.label')
+      ? t('files.whole')
       : summary.length == null
         ? summary.range
         : t('range.summary.label', { range: summary.range, length: summary.length }),

@@ -1021,7 +1021,7 @@
   <div class="body" class:flow={narrowNow} bind:this={bodyEl}>
     <span class="fullsheet-probe" aria-hidden="true" bind:this={probeEl}></span>
 
-  <section class="monitor" class:failed={session.phase === 'failed'} aria-label={t('rangeEditor.track.video.label')} bind:this={monitorEl}>
+  <section class="monitor" class:failed={session.phase === 'failed'} aria-label={t('home.tab.videos')} bind:this={monitorEl}>
     <!-- 영상 자리: 표지 자리+[영상 보기] | <video controls> | 실패 Notice. 크기는 monitorSize가 정한다 -->
     <div class="videobox" class:failed={session.phase === 'failed'} bind:this={videoboxEl}>
       {#if session.phase === 'idle' || session.phase === 'opening'}

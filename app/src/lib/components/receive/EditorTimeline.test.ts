@@ -91,7 +91,7 @@ describe('구조(시험 1)', () => {
     for (const el of track.querySelectorAll('.ruler, .lane, .dim, .band, .position')) {
       expect(el.closest('[aria-hidden="true"]')).not.toBeNull();
     }
-    expect(screen.getByText(t('rangeEditor.track.video.label'))).toBeInTheDocument();
+    expect(screen.getByText(t('home.tab.videos'))).toBeInTheDocument();
     expect(screen.getByText(t('rangeEditor.track.audio.label'))).toBeInTheDocument();
   });
 

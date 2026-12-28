@@ -12,6 +12,8 @@ class FakeChannel {
 }
 
 const dto: SettingsDto = {
+  guide: 'done',
+  guideTipSeen: true,
   downloadFolder: null,
   effectiveDownloadFolder: '/Movies/VOD Clip Downloader',
   useNaverCookies: false,

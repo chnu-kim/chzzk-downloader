@@ -29,7 +29,7 @@
 
 | 규칙 | 내용 | 근거 | 강제 |
 |---|---|---|---|
-| 원천 하나 | 사용자가 읽는 모든 문자열은 deck에만 있다: 앱은 `ko.ts`(문구)·`errors.ts`(오류 조합), Worker는 `copy.ts`. 컴포넌트·`lib/*.ts`·Svelte 템플릿에 한글 리터럴을 두지 않는다. 접근성 라벨 합성(§10)도 deck 키다 | brief §6.10-7, a-copy §8(`report.ts`·`duration.ts`·템플릿 합성 4곳·`jobs.ts` join이 deck 밖) | `design-lint`(`.svelte` 안 한글 리터럴 금지), `design-copy` |
+| 원천 하나 | 사용자가 읽는 모든 문자열은 deck에만 있다: 앱은 `ko.ts`(문구, 조각 파일 `download`·`files`·`home`·`live`·`guide`를 펼쳐 한 객체로 만든다)·`errors.ts`(오류 조합), Worker는 `copy.ts`. 컴포넌트·`lib/*.ts`·Svelte 템플릿에 한글 리터럴을 두지 않는다. 접근성 라벨 합성(§10)도 deck 키다 | brief §6.10-7, a-copy §8(`report.ts`·`duration.ts`·템플릿 합성 4곳·`jobs.ts` join이 deck 밖) | `design-lint`(`.svelte` 안 한글 리터럴 금지), `design-copy` |
 | 코어 원문 비노출 | `AppError.message`와 코어·셸 Rust의 `Display` 문자열은 개발자용이다(합니다체·영어 무관). 화면에는 `code`와 payload로 만든 deck 문구만 보이고, 원문은 §9의 L1 "자세히" 안에서만 보인다. `invalidInput`·`internal`도 예외가 아니다 | a-copy §1.4(합니다체 원문이 detail·시작 실패 창에 섞여 한 창 안에서 어미가 바뀐다), brief §6.10-1 | `rust`(오류 DTO 원문 분리 테스트), `frontend`(`errorCopy` 골든: title·body에 `e.message` 미포함) |
 | Rust 복제 동기화 | 웹뷰 밖 문자열(OS 알림 `sink.rs`, 시작 실패 창 `lib.rs`)은 deck을 쓸 수 없다. 같은 문장을 Rust 상수로 두고 `tauri` gate가 deck 값과 비교한다. 손으로 "함께 고친다"는 주석(ko.ts:3)은 지운다 | a-copy §8(수동 동기화 요구) | `tauri`(알림 문자열 테스트) |
 | 두 deck 공통 상수 | 앱 이름, 비공식 고지(§11), 저작권 줄, 로그인 결과 문구(취소·실패·만료)는 두 deck에서 같은 문자열이어야 한다. 루프백 뒤 앱 흐름의 브라우저 결과 문구는 셸 Rust 상수(`loopback.rs` `ReceiverPage`, 웹뷰 밖이라 deck을 쓸 수 없다)에 있다(§15.4). 다음 행동 문장은 흐름마다 다르므로(웹 흐름 "처음 화면에서…", 앱 흐름 "앱에서…") 수신기 페이지와 Worker 결과 페이지가 같아야 하는 것은 **결과를 말하는 첫 문장**(= Worker 결과 제목)뿐이다 | brief §6.10-7, a-copy §7, `app.md` 구현 중 변경 66 (라) | `design-copy`(두 deck 동일), `rust`(셸 수신기 테스트가 `ReceiverPage` 문구를 고정한다), 수신기 첫 문장 = Worker 제목은 `R3` |
@@ -92,7 +92,7 @@
 | 주소 재취득(자동) | "주소를 새로 받는 중" | 링크 갱신, 재취득, 리프레시 | README foundations §9.1 행. `받다`의 둘째 뜻이라 §16-5에 위험을 적었다 |
 | URL | **주소**: "영상 주소", "로그인 주소", [주소 복사] | 링크, URL, 경로(URL에) | a-copy §2.2(앱 `주소`·Worker `링크`). 파일 시스템 경로만 "경로" |
 | 영상 상위어 | **영상** | 동영상, 비디오, 콘텐츠, VOD(상위어로) | `A-COPY` §2.2(`최근 VOD`가 클립도 담는다) → "최근 영상". 랜딩 `<title>`도 "비공식 다시보기·클립 다운로더" |
-| 종류(배지) | **빠른 다시보기 / 일반 VOD / 클립 / 생방송**, 성인 "19"(접근 이름 "연령 제한") | 다시보기(단독), 라이브, 리플레이 | D10·D43·D63. "다시보기" 단독은 빠른 다시보기와 혼동되므로 쓰지 않는다. 방송 종류는 "생방송" 하나다(ADR-0025) |
+| 종류(배지) | **빠른 다시보기 / 일반 VOD / 클립 / 생방송**, 성인 "19"(접근 이름 "연령 제한"). 채널 목록과 다운로드 창의 메타는 **지난 방송 / 업로드한 영상** | 다시보기(단독), 라이브, 리플레이 | D10·D43·D63. "다시보기" 단독은 빠른 다시보기와 혼동되므로 쓰지 않는다. 방송 종류는 "생방송" 하나다(ADR-0025) |
 | 진행 중인 방송을 저장하는 일 | 명사 **녹화**: [녹화하기], "녹화 중", [녹화 마치기], "녹화를 마치는 중", "녹화된 내용", "녹화를 마쳤어요", [다시 녹화], [녹화 계속], "녹화됨" | 중지, 끝내기 | D63, ADR-0025, UI 개편 DC-26 ②(생방송은 처음부터 끝까지 "녹화", 생방송만 다루는 키에 "다운로드" 0 — `design-copy`). 시작 버튼은 카드의 [녹화하기]다. [다시 녹화]는 재시작으로 끝난 녹화의 다시 불러오기 라벨이고 새 녹화는 카드의 [녹화하기]로 시작한다(app.md 82). 일시정지는 생방송에 없다: 끊겨 멈춘 녹화는 "녹화 끊김"(D68, ADR-0031)이고 녹화한 부분이 남았으면 [녹화 마치기]로 마무리한다(DC-26 ④). "정지"는 위 "사용자가 멈춘 상태" 행이 이미 금지한다 |
 | 사용자가 멈춘 상태 | **일시정지**: [일시정지], "일시정지됨", "일시정지하는 중" | 멈춤, 멈추기, 중단, 정지, 스톱 | D43. a-copy §2.3 |
 | 앱이 꺼져서 멈춘 상태 | "일시정지됨"(같은 말) + 배너 "이어서 다운로드할 수 있는 영상이 {n}개 있어요" | 중단됨, 받다가 멈춘 | 사용자에게는 같은 결과(이어서 다운로드할 수 있음). a-copy §2.3. 생방송은 배너 수에서 뺀다(UI 개편 DC-26 ④) |
@@ -296,6 +296,7 @@
 | 구간 시각 입력 | `H:MM:SS`·`M:SS`·`MM:SS`(분·초 0~59, 시 0~999), 전각 콜론·앞뒤 공백 허용, 초만은 받지 않음 | 0:10:00, 10:00 | range.md §5.2 | `parseClock` | 골든 |
 | 개수 | 세 자리 쉼표, `만`·`억` 축약 금지. 문장에서는 `{n}개`, 그룹 머리·`조각 {done}/{total}`에서는 단위 없이 | 조각 1,210/5,580, 영상 3개 | brief §6.10-9, v-a11y U22(compact `1.2만` 금지) | `formatCount` | 골든, `design-copy`(`toLocaleString` 직접 호출 금지) |
 | 절대 날짜·시각 | **"2026. 10. 3. 오후 9:00"**(끝 마침표 포함, 12시간). 날짜만 "2026. 10. 3." | | D49. 국립국어원 연월일 마침표(v-a11y U27), Apple `DateFormatter` ko·ICU medium+short 동일 모양(U17·U19) | `formatDateTime`·`formatDate` | 골든 |
+| 짧은 날짜(채널 홈·내 파일) | 올해는 "12. 24.", 다른 해는 "2025. 12. 24." | 12. 24. | 채널 홈 계약 00 §3 | `formatShortDate` | `frontend` |
 | 올해·최근 | 올해는 연도 생략 "10월 3일 오후 9:00", 어제는 "어제 오후 9:00", 1분 미만 "방금", "N분 전", "N시간 전"까지. 요일 없음. `Intl.RelativeTimeFormat` 금지. **떠 있는 표기 다시 계산**(UI 개편 DC-05): 화면에 남아 있는 상대 표기(오프라인 시각·계정 마지막 확인·소유 안내 등)는 앱 공용 분 시계(`stores/clock.svelte.ts`, 분 경계 + 50ms)로 다시 계산한다. 다시 계산은 포커스 요소의 접근 이름을 바꾸지 않는다 | | D49, v-a11y U20(`현재 분`) | `formatWhen`·`formatAgo` | 골든 |
 | API 날짜(KST) | 벽시계 그대로, 시간대 변환·표기 없음 | 2026. 10. 3. 오후 9:00 방송 | brief §6.10-9 | `parseKstWall` | 골든 |
 | Worker 표의 시각 | 앱과 같은 함수. 열 제목에 `(KST)`를 붙이지 않고 표 `caption`에 "시각은 한국 시간이에요." 한 번 | | D49(Worker 관리 화면도 같은 함수), a-copy §5.2(열 6곳에 `(KST)`) | 같은 함수 | `worker` |
@@ -465,7 +466,7 @@
 | `auth.logout`·`dialog.logout.confirm` | 로그아웃 | `account.logout` **로그아웃…**(메뉴), `dialog.logout.confirm` **로그아웃** | §5.2 |
 | `url.label`(칸 위 라벨 겸 placeholder, 옛 `url.placeholder`를 합침 — 개정 21·DC11) | 치지직 VOD나 클립 주소를 붙여넣으세요 | **치지직 영상 주소** | §3.1-1, §4(VOD). 힌트·빈 상태가 "붙여넣어"를 말하므로 되풀이하지 않는다(검토 U-28) |
 | (신설) `url.pasteHint` | — | **{paste}로 붙여넣으면 바로 불러와요**(`{paste}`는 platform 표의 단축키 표기) | judgment §2.2-2 |
-| `recent.title` | 최근 VOD | **최근 영상** + 행 둘째 줄 `recent.meta` **{kind} · {date}** | §4, 검토 U-32 |
+| `recent.title` | 최근 VOD | **최근 영상** + 행 둘째 줄 `home.meta` **{kind} · {date}** | §4, 검토 U-32 |
 | `resolve.loading` | 영상 정보를 불러오는 중이에요… | **영상 정보를 불러오는 중** | §3.1-2, §6.3 |
 | `card.download` | 다운로드 | **다운로드** | D42 |
 | (신설) `quality.best` | — | **가장 좋은 화질**(늘 가장 높은 화질 행에) | §4, `patterns.md` §6.5 |
@@ -523,7 +524,7 @@
 | (신설) `range.error.order` / `range.error.beyond` | — | `range.error.order` **끝 시각이 시작 시각보다 뒤여야 해요.** / `range.error.beyond` **시작 시각이 영상 길이보다 뒤예요.** | 인라인 오류(patterns §6.1). 끝이 길이를 넘는 것은 오류가 아니다(자른다) |
 | (신설, 구간 편집 화면 RE-3) `range.edit.label` | — | `range.edit.label` **구간 편집…** | 카드 구간 줄의 진입 단추. 다른 화면을 여는 단추라 말줄임(§5.2). "편집"을 굳은 한자어 허용 목록에 더한다(§5.1). 용어집 "구간 편집" |
 | (신설, RE-3) `range.clear.label` | — | `range.clear.label` **구간 지우기** | 카드(확정값)와 편집 화면(초안)이 같은 키를 쓴다. 대상을 밝힌 "지우기"(§5.1) |
-| (신설, RE-3) `range.summary.label` / `range.summaryWhole.label` | — | `range.summary.label` **{range} · 길이 {length}** / `range.summaryWhole.label` **전체** | 카드 구간 줄 값. 라벨 "구간"은 FieldRow가 단다. `{range}`는 `range.chip` 결과. 확정값이 없으면 "전체" |
+| (신설, RE-3) `range.summary.label` / `files.whole` | — | `range.summary.label` **{range} · 길이 {length}** / `files.whole` **전체** | 카드 구간 줄 값. 라벨 "구간"은 FieldRow가 단다. `{range}`는 `range.chip` 결과. 확정값이 없으면 "전체" |
 | (신설, RE-3) `range.applied.body` / `range.appliedWhole.body` / `range.cleared.body` | — | `range.applied.body` **다운로드할 구간을 정했어요.** / `range.appliedWhole.body` **영상 전체를 다운로드해요.** / `range.cleared.body` **구간을 지웠어요. 영상 전체를 다운로드해요.** | announcer 알림(레이어가 떨어진 뒤 한 번). 적용 결과가 전체이면 둘째, 카드 [구간 지우기]는 셋째 |
 | (신설, RE-3) `rangeEditor.title` | — | `rangeEditor.title` **구간 편집** | 구간 편집 화면의 h1 |
 | (신설, RE-3) `rangeEditor.context.label` | — | `rangeEditor.context.label` **{kind} · {title}** | 부제. `{kind}`는 종류 낱말("빠른 다시보기"). 어느 영상인지 말하는 유일한 글자라 `--fg`로 쓴다 |
@@ -533,7 +534,7 @@
 | (신설, RE-3) `rangeEditor.noLength.body` | — | `rangeEditor.noLength.body` **영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.** | meta 길이를 모르고 영상이 아직 붙기 전의 한 줄 |
 | (신설, RE-4) `rangeEditor.timeline.help` | — | `rangeEditor.timeline.help` **휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.** | 타임라인 안내 줄 첫 문장. `{mod}`는 `shortcutText(os, 'zoomMod')`(macOS ⌘, 그 밖 Ctrl, DC9: 기호를 deck에 박지 않는다). 둘째 문장은 기존 `range.help`를 따로 붙인다(조각 결합이 아니라 두 문장) |
 | (신설, RE-4) `rangeEditor.timeline.keys` | — | `rangeEditor.timeline.keys` **{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.** | 안내 줄 셋째 문장(확대 키를 찾을 길). 키 글자는 `platform.ts` `EDITOR_KEYS` 상수를 자리표시로 넣고 키마다 kbd 칩 하나로 그린다(DC9, UI 개편 M15 C-47-2·DF-27: '+·-' 붙은 표기를 키마다 따로). 좁은 레이아웃에서도 숨기지 않는다 |
-| (신설, RE-4) `rangeEditor.track.video.label` / `rangeEditor.track.audio.label` | — | **영상** / **소리** | 타임라인 이름 칸(장식, `aria-hidden`) |
+| (신설, RE-4) `home.tab.videos` / `rangeEditor.track.audio.label` | — | **영상** / **소리** | 타임라인 이름 칸(장식, `aria-hidden`) |
 | (신설, RE-4) `rangeEditor.fit.label` | — | `rangeEditor.fit.label` **전체 보기** | 확대했을 때만 있는 아이콘 단추의 이름. 툴팁은 `shortcut.hint.label`로 "전체 보기(0)" |
 | (신설, RE-4) `rangeEditor.viewport.label` / `rangeEditor.viewport.value.label` | — | **보이는 범위** / **{from}부터 {to}까지** | 범위 막대(`role="scrollbar"`)의 이름과 `aria-valuetext` |
 | (신설, RE-4) `rangeEditor.offscreen.label` | — | `rangeEditor.offscreen.label` **{time} · 보이는 범위 밖** | 화면 밖 손잡이의 `aria-valuetext`. `·` 결합은 deck 문자열 하나로(DS6) |
@@ -809,6 +810,39 @@
 | `services.rs`·`manager.rs`·`commands.rs` 합니다체 | 사용자 노출 | `invalidInput` payload에 사유 코드(`emptyField`·`badChars`…)를 담고 deck이 문구를 만든다 | §2, `rust` |
 
 ---
+
+### 15.5 `ko.ts`(채널 홈에서 여러 화면이 함께 쓰는 키)
+
+| 새 키·문구 |
+|---|
+
+### 15.6 `download.ts`(다운로드 창)
+
+| 새 키·문구 |
+|---|
+
+### 15.7 `files.ts`(내 파일)
+
+| 새 키·문구 |
+|---|
+| `files.whole` **전체** |
+
+### 15.8 `home.ts`(채널 홈·막대)
+
+| 새 키·문구 |
+|---|
+| `home.tab.videos` **영상** |
+| `home.meta` **{kind} · {date}** |
+
+### 15.9 `live.ts`(생방송 탭)
+
+| 새 키·문구 |
+|---|
+
+### 15.10 `guide.ts`(처음 안내)
+
+| 새 키·문구 |
+|---|
 
 ## 16. 열린 항목([잠정]·[취향]·예외)
 

@@ -38,7 +38,7 @@ const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.
 test('구간을 골라 받으면 이름에 구간이 한 번 붙고 작업 행에 조각이 보인다', async ({ app }) => {
   const r = resolved();
   const card = await openCard(app, r);
-  await expect(card.getByText(t('range.summaryWhole.label'))).toBeVisible();
+  await expect(card.getByText(t('files.whole'))).toBeVisible();
   await setRange(app, card, '0:10:00', '0:20:00');
   await expect(card.getByText(t('range.summary.label', { range: rangeChip({ startMs: 600000, endMs: 1200000 }), length: '0:10:00' }))).toBeVisible();
   await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~0.20.00).mp4` }))).toBeVisible();
@@ -91,7 +91,7 @@ test('카드의 [구간 지우기]는 곧바로 전체로 되돌린다', async (
   await clearBtn(card).click();
   await expect(clearBtn(card)).toHaveCount(0);
   await expect(editBtn(card)).toBeFocused();
-  await expect(card.getByText(t('range.summaryWhole.label'))).toBeVisible();
+  await expect(card.getByText(t('files.whole'))).toBeVisible();
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
   await downloadBtn(card).click();
   await expect(card).toBeHidden();
@@ -115,7 +115,7 @@ test('T42.9: 카드 [구간 지우기] → 포커스 → 편집 화면 열기·�
   await app.page.keyboard.press('Escape');
   await expect(dialog(app)).toBeHidden();
   await expect(editBtn(card)).toBeFocused();
-  await expect(card.getByText(t('range.summaryWhole.label'))).toBeVisible();
+  await expect(card.getByText(t('files.whole'))).toBeVisible();
   await expect(clearBtn(card)).toHaveCount(0);
   // 지운 구간의 이름 접미사가 남지 않는다(구간 없는 이름은 "저장될 이름" 줄이 없다)
   await expect(card.getByText(/\(0\.10\.00~0\.20\.00\)/)).toHaveCount(0);

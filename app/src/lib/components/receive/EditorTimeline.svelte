@@ -529,7 +529,7 @@
   <div class="labels" aria-hidden="true">
     {#if isZoomed}<div class="label-sb"></div>{/if}
     <div class="label-ruler"></div>
-    <div class="label label-video">{t('rangeEditor.track.video.label')}</div>
+    <div class="label label-video">{t('home.tab.videos')}</div>
     <div class="label label-audio">{t('rangeEditor.track.audio.label')}</div>
   </div>
 

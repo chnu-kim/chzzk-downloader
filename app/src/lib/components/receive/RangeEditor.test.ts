@@ -2198,7 +2198,7 @@ describe('타임라인 패널(RE-4)', () => {
 
   it('모니터 영역은 "영상"이라는 이름의 영역이고 패널은 "타임라인"이다', () => {
     mount();
-    expect(screen.getByRole('region', { name: t('rangeEditor.track.video.label') })).toHaveClass('monitor');
+    expect(screen.getByRole('region', { name: t('home.tab.videos') })).toHaveClass('monitor');
     expect(screen.getByRole('region', { name: t('rangeEditor.timeline.title') })).toHaveClass('panel');
   });
 

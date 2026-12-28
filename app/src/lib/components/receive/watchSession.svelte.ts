@@ -94,6 +94,11 @@ export class WatchSession {
     });
   }
 
+  /** 손잡이를 끄는 동안(`true`)은 가장 낮은 화질로 읽어 장면이 바로 뜬다. 놓으면 스스로 고르게 돌려준다. hls.js가 아니면 할 일이 없다 */
+  scrub(on: boolean) {
+    if (this.#hls) this.#hls.currentLevel = on ? 0 : -1;
+  }
+
   async start() {
     const mine = ++this.#attempt;
     this.#close();

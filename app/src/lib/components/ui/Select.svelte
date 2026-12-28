@@ -13,8 +13,8 @@
     NameProps &
     InvalidProps & {
       value: T;
-      /** `detail`: 목록 오른쪽 끝의 흐린 글(예상 크기). 접근 이름에도 든다 */
-      options: ReadonlyArray<{ value: T; label: string; detail?: string; disabled?: boolean }>;
+      /** `detail`: 목록 오른쪽 끝의 흐린 글(예상 크기). 접근 이름에도 든다. `note`: 펼친 목록에서만 라벨 옆에 붙는 흐린 글 */
+      options: ReadonlyArray<{ value: T; label: string; note?: string; detail?: string; disabled?: boolean }>;
       /** row: 줄 전체가 단추(왼쪽 라벨, 오른쪽 값). 라벨이 보이므로 `label`을 준다 */
       variant?: SelectVariant;
       onchange?: (value: T) => void;
@@ -295,7 +295,7 @@
           data-active={i === active ? '' : undefined}
         >
           <Icon name="check" size="sm" />
-          <span>{option.label}</span>
+          <span>{option.label}{#if option.note}{' '}<span class="select-note">{option.note}</span>{/if}</span>
           {#if option.detail}{' '}<span class="select-detail num">{option.detail}</span>{/if}
         </div>
       {/each}
@@ -342,6 +342,7 @@
     color: var(--fg-disabled);
   }
   .select-detail {
+    white-space: nowrap;
     margin-inline-start: auto;
     padding-inline-start: var(--space-12);
     color: var(--fg-muted);

@@ -375,9 +375,9 @@ describe("/privacy", () => {
     expect(between('id="summary"', '<h2 id="collect">')).toContain(`앱 오류 기록은 ${num(CRASH_KEEP_DAYS)}일입니다.`);
     // 바뀐 점 첫 행 = 이번 시행일, 앞 판은 끝난 날까지의 범위(D2)
     const history = t.slice(t.indexOf('<h3 id="history">'));
-    expect(history.indexOf("2027. 2. 1.부터")).toBeGreaterThan(0);
-    expect(history.indexOf("2027. 2. 1.부터")).toBeLessThan(history.indexOf("2026. 12. 24.~2027. 1. 31."));
-    expect(history).toContain("수집 항목이 늘어 시행일 30일 전부터 게시합니다.");
+    expect(history.indexOf("2026. 12. 30.부터")).toBeGreaterThan(0);
+    expect(history.indexOf("2026. 12. 30.부터")).toBeLessThan(history.indexOf("2026. 12. 24.~2026. 12. 29."));
+    expect(history).toContain("시행일을 2026. 12. 30.로 앞당겼습니다.");
   });
 
   it("삭제 요청 뒤 남는 것은 약관·처리방침·계정 문서·확인 판이 같은 사실이다: 이름은 남지 않고 채널 ID는 차단·끊긴 로그인·관리 기록에 남는다(사이트 개편 5회차 erase-only-block-record-claim)", () => {
@@ -489,9 +489,9 @@ describe("/privacy", () => {
   it("시행일은 time datetime이고 바뀐 점으로 가는 링크가 같은 줄에 있다", async () => {
     const t = await page();
     const privacy = LEGAL.find((p) => p.slug === "privacy");
-    // 앱 오류 기록으로 수집 항목이 늘어 제16조대로 시행일 30일 전부터 게시하는 판이다(UI 개편 F2-M2 리뷰 D2, worker.md 구현 중 변경 126)
-    expect(privacy?.effective).toBe("2027-02-01");
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2027-02-01">2027. 2. 1.</time> · <a href="#history">바뀐 점</a></p>`);
+    // 앱 오류 기록으로 수집 항목이 늘어 시행일을 2026-12-30으로 앞당긴 판이다(UI 개편 F2-M2 리뷰 D2, worker.md 구현 중 변경 126)
+    expect(privacy?.effective).toBe("2026-12-30");
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-30">2026. 12. 30.</time> · <a href="#history">바뀐 점</a></p>`);
     expect(count(t, /<h3 id="history">/g)).toBe(1);
   });
 
@@ -545,7 +545,7 @@ describe("/privacy/:version(처리방침 이전 판, 이슈 #338)", () => {
   });
 
   it("지금 판 시행 전에도 이전 판에는 예정 변경 안내가 없다", async () => {
-    vi.setSystemTime(Date.parse("2027-01-15T00:00:00+09:00"));
+    vi.setSystemTime(Date.parse("2026-12-28T00:00:00+09:00"));
     expect(await (await new Browser().get("/privacy")).text()).toContain('id="legal-change-body"');
     for (const p of LEGAL_PRIOR_PATHS) expect(await (await new Browser().get(p)).text(), p).not.toContain('id="legal-change-body"');
   });
@@ -570,7 +570,7 @@ describe("/privacy/:version(처리방침 이전 판, 이슈 #338)", () => {
   });
 
   it("모르는 판은 HTML 404(값을 본문에 다시 쓰지 않는다), 끝 빗금은 정규 주소로 301", async () => {
-    for (const p of ["/privacy/2026-12-18", "/privacy/2027-02-01", "/privacy/x"]) {
+    for (const p of ["/privacy/2026-12-18", "/privacy/2026-12-30", "/privacy/x"]) {
       const res = await new Browser().get(p);
       expect([p, res.status]).toEqual([p, 404]);
       if (p !== "/privacy/x") expect(await res.text()).not.toContain(p.slice("/privacy/".length));
@@ -583,7 +583,7 @@ describe("/privacy/:version(처리방침 이전 판, 이슈 #338)", () => {
 describe("/terms", () => {
   it("이용약관: 시행일 time, 요약 상자, 제1조부터 제21조와 부칙, 목차", async () => {
     const t = await (await new Browser().get("/terms")).text();
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2027-02-01">2027. 2. 1.</time> · <a href="#history">바뀐 점</a></p>`);
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-30">2026. 12. 30.</time> · <a href="#history">바뀐 점</a></p>`);
     // 약관에도 바뀐 점(시행일·주요 내용) 절이 있다: 제4조의 게시 자리(legal-change-notice-channel-inadequate, 4회차)
     expect(t).toContain(`<h3 id="history">바뀐 점</h3>`);
     // 용어는 화면과 같은 ‘사용 허가’ 하나다(term-iyong-vs-sayong-heoga), 화면 아래 글자는 ‘메뉴’가 아니다(terms-link-called-menu)
@@ -599,7 +599,7 @@ describe("/terms", () => {
     }
     expect(t).toContain('<h2 id="addenda">부칙</h2>');
     // 날짜는 D49 형식이다(사이트 개편 5회차 legal-date-format-mixed)
-    expect(t).toContain("이 약관은 2027. 2. 1.부터 시행합니다.");
+    expect(t).toContain("이 약관은 2026. 12. 30.부터 시행합니다.");
     expect(t).not.toMatch(/\d{4}년 \d{1,2}월 \d{1,2}일/);
   });
 

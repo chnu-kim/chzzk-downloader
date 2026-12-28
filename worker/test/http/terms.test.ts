@@ -45,7 +45,7 @@ describe("웹", () => {
     expect([cb.status, cb.headers.get("Location"), cb.headers.getSetCookie()]).toEqual([303, "/auth/terms", []]);
     const p = await page(b);
     expect([p.res.status, p.res.headers.get("Cache-Control"), h1Of(p.t)]).toEqual([200, "no-store", COPY.termsPage.title.new]);
-    expect(p.version).toBe("2027-02-01");
+    expect(p.version).toBe("2026-12-30");
     const ok = await post(b, { flow: p.flow, version: p.version, age: "yes", terms: "yes", choice: "agree" });
     expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/me"]);
     expect(b.jar.has("cdl_s")).toBe(true);

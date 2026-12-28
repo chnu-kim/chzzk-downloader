@@ -66,15 +66,16 @@ export const CONTACT_LINE: SafeHtml = html`<p class="status-contact">${COPY.cont
 /**
  * 상태 판(ADR-0046). links는 상황별 다음 할 일(0~2개)이고 [처음으로]가 늘 끝에 붙는다(home: false면 빼고 links만).
  * actions는 독립 버튼 묶음(폼·버튼 모양 링크)이고, after는 버튼 바로 뒤에 읽혀야 하는 문단이다(초대의 다른 계정 길).
+ * auth는 로그인·약관 동의의 좁은 판이다(ADR-0901): 가운데 정렬, 전폭 버튼, 바닥글과 겹치는 문의 줄 없음
  * tail은 링크 뒤·문의 줄 앞의 보조 영역이다(편집자 완료의 되돌리기처럼 다음 할 일보다 뒤에 와야 하는 동작)
  */
-export function statusCard(o: { head: SafeHtml; body: SafeHtml; actions?: SafeHtml; after?: SafeHtml; links?: readonly StatusLink[]; home?: boolean; tail?: SafeHtml }): SafeHtml {
+export function statusCard(o: { head: SafeHtml; body: SafeHtml; actions?: SafeHtml; after?: SafeHtml; links?: readonly StatusLink[]; home?: boolean; tail?: SafeHtml; auth?: boolean }): SafeHtml {
   const links = [...(o.links ?? []), ...(o.home === false ? [] : [HOME])];
   const actions = o.actions === undefined ? "" : html`<div class="actions">${o.actions}</div>`;
   const nav = links.length === 0 ? "" : html`<ul class="status-links">${links.map((l) => html`<li><a href="${l.href}">${l.label}</a></li>`)}</ul>`;
   const inner = html`${o.head}${o.body}${actions}${o.after ?? ""}${nav}${o.tail ?? ""}`;
-  const contact = String(inner).includes(MAIL_DRAFT_MARK) ? "" : CONTACT_LINE;
-  return html`<div class="status-card">${inner}${contact}</div>`;
+  const contact = o.auth === true || String(inner).includes(MAIL_DRAFT_MARK) ? "" : CONTACT_LINE;
+  return html`<div class="status-card${o.auth === true ? " auth-card" : ""}">${inner}${contact}</div>`;
 }
 
 export interface NoticeOpts {
@@ -181,12 +182,11 @@ export const privacyLink = (): SafeHtml => html`<p class="meta privacy-link"><a 
  * 폼에 action 속성이 없어(현재 주소로 POST) handle이 본문에 나오지 않는다. [계속]이 이 페이지의 유일한 채움 버튼이다
  */
 export function loginConfirmPage(config: Config, now: number): Response {
-  const s = COPY.loginSteps;
   const head = html`<h1>${COPY.loginTitle}</h1>`;
-  // 흐름 화면은 다른 곳으로 새는 링크를 두지 않는다(머리글도 도움말 하나, spec-ia §2.1): 링크 묶음 없이 문의 줄만
-  const body = html`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>${notice({ tone: "warning", body: COPY.loginWarning, role: "none" })}${loginTerms(now)}`;
+  // 흐름 화면은 다른 곳으로 새는 링크를 두지 않는다(머리글도 도움말 하나, spec-ia §2.1): 링크 묶음도 문의 줄도 없다(문의 메일은 바닥글에 있다)
+  const body = html`<p class="auth-lead">${COPY.loginWarning}</p>${loginTerms(now)}`;
   const actions = html`<form method="post"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginContinue}</button></form>`;
-  return htmlPage(config, 200, COPY.loginTitle, statusCard({ head, body, actions, after: privacyLink(), home: false }), {
+  return htmlPage(config, 200, COPY.loginTitle, statusCard({ head, body, actions, after: privacyLink(), home: false, auth: true }), {
     shell: "status",
     nav: { kind: "auth" },
     loopbackFormAction: true,
@@ -204,8 +204,8 @@ export const TERMS_PATH = "/auth/terms";
 export function termsPage(config: Config, v: TermsView, now: number, answered?: { readonly age: boolean; readonly terms: boolean }): Response {
   const c = COPY.termsPage;
   const s = termsState(now);
-  const again = v.kind === "again" && s.change !== null ? html`<p>${s.change} <a href="/terms#history">${COPY.legalChange.link(COPY.termsTitle)}</a></p>` : "";
-  const invite = v.inviteOwnerName === null ? "" : html`<p>${c.invite(v.inviteOwnerName)}</p>`;
+  const again = v.kind === "again" && s.change !== null ? html`<p class="auth-note">${s.change} <a href="/terms#history">${COPY.legalChange.link(COPY.termsTitle)}</a></p>` : "";
+  const invite = v.inviteOwnerName === null ? "" : html`<p class="auth-note">${c.invite(v.inviteOwnerName)}</p>`;
   const body = html`<p>${c.lead[v.kind](v.channelName)}</p>${again}${invite}`;
   const check = (id: "age" | "terms", after: SafeHtml | "" = ""): SafeHtml =>
     html`<div class="terms-check"><label class="checkbox"><input type="checkbox" id="terms-${id}" name="${id}" value="yes" required${answered?.[id] === true ? html` checked` : ""}><span>${c[id]}</span></label>${after}</div>`;
@@ -222,7 +222,7 @@ export function termsPage(config: Config, v: TermsView, now: number, answered?: 
           c.erase.title,
           html`<p>${c.erase.body}</p>${eraseCodeSummary(v.erase.code)}${mailDraftAction(md.eraseButton, mailDraftHref(md.eraseSubject, [[md.channelName, v.channelName], [COPY.channelIdLabel, v.erase.channelId], [COPY.meDelete.codeLabel, v.erase.code.code]]))}`,
         );
-  return htmlPage(config, missing.length === 0 ? 200 : 400, title, statusCard({ head: html`${missing.length === 0 ? "" : errorSummary(missing)}<h1>${title}</h1>`, body: html`${body}${form}`, after: html`${privacyLink()}${erase ?? ""}`, home: false }), {
+  return htmlPage(config, missing.length === 0 ? 200 : 400, title, statusCard({ head: html`${missing.length === 0 ? "" : errorSummary(missing)}<h1>${title}</h1>`, body: html`${body}${form}`, after: html`${privacyLink()}${erase ?? ""}`, home: false, auth: true }), {
     shell: "status",
     nav: { kind: "auth" },
     loopbackFormAction: true,

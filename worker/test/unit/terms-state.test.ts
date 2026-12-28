@@ -7,11 +7,11 @@ const at = (iso: string): number => Date.parse(iso);
 const page = (o: Partial<MdPage>): MdPage => ({ slug: "terms", title: "t", summary: null, updated: null, effective: "2027-02-01", related: [], blocks: [], ...o });
 
 describe("termsState", () => {
-  it("실제 원천: 2027-02-01 한국 시간 0시 정각에 켜진다", () => {
-    expect(termsState(at("2027-01-31T23:59:59.999+09:00"))).toEqual({ version: "2026-12-24", gate: null, change: null });
-    const on = termsState(at("2027-02-01T00:00:00+09:00"));
-    expect(on.version).toBe("2027-02-01");
-    expect(on.gate).toEqual({ version: "2027-02-01", required: "2027-02-01" });
+  it("실제 원천: 2026-12-30 한국 시간 0시 정각에 켜진다", () => {
+    expect(termsState(at("2026-12-29T23:59:59.999+09:00"))).toEqual({ version: "2026-12-24", gate: null, change: null });
+    const on = termsState(at("2026-12-30T00:00:00+09:00"));
+    expect(on.version).toBe("2026-12-30");
+    expect(on.gate).toEqual({ version: "2026-12-30", required: "2026-12-30" });
     expect(on.change).not.toBeNull();
   });
 

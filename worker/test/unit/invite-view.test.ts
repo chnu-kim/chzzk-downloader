@@ -13,8 +13,8 @@ const NAV = { kind: "member", channelName: "합성 편집자", isAdmin: false } 
 const MAC: EntryContext = { kind: "desktop", os: "mac", inApp: null };
 const PHONE: EntryContext = { kind: "phone", os: null, inApp: null };
 const KAKAO: EntryContext = { kind: "phone", os: null, inApp: "kakao" };
-/** 이용약관 동의 화면 시행일(2027-02-01) 전 */
-const BEFORE = Date.UTC(2027, 0, 15);
+/** 이용약관 동의 화면 시행일(2026-12-30) 전 */
+const BEFORE = Date.UTC(2026, 11, 28);
 const EVIL = "<script>alert(1)</script>\"'&합성";
 
 const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;

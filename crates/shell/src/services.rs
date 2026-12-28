@@ -974,7 +974,14 @@ where
         && !matches!(content, ContentRef::Live { .. })
         && !req.quality_label.trim().is_empty();
     let label = keep.then(|| req.quality_label.clone());
-    let facts = settings.facts_of(&content);
+    let mut facts = settings.facts_of(&content);
+    if let (ContentRef::Live { .. }, Some(want)) = (&content, req.live_id) {
+        // 화면에서 본 방송이 끝나고 다른 방송이 켜졌다
+        if facts.live_id.is_some_and(|now| now != want) {
+            return Err(AppError::from(chzzk_core::Error::NotLive));
+        }
+        facts.live_id = Some(want);
+    }
     let job = manager.enqueue_with(req, &settings.job_defaults(), facts)?;
     if let Some(label) = label
         && let Err(e) = settings.record_enqueued(&label)

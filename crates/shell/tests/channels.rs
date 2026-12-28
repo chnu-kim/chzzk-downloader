@@ -544,6 +544,7 @@ fn enqueue_body(content: ContentRef, kind: PlaybackKind, quality: &str) -> Enque
         content_date: None,
         range: None,
         save_chat: false,
+        live_id: None,
     }
 }
 

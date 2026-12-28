@@ -4,6 +4,7 @@
 mod common;
 
 use chzzk_core::{ClientConfig, Endpoints};
+use chzzk_shell::ErrorCode;
 use chzzk_shell::dto::JobStatus;
 use chzzk_shell::manager::MAX_LIVE;
 use chzzk_shell::ownership::OwnershipGate;
@@ -31,12 +32,9 @@ async fn live_server() -> MockServer {
     server
 }
 
-#[tokio::test]
-async fn waiting_recording_keeps_the_broadcast_of_its_card() {
-    let server = live_server().await;
-    let h = Harness::new(1);
+fn service(h: &Harness, server: &MockServer) -> SettingsService {
     let base = Url::parse(&server.uri()).unwrap();
-    let svc = SettingsService::open(
+    SettingsService::open(
         &AppPaths::new(
             h.dir.path().join("config"),
             h.dir.path().join("data"),
@@ -54,7 +52,42 @@ async fn waiting_recording_keeps_the_broadcast_of_its_card() {
         },
         None,
     )
-    .unwrap();
+    .unwrap()
+}
+
+/// 방송 상태를 본 뒤 [녹화하기]를 눌러 조회하는 사이 다른 방송이 켜졌으면 받지 않는다. 본 방송이면 그 번호를 들고 간다.
+#[tokio::test]
+async fn only_the_broadcast_on_screen_is_recorded() {
+    let server = live_server().await;
+    let h = Harness::new(1);
+    let svc = service(&h, &server);
+    let gate = OwnershipGate::disabled();
+    let asks = |name: &str, live_id| chzzk_shell::dto::EnqueueRequest {
+        live_id: Some(live_id),
+        ..live_request(name)
+    };
+    svc.resolve(&live_request("a").url, &gate).await.unwrap();
+    let e = enqueue(&svc, &gate, &h.mgr, asks("a", LIVE_ID - 1))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotLive);
+    assert!(h.mgr.list().is_empty());
+    let job = enqueue(&svc, &gate, &h.mgr, asks("a", LIVE_ID))
+        .await
+        .unwrap();
+    assert_eq!(job.live_id, Some(LIVE_ID));
+
+    // 조회 결과를 모르면 시작할 때 코어가 견주도록 본 번호를 싣는다
+    let fresh = service(&h, &server);
+    let job = enqueue(&fresh, &gate, &h.mgr, asks("b", 5)).await.unwrap();
+    assert_eq!(job.live_id, Some(5));
+}
+
+#[tokio::test]
+async fn waiting_recording_keeps_the_broadcast_of_its_card() {
+    let server = live_server().await;
+    let h = Harness::new(1);
+    let svc = service(&h, &server);
     let gate = OwnershipGate::disabled();
 
     // 자리를 다 채운다. 조회 없이 추가한 작업에는 방송 번호가 없다

@@ -276,6 +276,7 @@ fn request(folder: &Path, name: &str, channel_id: Option<&str>) -> EnqueueReques
         content_date: None,
         range: None,
         save_chat: false,
+        live_id: None,
     }
 }
 

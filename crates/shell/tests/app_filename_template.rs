@@ -178,6 +178,7 @@ async fn existing_job_output_survives_template_change() {
             content_date: None,
             range: None,
             save_chat: false,
+            live_id: None,
         })
         .await
         .unwrap();
@@ -248,6 +249,7 @@ async fn suggested_name_is_the_saved_name() {
             content_date: None,
             range: None,
             save_chat: false,
+            live_id: None,
         })
         .await
         .unwrap();

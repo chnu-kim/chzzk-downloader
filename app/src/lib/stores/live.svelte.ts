@@ -148,7 +148,10 @@ export class LiveStore {
    */
   async record(): Promise<void> {
     const channelId = channels.current?.channelId;
-    if (this.starting || !channelId || (this.now.kind !== 'on' && this.now.kind !== 'full')) return;
+    const seen = this.now;
+    if (this.starting || !channelId || (seen.kind !== 'on' && seen.kind !== 'full')) return;
+    // 누른 순간 보이던 방송이다. 조회하는 사이 다른 방송이 켜졌으면 셸이 `notLive`로 거절한다
+    const { liveId } = seen.live;
     this.starting = true;
     this.startError = null;
     const sent = settings.cookiesEnabled;
@@ -156,7 +159,7 @@ export class LiveStore {
       const r = await api.resolve(contentUrl({ kind: 'live', channelId }));
       const q = r.qualities[r.defaultQualityIndex] ?? r.qualities[0];
       const check = await api.checkOutput({ folder: null, fileName: r.suggestedFileName, content: r.content, qualityId: q.id, expectedKind: r.playbackKind });
-      this.#added = (await api.enqueue(buildEnqueueRequest(r, q, null, check, DEFAULT_CHOICES))).id;
+      this.#added = (await api.enqueue({ ...buildEnqueueRequest(r, q, null, check, DEFAULT_CHOICES), liveId })).id;
       announcer.say(t('card.added'));
       void settings.refresh(); // 최근 영상·마지막 화질이 바뀌었다
     } catch (e) {
@@ -164,8 +167,10 @@ export class LiveStore {
       const error = e as AppError;
       // 누르는 사이 방송이 끝났다: 다시 물은 상태가 답이다. 그래도 방송 중이면 말없이 끝나지 않게 적는다
       if (error.code === 'notLive') await this.#askAgain();
-      const { kind } = this.now;
-      if (channelId !== channels.current?.channelId || this.starting || (kind !== 'on' && kind !== 'full')) return;
+      const { now } = this;
+      if (channelId !== channels.current?.channelId || this.starting || (now.kind !== 'on' && now.kind !== 'full')) return;
+      // 다른 방송이 켜져 있다: '방송 중이 아니에요'는 틀린 말이라 새 방송을 읽고, 녹화할지는 다시 누르게 한다
+      if (error.code === 'notLive' && now.live.liveId !== liveId) return this.announceNow();
       this.startErrorSent = sent;
       this.startError = error;
     }

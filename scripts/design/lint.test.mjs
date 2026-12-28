@@ -756,12 +756,12 @@ test('저장소: forced 오류 칸 보정(DL11) 허용 항목은 저장소의 �
   const { loadAllow, ROOT: ALLOW_ROOT } = await import('./allow.mjs');
   // 항목 하나가 같은 글자의 여러 줄을 덮는 것은 gate 설계다(allow.test.mjs). 이 세 항목은 이유가 "그 한 자리"라
   // 같은 1px 보정이 다른 규칙에 생기면 항목이 조용히 덮지 않고 이 시험이 실패한다
-  const entries = loadAllow(ALLOW_ROOT).filter((e) => e.rule === 'DL11' && e.file === 'design/ui.css');
+  const entries = loadAllow(ALLOW_ROOT).filter((e) => e.rule === 'DL11');
   assert.equal(entries.length, 3);
-  const vs = check(ALLOW_ROOT).filter((v) => v.rule === 'DL11' && v.file === 'design/ui.css');
+  const vs = check(ALLOW_ROOT).filter((v) => v.rule === 'DL11');
   for (const e of entries) {
     const re = new RegExp(e.pattern, 'u');
-    const hits = vs.filter((v) => re.test(v.text ?? ''));
+    const hits = vs.filter((v) => v.file === e.file && re.test(v.text ?? ''));
     assert.equal(hits.length, 1, `${e.pattern}: ${hits.map((v) => v.line).join(',')}`);
   }
 });

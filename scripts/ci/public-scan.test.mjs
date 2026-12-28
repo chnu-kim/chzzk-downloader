@@ -26,6 +26,8 @@ import {
   PRIVATE_COMMITS_PATH,
   pngParts,
   scanBuffer,
+  shardOf,
+  shardVerdict,
   scanText,
   webpZeroed,
 } from './public-scan.mjs';
@@ -1148,4 +1150,33 @@ test('chunkBySize: 이력 blob을 합계 상한으로 나누되 하나도 빠뜨
   assert.deepEqual(chunks, [['a', 'b'], ['c'], ['d'], ['e', 'f']]);
   assert.deepEqual(chunks.flat(), entries.map(([sha]) => sha));
   assert.deepEqual(chunkBySize([], 10), []);
+});
+
+test('shardOf: 조각을 모으면 빠지거나 겹치는 blob이 없다', () => {
+  const entries = Array.from({ length: 23 }, (_, i) => [`sha${i}`, (i * 7) % 11]);
+  const parts = [0, 1, 2, 3].map((i) => shardOf(entries, { i, n: 4 }));
+  assert.deepEqual(parts.flat().sort(), entries.map(([s]) => s).sort());
+  assert.ok(parts.every((p) => p.length >= 5));
+});
+
+test('shardVerdict: 끝내지 못한 조각이 하나라도 있으면 2, 발견이 있으면 1', () => {
+  assert.equal(shardVerdict([0, 0, 0, 0]), 0);
+  assert.equal(shardVerdict([0, 1, 0, 0]), 1);
+  for (const bad of [[0, null, 0, 0], [1, 2, 0, 0], [0, 0, 134, 0], []]) assert.equal(shardVerdict(bad), 2);
+});
+
+test('--shard: 조각마다 다른 파일을 보고 합치면 모두 잡는다, 이력 검사 밖에서는 거부한다', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ps-shard-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...a) => assert.equal(spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd: dir }).status, 0, a.join(' '));
+  git('init', '-q');
+  for (let i = 0; i < 6; i++) writeFileSync(join(dir, `f${i}.txt`), `${'0123456789abcdef'.repeat(2).slice(i)}${'0'.repeat(i)}\n`);
+  git('add', '-A');
+  git('commit', '-qm', 'test: 표본');
+  const hits = (...a) => scan(dir, ...a).stdout.toString().split('\n').filter((l) => l.includes('.txt@')).sort();
+  const parts = [0, 1, 2, 3].map((i) => hits('--all-history', '--shard', `${i}/4`));
+  assert.equal(parts.flat().length, 6);
+  assert.deepEqual(parts.flat().sort(), hits('--all-history'));
+  assert.equal(scan(dir, '--shard', '0/4').status, 2);
+  assert.equal(scan(dir, '--all-history', '--shard', '4/4').status, 2);
 });

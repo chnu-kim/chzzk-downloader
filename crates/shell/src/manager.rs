@@ -2140,6 +2140,14 @@ impl<B: Backend> Inner<B> {
                 };
             }
         }
+        // 녹화는 이어받지 않는다: 다음 실행은 받은 만큼 마무리하거나 처음부터 새로 녹화한다. 앞선 실행의 진행률이 남으면 화면이
+        // 마무리를 '녹화 중'으로, 시작 시각이 남으면 새 녹화를 마무리로 읽는다(생방송 탭, app.md 992)
+        if matches!(r.content, ContentRef::Live { .. }) {
+            job.last_progress = None;
+            if r.partial_bytes.is_none() {
+                r.recording_started_at = None;
+            }
+        }
         r.set_status(JobStatus::Queued, 0);
         // 놓친 예약의 [이어받기]는 예약을 지우고 받는다(f7 DC-F7.7). 다시 줄 세운 작업은 판정을 마쳤다(`resume_job`의 admit)
         r.scheduled_at = None;

@@ -303,6 +303,8 @@ function actionOf(file, usage) {
     const open = text.lastIndexOf('{', usage.index);
     const close = text.indexOf('}', usage.index);
     win = open >= 0 && close > open ? text.slice(open, close) : '';
+    // 상태 배지다: 아이콘은 동작이 아니라 상태를 그린다
+    if (/\btone:/.test(win) && !/\bonclick\b/.test(win)) return null;
   } else if (start < 0) {
     return null;
   } else {

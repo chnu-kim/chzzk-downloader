@@ -227,6 +227,16 @@ test('DI4: 이름의 틀(‘제목’ {action})은 동작 이름이 아니라 �
   assert.ok(has(run(files('폴더 열기')), 'DI4', 'folder'));
 });
 
+test('DI4: 상태 배지({ tone, icon, label })는 동작이 아니라 세지 않는다. 누르는 것(onclick)은 센다', () => {
+  const badge = (key, more = '') => `<script>const b = { tone: 'problem', icon: 'eye', label: t('${key}')${more} };</script>\n`;
+  const files = (more) => ({
+    'app/src/lib/components/a/A.svelte': badge('action.cancel', more),
+    'app/src/lib/components/a/B.svelte': badge('common.close', more),
+  });
+  assert.ok(!has(run(files('')), 'DI4'));
+  assert.ok(has(run(files(', onclick: go')), 'DI4', 'eye'));
+});
+
 // DI5 -----------------------------------------------------------------------
 
 test('DI5: <Icon size>는 sm·md만, 숫자·lg는 위반', () => {

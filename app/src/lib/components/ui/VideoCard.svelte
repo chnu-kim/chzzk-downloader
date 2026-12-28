@@ -242,10 +242,6 @@
     position: relative;
     display: flex;
   }
-  /* 누를 자리는 28이고 줄 사이는 24다: 카드가 필요 이상 길어지지 않게 */
-  .note {
-    margin-block: calc(0px - var(--space-4));
-  }
   .extra {
     margin-block-start: var(--space-4);
   }
@@ -253,17 +249,19 @@
     display: flex;
     align-items: center;
     gap: var(--space-6);
-    min-height: var(--control-h);
     color: var(--fg);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
   }
+  /* 누를 자리는 28이고 줄 사이는 24다: 카드가 필요 이상 길어지지 않게. 글만 있는 줄은 제 높이다 */
   .note-button {
+    min-height: var(--control-h);
+    margin-block: calc(0px - var(--space-4));
     margin-inline-start: calc(0px - var(--space-8));
     padding: 0 var(--space-8);
     border: 0;
     border-radius: var(--radius-control);
     background: transparent;
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
     text-align: start;
   }
   /* 화살표 상자의 빈자리만큼 글에 붙인다 */

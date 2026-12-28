@@ -14,6 +14,7 @@
   import FieldsSection from './sections/FieldsSection.svelte';
   import IconButtonsSection from './sections/IconButtonsSection.svelte';
   import IconsSection from './sections/IconsSection.svelte';
+  import LiveSection from './sections/LiveSection.svelte';
   import MenuSection from './sections/MenuSection.svelte';
   import NoticeSection from './sections/NoticeSection.svelte';
   import RadioSection from './sections/RadioSection.svelte';
@@ -44,6 +45,7 @@
   <ToolbarSection />
   <ChoicesSection />
   <CardsSection />
+  <LiveSection />
   <WindowSection />
   <IconsSection />
 </main>

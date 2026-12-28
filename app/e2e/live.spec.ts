@@ -1,10 +1,12 @@
 // 생방송 녹화(ADR-0025): 주소 → 카드(생방송 배지·안내, 크기 예상 없음) → [녹화하기] → 녹화 중(막대 없이 글자만) → [녹화 마치기] → 완료.
 // 가짜 백엔드는 시간을 쓰지 않으므로 녹화 진행은 테스트가 window.__e2e로 일으킨다. 화면 글자는 e2e/copy.ts에서 가져온다.
-import { liveResolved } from '../src/test/fixtures';
-import { err, job } from '../src/test/jobFixtures';
-import { errorCopy, formatFileSize, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS, t, tRegex } from './copy';
-import { expect, test } from './fixtures';
+import type { ChannelLiveDto, JobDto, LibraryRecordDto } from '../src/lib/bindings';
+import { libraryRecord, liveResolved } from '../src/test/fixtures';
+import { err, job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, signedInAs } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
+import { errorCopy, formatFileSize, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS, t, tRegex, type CopyKey } from './copy';
+import { expect, openJobs, test, type App } from './fixtures';
+import type { Scenario } from './mock/backend';
 
 const GB = 1024 ** 3;
 
@@ -34,6 +36,7 @@ test('생방송 주소를 불러와 녹화하고 [녹화 마치기]로 마친다
   expect(enq[0].req.expectedKind).toBe('live');
 
   // 녹화 중: 막대·퍼센트·남은 시간 없이 상태 줄 글자만. 일시정지는 없고 [녹화 마치기]가 있다
+  await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await app.ctl((c, gb) => c.liveProgress(1, 3 * gb, 3725), GB);
   await expect(item).toContainText(tRegex('job.live.running'));
@@ -79,6 +82,7 @@ test('방송이 다시 시작되어 끝난 녹화는 [다시 녹화]로 그 주�
   await card.getByRole('button', { name: t('card.live.start') }).click();
   await expect(card).toBeHidden();
 
+  await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await app.ctl((c, gb) => c.liveProgress(1, 3 * gb, 3725), GB);
   await expect(item).toContainText(tRegex('job.live.running'));
@@ -108,6 +112,7 @@ test('T26.8: 방송이 끝난 뒤 멈춘 녹화는 끊김으로 보이고 [녹�
     partialBytes: 3 * GB,
   });
   await app.open({ jobs: [j], resolve: { [r.url]: r } });
+  await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   // 생방송에는 일시정지가 없다: "일시정지됨"이 아니라 "녹화 끊김"이다
   await expect(item).toContainText(tRegex('job.live.interruptedBytes'));
@@ -145,6 +150,7 @@ test('방송 중이 아니라 실패한 녹화는 [다시 시도] 대신 [다시
     error: err('notLive'),
   });
   await app.open({ jobs: [j], resolve: { [r.url]: r } });
+  await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await expect(item.getByRole('button', { name: t('action.recordAgain') })).toBeVisible();
   await expect(item.getByRole('button', { name: t('action.retry') })).toHaveCount(0);
@@ -169,6 +175,7 @@ test('T26.10: 녹화한 부분 없이 끊긴 녹화는 [다시 녹화]이고 본
     partialBytes: null,
   });
   await app.open({ jobs: [j], resolve: { [r.url]: r } });
+  await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await expect(item).toContainText(t('job.live.interrupted'));
   // 상태 줄 아래 본문 줄 하나: 녹화한 부분이 없다는 것과 [다시 녹화]가 새 녹화를 시작한다는 것(DC-26 ⑤, DF-X10)
@@ -189,6 +196,7 @@ test('M20 리뷰 D2: 녹화 행의 연결 대기·회복 줄은 녹화 낱말이
   const { page } = app;
   await page.clock.install({ time: new Date('2026-03-01T00:00:00+09:00') });
   await app.open({ jobs: [job(1, { title: '끊기는 녹화', kind: 'live', playbackKind: 'live', status: 'running' })] });
+  await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName('끊기는 녹화') });
   await app.ctl((c, gb) => c.liveProgress(1, 3 * gb, 3725), GB);
   await app.ctl((c, gb) => c.progress(1, 3 * gb, 0, 'waitingNetwork'), GB);
@@ -212,6 +220,7 @@ test('녹화 중인 작업을 취소하면 녹화한 부분이 지워진다고 �
   await page.getByRole('button', { name: t('common.load') }).click();
   await page.getByRole('button', { name: t('card.live.start') }).click();
   await app.ctl((c, gb) => c.liveProgress(1, 1 * gb, 600), GB);
+  await openJobs(app);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   // 생방송 행 [취소]의 이름은 '녹화 취소'(DC-26 ②), D2 생방송 분기는 제목·유지 단추가 '녹화'이고 다운로드 낱말 0(T26.7)
   await item.getByRole('button', { name: t('a11y.cancelLive', { title: r.meta.title }), exact: true }).click();
@@ -289,6 +298,7 @@ test('녹화 마치기 확인을 연 사이 방송이 끝나면 그 녹화 행�
   await page.getByRole('button', { name: t('common.load') }).click();
   await page.getByRole('button', { name: t('card.live.start') }).click();
   await app.ctl((c, gb) => c.liveProgress(1, 1 * gb, 600), GB);
+  await openJobs(app);
   const item = page.getByRole('article', { name: r.meta.title });
   await item.getByRole('button', { name: t('action.stopRecording') }).click();
   const d8 = page.getByRole('alertdialog', { name: t('dialog.stopLive.title', { title: r.meta.title }) });
@@ -297,4 +307,303 @@ test('녹화 마치기 확인을 연 사이 방송이 끝나면 그 녹화 행�
   await expect(d8).toHaveCount(0);
   await expect(page.getByRole('article', { name: r.meta.title })).toBeFocused();
   expect(await app.cmds()).not.toContain('stop_job');
+});
+
+// ───────────────────────── 생방송 탭(ADR-0810) ─────────────────────────
+
+const LIVE: ChannelLiveDto = { liveId: 77, title: '연말 견본 방송', openDate: '2026-12-28 20:02:00', adult: false, thumbnail: null };
+/** 방송이 시작하고 1시간쯤 지난 때 */
+const NOW = new Date('2026-12-28T21:00:00+09:00');
+const OTHER_NAME = '맡은 채널';
+
+const mine = liveResolved({
+  url: `https://chzzk.naver.com/live/${MY_CHANNEL_ID}`,
+  content: { kind: 'live', channelId: MY_CHANNEL_ID },
+  meta: { ...liveResolved().meta, title: LIVE.title, channelId: MY_CHANNEL_ID, liveOpenDate: LIVE.openDate },
+});
+const onAir = (over: Partial<ChannelLiveDto> = {}) => ({ [MY_CHANNEL_ID]: { live: { ...LIVE, ...over } } });
+const withEditor = { ...signedInAs(MY_CHANNEL_ID), delegatedChannels: [{ channelId: OTHER_CHANNEL_ID, channelName: OTHER_NAME }] };
+/** 이 채널의 녹화 작업 */
+const recording = (id: number, over: Partial<JobDto> = {}) =>
+  job(id, { title: LIVE.title, kind: 'live', playbackKind: 'live', channelId: MY_CHANNEL_ID, liveId: LIVE.liveId, broadcastAt: LIVE.openDate, ...over });
+const running = (id: number, over: Partial<JobDto> = {}) =>
+  recording(id, { status: 'running', recordingStartedAt: NOW.getTime() / 1000 - 600, progress: liveProg({ liveRecordedSecs: 600 }), ...over });
+/** 다른 채널 셋이 녹화 자리를 다 썼다 */
+const fullOfOthers = () => [11, 12, 13].map((id) => running(id, { title: `다른 방송 ${id}`, channelId: OTHER_CHANNEL_ID, liveId: id }));
+/** 이 채널의 녹화 기록. 방송은 날마다 하나 */
+const recorded = (id: number, over: Partial<LibraryRecordDto> = {}) =>
+  libraryRecord(id, {
+    title: `녹화 견본 ${id}`,
+    content: { kind: 'live', channelId: MY_CHANNEL_ID },
+    channelId: MY_CHANNEL_ID,
+    origin: 'recorded',
+    playbackKind: 'live',
+    broadcastAt: `2026-12-${String(id).padStart(2, '0')} 20:00:00`,
+    live: { liveId: id, startedAt: null, end: { reason: 'ended', gaps: 0 } },
+    ...over,
+  });
+
+const nowLine = (app: App) => app.page.getByRole('region', { name: t('live.now.label') });
+const nowButton = (app: App, key: CopyKey) => nowLine(app).getByRole('button', { name: t(key), exact: true });
+const tab = (app: App, key: CopyKey) => app.page.getByRole('tab', { name: t(key), exact: true });
+const cards = (app: App) => app.page.getByRole('tabpanel').getByRole('article');
+const statusCalls = async (app: App) => (await app.args('channel_live_status')).length;
+
+/** 로그인한 채널의 생방송 탭을 연다 */
+async function openLive(app: App, scenario: Scenario = {}) {
+  await app.page.clock.install({ time: NOW });
+  await app.open({ auth: signedInAs(MY_CHANNEL_ID), channels: onAir(), resolve: { [mine.url]: mine }, ...scenario });
+  await tab(app, 'kind.live').click();
+  await expect(nowLine(app)).toBeVisible();
+}
+
+async function pickChannel(app: App, name: string) {
+  await app.page.locator('[data-account-button]').click();
+  await app.page.getByRole('menuitemradio', { name }).click();
+}
+
+test('생방송 탭: 다운로드 창 없이 바로 녹화하고, 마치면 카드가 생긴다', async ({ app }) => {
+  const { page } = app;
+  await openLive(app);
+  await expect(nowLine(app)).toContainText(LIVE.title);
+  await expect(nowLine(app)).toContainText(t('live.now.startedAt', { time: '오후 8:02' }));
+  await expect(page.getByText(t('live.recorded.empty'))).toBeVisible();
+  await app.axe('방송 중');
+
+  await nowButton(app, 'card.live.start').click();
+  await app.ctl((c, gb) => c.liveProgress(1, gb, 728), GB);
+  await expect(nowLine(app)).toContainText(tRegex('job.live.running'));
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // 누른 단추가 [녹화 마치기]로 바뀌어도 초점을 잃지 않는다
+  await expect(nowButton(app, 'action.stopRecording')).toBeFocused();
+  const enq = (await app.args('enqueue')) as { req: { content: unknown; expectedKind: string } }[];
+  expect(enq).toHaveLength(1);
+  expect(enq[0].req).toMatchObject({ content: mine.content, expectedKind: 'live' });
+
+  // 되돌릴 수 없어 D8로 묻는다. [녹화 계속]은 그 단추로 돌아온다
+  const d8 = page.getByRole('alertdialog', { name: t('dialog.stopLive.title', { title: LIVE.title }) });
+  await nowButton(app, 'action.stopRecording').click();
+  await d8.getByRole('button', { name: t('dialog.cancel.live.keepRunning') }).click();
+  await expect(nowButton(app, 'action.stopRecording')).toBeFocused();
+  expect(await app.cmds()).not.toContain('stop_job');
+
+  // 마치는 동안 방송도 끝났다: 줄은 다시 물은 상태다
+  await app.ctl((c, id) => c.setChannel(id, { live: null }), MY_CHANNEL_ID);
+  await nowButton(app, 'action.stopRecording').click();
+  await d8.getByRole('button', { name: t('action.stopRecording') }).click();
+  await expect(nowLine(app)).toContainText(t('live.now.off'));
+  await expect(nowLine(app)).toBeFocused();
+  await expect(cards(app)).toHaveCount(1);
+  await expect(cards(app)).toContainText(LIVE.title);
+  await expect(cards(app)).toContainText(t('live.ended'));
+  await app.axe('녹화한 뒤');
+});
+
+test('생방송 탭: 녹화 셋이 차 있으면 차례를 기다리고, 취소했다가 다시 기다릴 수 있다', async ({ app }) => {
+  await openLive(app, { jobs: fullOfOthers() });
+  await expect(nowLine(app)).toContainText(t('live.now.full.body', { n: 3 }));
+
+  await nowButton(app, 'live.now.queue').click();
+  await expect(nowLine(app)).toContainText(t('live.now.wait.body'));
+  const cancel = nowLine(app).getByRole('button', { name: t('a11y.cancelLive', { title: LIVE.title }) });
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(nowButton(app, 'live.now.queue')).toBeFocused();
+
+  await nowButton(app, 'live.now.queue').click();
+  await expect(cancel).toBeVisible();
+  // 하나가 끝나 차례가 왔다
+  await app.ctl((c, gb) => c.complete(11, gb, { reason: 'ended', gaps: 0 }), GB);
+  // 앞의 셋이 11~13이고 넣은 것은 두 번째다
+  await app.ctl((c, gb) => c.liveProgress(15, gb, 5), GB);
+  await expect(nowButton(app, 'action.stopRecording')).toBeVisible();
+  await expect(nowLine(app)).toContainText(tRegex('job.live.running'));
+});
+
+test('생방송 탭: 기다리던 방송이 끝나 버리면 녹화하지 않았다고 남긴다', async ({ app }) => {
+  await openLive(app, { jobs: [recording(1), ...fullOfOthers()] });
+  await expect(nowLine(app)).toContainText(t('live.now.wait.body'));
+  await app.ctl((c, id) => c.setChannel(id, { live: null }), MY_CHANNEL_ID);
+  await app.ctl((c, e) => c.fail(1, e), err('notLive'));
+  await expect(nowLine(app)).toContainText(t('live.now.off'));
+  await expect(app.page.getByText(t('live.now.missed'))).toBeVisible();
+  await expect(cards(app)).toHaveCount(0);
+});
+
+test('생방송 탭: 연결이 끊긴 동안 얼마나 됐는지 보이고, 돌아오면 다시 녹화 중이다', async ({ app }) => {
+  await openLive(app, { jobs: [running(1)] });
+  await app.ctl((c, gb) => c.progress(1, gb, 0, 'waitingNetwork'), GB);
+  await expect(nowLine(app)).toContainText(t('job.live.waitingNetwork.body'));
+  await expect(nowLine(app)).toContainText('1분째');
+  // 진행률 이벤트가 없어도 시간이 흐른다
+  await app.page.clock.runFor(125_000);
+  await expect(nowLine(app)).toContainText('2분째');
+  await app.ctl((c, gb) => c.liveProgress(1, gb, 730), GB);
+  await expect(nowLine(app)).toContainText(tRegex('job.live.running'));
+  await expect(nowLine(app)).not.toContainText(t('job.live.waitingNetwork.body'));
+});
+
+test('생방송 탭: 방송 상태를 묻지 못하면 [다시 시도]로 다시 묻는다', async ({ app }) => {
+  const { page } = app;
+  await page.clock.install({ time: NOW });
+  await app.open({ auth: signedInAs(MY_CHANNEL_ID), channels: onAir(), fail: { channel_live_status: err('network') } });
+  // 탭에 들어오면 한 번 더 묻는다: 그것도 실패시킨다
+  await expect.poll(() => statusCalls(app)).toBe(1);
+  await app.ctl((c, e) => c.failNext('channel_live_status', e), err('network'));
+  await tab(app, 'kind.live').click();
+  await expect(nowLine(app)).toContainText(t('live.now.failed'));
+  await expect.poll(() => statusCalls(app)).toBe(2);
+  await nowButton(app, 'action.retry').click();
+  await expect(nowLine(app)).toContainText(LIVE.title);
+  await expect(nowLine(app)).toBeFocused();
+  // 저절로 바뀐 단추로 초점이 옮겨 가지 않는다
+  await expect(nowButton(app, 'card.live.start')).not.toBeFocused();
+});
+
+test('생방송 탭: 성인 방송은 로그인 정보를 켠 뒤에 녹화할 수 있다', async ({ app }) => {
+  const { page } = app;
+  await openLive(app, { channels: onAir({ adult: true }), settings: { naverCookiesSaved: true, useNaverCookies: false } });
+  await expect(nowLine(app)).toContainText(t('live.now.adult.body'));
+  await expect(nowButton(app, 'card.live.start')).toHaveCount(0);
+  await nowButton(app, 'live.now.adult.action').click();
+  const use = page.getByRole('switch', { name: t('settings.cookie.use') });
+  await expect(use).toBeFocused();
+  await use.click();
+  await expect(use).toBeChecked();
+  await page.getByRole('button', { name: t('header.back') }).click();
+  await expect(tab(app, 'kind.live')).toHaveAttribute('aria-selected', 'true');
+  await expect(nowButton(app, 'card.live.start')).toBeVisible();
+});
+
+test('생방송 탭: 맡은 채널은 녹화할 수 없다고만 알리고 방송 상태를 묻지 않는다', async ({ app }) => {
+  await openLive(app, { auth: withEditor, channels: { ...onAir(), [OTHER_CHANNEL_ID]: { live: LIVE } } });
+  await pickChannel(app, OTHER_NAME);
+  await expect(nowLine(app)).toContainText(t('live.editor.title'));
+  await expect(nowLine(app)).toContainText(t('live.editor.body'));
+  await expect(nowLine(app).getByRole('button')).toHaveCount(0);
+  await app.ctl((c) => c.windowFocus(false), null);
+  await app.page.clock.runFor(60_000);
+  await app.ctl((c) => c.windowFocus(true), null);
+  await app.axe('맡은 채널');
+  const asked = (await app.args('channel_live_status')) as { channelId: string }[];
+  expect(asked.filter((a) => a.channelId !== MY_CHANNEL_ID)).toEqual([]);
+});
+
+test('생방송 탭: 끊긴 녹화 카드의 [녹화 마치기]는 묻지 않고 저장하고 초점이 그 카드에 남는다', async ({ app }) => {
+  const cut = recording(1, { status: 'interrupted', partialBytes: 3 * GB, liveId: 5, broadcastAt: '2026-12-20 20:00:00', recordingStartedAt: 5 });
+  await openLive(app, { jobs: [cut], channels: {}, library: [recorded(24)] });
+  const card = cards(app).filter({ hasText: LIVE.title });
+  await expect(card).toContainText(t('job.live.interrupted'));
+  await app.axe('끊긴 녹화 카드');
+  await card.getByRole('button', { name: t('action.stopRecording') }).click();
+  await expect(app.page.getByRole('alertdialog')).toHaveCount(0);
+  expect(await app.args('resume_job')).toEqual([{ id: 1, restart: false }]);
+  await expect(card).toBeFocused();
+  await expect(card.getByRole('button', { name: t('action.stopRecording') })).toHaveCount(0);
+  await app.ctl((c, gb) => c.complete(1, 3 * gb, { reason: 'other', gaps: 0 }), GB);
+  await expect(card).toContainText(t('live.cut'));
+  await expect(card).toBeFocused();
+  await expect(cards(app)).toHaveCount(2);
+});
+
+test('생방송 탭: 파일이 없는 녹화는 파일 창을 열고, 닫으면 그 단추로 돌아온다', async ({ app }) => {
+  await openLive(app, { library: [recorded(24), recorded(20)], libraryFiles: { 20: 'missing' } });
+  const lost = cards(app).filter({ hasText: '녹화 견본 20' }).getByRole('button', { name: t('file.notFound') });
+  await expect(lost).toBeVisible();
+  await app.axe('파일이 없는 녹화');
+  await lost.click();
+  const dialog = app.page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: t('common.close') }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(lost).toBeFocused();
+});
+
+test('영상 카드의 녹화 줄을 누르면 생방송 탭의 그 녹화로 간다', async ({ app }) => {
+  const list = [28, 27, 26, 25, 24, 23, 22, 21, 20, 19].map((d) => recorded(d));
+  const last = recorded(3, { linkedVideo: 900 });
+  const video = { videoNo: 900, title: '다시보기 견본', replay: true, publishDate: '2026-12-03 23:00:00', publishedMs: Date.parse('2026-12-03T23:00:00+09:00'), durationSecs: 3600, thumbnail: null, adult: false };
+  await openLive(app, { library: [...list, last], channels: { [MY_CHANNEL_ID]: { videos: { videos: [video] } } } });
+  await tab(app, 'home.tab.videos').click();
+  await cards(app).filter({ hasText: video.title }).locator('.note-button').click();
+  await expect(tab(app, 'kind.live')).toHaveAttribute('aria-selected', 'true');
+  const card = cards(app).filter({ hasText: last.title });
+  await expect(card).toBeFocused();
+  await expect(card).toHaveAttribute('data-highlighted', '');
+  await expect(card).toBeInViewport({ ratio: 1 });
+  // 다른 곳으로 옮기면 테두리가 없어진다
+  await tab(app, 'kind.live').focus();
+  await expect(card).not.toHaveAttribute('data-highlighted', '');
+});
+
+test('생방송 탭: 창 폭 600에서도 줄이 넘치지 않고 단추가 보인다', async ({ app }) => {
+  await app.page.setViewportSize({ width: 600, height: 700 });
+  await openLive(app, { channels: onAir({ title: '띄어쓰기없이아주길게이어지는방송제목이들어와도'.repeat(4) }) });
+  await expect(nowButton(app, 'card.live.start')).toBeInViewport({ ratio: 1 });
+  expect(await nowLine(app).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await app.page.locator('.main').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('생방송 탭: 녹화 중에 다른 곳을 다녀와도 그대로다', async ({ app }) => {
+  const { page } = app;
+  // 줄이 거쳐 간 글을 모두 남긴다: 새로고침 뒤 '방송 중'이 잠깐이라도 보이면 [녹화하기]를 누르게 된다
+  await page.addInitScript((label) => {
+    const seen: string[] = ((window as unknown as { __line: string[] }).__line = []);
+    new MutationObserver(() => {
+      const text = document.querySelector(`section[aria-label="${label}"] .status, section[aria-label="${label}"] .line`)?.textContent?.trim();
+      if (text) seen.push(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  }, t('live.now.label'));
+  await openLive(app, { auth: withEditor, jobs: [running(1)], library: Array.from({ length: 24 }, (_, i) => recorded(24 - i)) });
+  const line = nowLine(app);
+  await expect(line).toContainText('0:10:00');
+
+  await tab(app, 'home.tab.videos').click();
+  await app.ctl((c, gb) => c.liveProgress(1, gb, 720), GB);
+  await tab(app, 'kind.live').click();
+  await expect(line).toContainText('0:12:00');
+
+  await pickChannel(app, OTHER_NAME);
+  await expect(line).toContainText(t('live.editor.title'));
+  await pickChannel(app, '내 채널');
+  await expect(line).toContainText('0:12:00');
+
+  const main = page.locator('.main');
+  await main.evaluate((el) => (el.scrollTop = 500));
+  const at = await main.evaluate((el) => el.scrollTop);
+  expect(at).toBeGreaterThan(0);
+  for (const [go, back] of [
+    [page.locator('header [data-view-trigger]').last(), page.getByRole('button', { name: t('header.back') })],
+    [page.locator('[data-view-button="files"]'), page.locator('main').getByRole('button', { name: t('header.back') })],
+  ]) {
+    await go.click();
+    await expect(line).toHaveCount(0);
+    await back.click();
+    await expect(tab(app, 'kind.live')).toHaveAttribute('aria-selected', 'true');
+    await expect(line).toContainText('0:12:00');
+    await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(at);
+  }
+
+  await page.reload();
+  await page.waitForFunction(() => window.__e2e?.subscribed() === true);
+  await expect(line).toContainText(tRegex('job.live.running'));
+  const seen = await page.evaluate(() => (window as unknown as { __line: string[] }).__line);
+  expect(seen).not.toContain(t('live.now.on'));
+});
+
+test('생방송 탭: 창이 앞으로 오면 30초가 지났을 때만 다시 묻는다', async ({ app }) => {
+  const { page } = app;
+  await openLive(app);
+  await expect(nowLine(app)).toContainText(LIVE.title);
+  const before = await statusCalls(app);
+  await app.ctl((c) => c.windowFocus(false), null);
+  await page.clock.runFor(20_000);
+  await app.ctl((c) => c.windowFocus(true), null);
+  await app.ctl((c) => c.windowFocus(false), null);
+  await app.ctl((c, id) => c.setChannel(id, { live: null }), MY_CHANNEL_ID);
+  await page.clock.runFor(15_000);
+  expect(await statusCalls(app)).toBe(before);
+  await app.ctl((c) => c.windowFocus(true), null);
+  await expect(nowLine(app)).toContainText(t('live.now.off'));
+  expect(await statusCalls(app)).toBe(before + 1);
 });

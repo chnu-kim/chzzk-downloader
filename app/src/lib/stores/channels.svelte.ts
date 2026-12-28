@@ -190,10 +190,18 @@ export class ChannelsStore {
     }
   }
 
-  /** 방송 상태. 맡은 채널이면 부르지 않는다(녹화할 수 없어 쓸 데가 없다) */
-  async refreshLive(): Promise<void> {
-    if (!this.current?.own || this.liveLoading) return;
-    const id = this.current.channelId;
+  #liveAsk: Promise<void> = Promise.resolve();
+  /**
+   * 방송 상태. 맡은 채널이면 부르지 않는다(녹화할 수 없어 쓸 데가 없다). 이미 묻는 중이면 그 답을 함께 기다린다:
+   * 부른 뒤의 일을 알아야 하면 끝난 다음 한 번 더 부른다
+   */
+  refreshLive(): Promise<void> {
+    if (!this.current?.own) return Promise.resolve();
+    if (!this.liveLoading) this.#liveAsk = this.#askLive(this.current.channelId);
+    return this.#liveAsk;
+  }
+
+  async #askLive(id: string): Promise<void> {
     const gen = this.#gen;
     this.liveLoading = true;
     try {

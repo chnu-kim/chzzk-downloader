@@ -29,6 +29,7 @@ const SECTIONS = [
   'toolbar',
   'choices',
   'cards',
+  'live',
   'windows',
   'icons',
 ] as const;

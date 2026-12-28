@@ -71,6 +71,33 @@ describe('치지직이 준 글', () => {
   });
 });
 
+describe('받은 기록이 창보다 늦게 올 때', () => {
+  afterEach(() => (library.error = null));
+  const openUnread = async () => {
+    library.records = null;
+    const view = d.fresh();
+    await d.openDialog(view);
+    expect(d.wholeRadio()).toBeChecked();
+    return [libraryRecord(1, { content: view.content })];
+  };
+
+  it('전체를 받은 영상이었으면 구간으로 바꾼다', async () => {
+    library.records = await openUnread();
+    await tick();
+    expect(d.rangeRadio()).toBeChecked();
+  });
+
+  it('읽지 못했다는 답이 왔으면 정해진 것이다. 나중에 읽혀도 고르던 화면이 넘어가지 않는다', async () => {
+    const records = await openUnread();
+    library.error = d.appError('settings');
+    await tick();
+    library.records = records;
+    library.error = null;
+    await tick();
+    expect(d.wholeRadio()).toBeChecked();
+  });
+});
+
 describe('불러오는 중', () => {
   it('아는 것부터 보이고 초점은 제목이다. 답이 오면 그 자리에서 채운다', async () => {
     await fromCard({ known: true });

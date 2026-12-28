@@ -182,7 +182,7 @@ export class DownloadStore {
     if (!target || !view) return;
     const records = library.byContent(target.ref);
     this.mode = initialMode(view, this.draft, records, (id) => library.fileState(id));
-    this.#settled = records.every((r) => library.fileState(r.id) !== null);
+    this.#settled = !library.unread && records.every((r) => library.fileState(r.id) !== null);
   }
 
   #close(why: 'cancel' | 'enqueue', { quiet = false, job }: CloseOptions) {

@@ -100,7 +100,7 @@
     clearTimeout(sayTimer);
     sayTimer = setTimeout(() => {
       // 불러오는 중이거나 찾을 목록이 없으면 '없다'고 하지 않는다
-      if (!home.query.trim() || (home.tab !== 'live' && (listState === 'loading' || cards.length === 0))) return;
+      if (!home.query.trim() || (home.tab !== 'live' && (listState === 'loading' || home.waiting || cards.length === 0))) return;
       const n = home.tab === 'live' ? live.shown.length : countCards(cards, home.query)[home.shownFilter];
       const more = home.tab === 'clips' && !channels.clipsDone;
       if (more) return;

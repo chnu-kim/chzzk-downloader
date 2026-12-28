@@ -111,6 +111,7 @@
   const ids = $derived(download.target ? library.byContent(download.target.ref).map((r) => r.id) : []);
   $effect(() => library.watch(ids));
   $effect(() => {
+    void library.unread;
     for (const id of ids) void library.fileState(id);
     untrack(() => download.reguess());
   });

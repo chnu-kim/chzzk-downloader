@@ -121,7 +121,7 @@ export class GuideStore {
       return;
     }
     // 무엇을 받았는지 알아야 안 받은 영상부터 짚는다
-    if (home.listState === 'loading' || (library.records === null && library.error === null)) return;
+    if (home.listState === 'loading' || library.unread) return;
     this.#waiting = false;
     if (home.downloadable >= 1) this.#go('video');
   }

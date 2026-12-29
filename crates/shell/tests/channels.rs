@@ -369,6 +369,29 @@ async fn last_list_survives_offline_and_restart() {
     e.assert_no_cookie().await;
 }
 
+/// 요청이 너무 많다는 답(429)을 받으면 한동안 어느 목록도 묻지 않고, 저장해 둔 목록을 그 오류와 함께 준다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn too_many_requests_stops_asking_for_a_while() {
+    let (e, app) = Env::signed_in().await;
+    e.mount_videos().await;
+    let fresh = app.channels.videos(VIDEOS).await.unwrap();
+    e.api.reset().await;
+    mount(
+        &e.api,
+        path_regex("/service/.*"),
+        ResponseTemplate::new(429),
+    )
+    .await;
+    for _ in 0..3 {
+        let saved = app.channels.videos(VIDEOS).await.unwrap();
+        assert_eq!(saved.videos, fresh.videos);
+        assert_eq!(saved.error.unwrap().code, ErrorCode::Http);
+    }
+    assert!(app.channels.clips(CLIPS, None).await.is_err());
+    assert!(app.channels.live_status(OWN).await.is_err());
+    assert_eq!(e.api.received_requests().await.unwrap().len(), 1);
+}
+
 /// 우리가 준 적 없는 커서는 부르지 않는다. 첫 쪽을 다시 부르거나 로그아웃하면 앞서 준 커서도 잊는다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unknown_clip_cursors_are_refused() {

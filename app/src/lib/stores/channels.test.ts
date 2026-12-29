@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, ChannelClipDto, ChannelClipsDto, ChannelLiveStatusDto, ChannelVideoDto, ChannelVideosDto, MyChannelDto } from '../bindings';
 
 vi.mock('../api', () => ({
@@ -348,5 +348,58 @@ describe('채널 목록의 늦은 답', () => {
     await slow;
     expect(s.list.map((c) => c.channelId)).toEqual(['me', 'd']);
     expect(s.listError).toBeNull();
+  });
+});
+
+describe('요청을 되풀이하지 않는다', () => {
+  const at = (ms: number) => vi.spyOn(Date, 'now').mockReturnValue(ms);
+  afterEach(() => vi.restoreAllMocks());
+
+  it('막 받은 목록은 다시 불러와도 부르지 않고, 3초가 지나면 부른다', async () => {
+    at(100_000);
+    const s = await open();
+    at(102_999);
+    await s.again();
+    expect(api.listChannelVideos).toHaveBeenCalledTimes(1);
+    at(103_000);
+    await s.again();
+    for (const f of [api.listChannelVideos, api.listChannelClips, api.channelLiveStatus]) expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it('하나라도 받지 못했으면 바로 다시 부른다', async () => {
+    api.listChannelClips.mockRejectedValueOnce(appError('network'));
+    const s = await open();
+    await s.again();
+    expect(api.listChannelClips).toHaveBeenCalledTimes(2);
+    expect(s.clipsError).toBeNull();
+  });
+
+  it('30초 안에 돌아온 채널은 떠날 때의 목록이고, 지나면 다시 부른다', async () => {
+    at(100_000);
+    api.channelLiveStatus.mockImplementation(async (id) => live(id, true));
+    const s = await open();
+    const [v, c, on] = [s.videos, s.clips, s.live];
+    await s.select('b');
+    at(129_999);
+    await s.select('me');
+    expect([s.videos, s.clips, s.live, s.liveCheckedAt]).toEqual([v, c, on, 100_000]);
+    expect(api.listChannelVideos).toHaveBeenCalledTimes(2);
+    expect(api.channelLiveStatus).toHaveBeenCalledTimes(1);
+    await s.select('c');
+    at(130_000);
+    await s.select('me');
+    expect(api.listChannelVideos).toHaveBeenCalledTimes(4);
+  });
+
+  it('받지 못한 목록과 잠그기 전의 목록은 남기지 않는다', async () => {
+    api.listChannelVideos.mockRejectedValueOnce(appError('network'));
+    const s = await open();
+    await s.select('b');
+    await s.select('me');
+    expect(api.listChannelVideos).toHaveBeenCalledTimes(3);
+    await s.select('b');
+    s.reset();
+    await s.load('b');
+    expect(api.listChannelVideos).toHaveBeenCalledTimes(4);
   });
 });

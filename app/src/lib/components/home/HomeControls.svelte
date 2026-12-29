@@ -127,7 +127,7 @@
     if (busy) return;
     if (library.error) void library.reload();
     const channelId = channels.current?.channelId;
-    await channels.refresh();
+    await channels.again();
     await tick();
     // 그 사이 채널을 바꿨거나 홈을 떠났으면 이 줄은 다른 이야기다
     if (!field || channels.current?.channelId !== channelId) return;

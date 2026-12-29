@@ -26,7 +26,7 @@ export const OUT = 'worker/src/http/third-party.generated.ts';
 const ROOT_CRATE = 'chzzk-app';
 const TARGETS = ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu', 'x86_64-apple-darwin', 'aarch64-apple-darwin'];
 /** 앱 화면 묶음의 런타임 패키지(app/src가 가져오는 것과 svelte 런타임이 가져오는 것) */
-export const FRONTEND = ['svelte', 'esm-env', 'clsx', '@tauri-apps/api'];
+export const FRONTEND = ['svelte', 'esm-env', '@tauri-apps/api'];
 /** licenses/ 원천의 따로인 절이 고지하는 화면 패키지(이 생성물에서는 뺀다) */
 export const SEPARATE = ['hls.js'];
 

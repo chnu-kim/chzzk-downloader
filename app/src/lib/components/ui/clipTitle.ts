@@ -13,13 +13,9 @@ export function setClippedTitle(el: HTMLElement, box: HTMLElement, text: string)
   else el.removeAttribute('title');
 }
 
-/** Svelte action: `<span class="ellipsis" use:clipTitle>`. 잘렸으면 title = 글 전체, 아니면 title을 뗀다 */
-export function clipTitle(el: HTMLElement): { destroy(): void } {
+/** Svelte attachment: `<span class="ellipsis" {@attach clipTitle}>`. 잘렸으면 title = 글 전체, 아니면 title을 뗀다 */
+export function clipTitle(el: HTMLElement): () => void {
   const sync = () => setClippedTitle(el, el, el.textContent?.trim() ?? '');
   el.addEventListener('pointerenter', sync);
-  return {
-    destroy() {
-      el.removeEventListener('pointerenter', sync);
-    },
-  };
+  return () => el.removeEventListener('pointerenter', sync);
 }

@@ -140,7 +140,7 @@
 <div class="home-head">
   <Avatar name={plain} seed={id} src={channels.current?.photo} size={44} />
   <div class="who">
-    <h1 class="name ellipsis" use:clipTitle>{name}</h1>
+    <h1 class="name ellipsis" {@attach clipTitle}>{name}</h1>
     <p class="line num">{line}</p>
   </div>
   <div class="home-tools">

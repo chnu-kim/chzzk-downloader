@@ -390,8 +390,8 @@
       {#if placement(position, view) === 'inside'}<span class="position" aria-hidden="true" {@attach at(part(position))}></span>{/if}
       <!-- 낭독 순서는 손잡이가 먼저다: 겹침은 layer-sticky로 정한다 -->
       {#each HANDLES as h (h)}
-        {@const place = placeOf(h)}
-        {@const pair = offscreenPair(placeOf('start'), placeOf('end'), h)}
+        {const place = $derived(placeOf(h))}
+        {const pair = $derived(offscreenPair(placeOf('start'), placeOf('end'), h))}
         <div
           class="handle layer-sticky"
           role="slider"

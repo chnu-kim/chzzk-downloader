@@ -20,5 +20,5 @@
 </script>
 
 <label class={['checkbox', variant === 'bare' && 'checkbox-bare', state === 'mixed' && 'checkbox-mixed']} for={id}
-  ><input {id} type="checkbox" bind:checked={value} indeterminate={state === 'mixed'} {tabindex} onchange={(e) => onchange?.(e.currentTarget.checked)} /><span class:sr-only={variant === 'bare'}>{label}</span></label
+  ><input {id} type="checkbox" bind:checked={value} indeterminate={state === 'mixed'} {tabindex} onchange={(e) => onchange?.(e.currentTarget.checked)} /><span class={{ 'sr-only': variant === 'bare' }}>{label}</span></label
 >

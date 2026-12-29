@@ -16,7 +16,7 @@
 </script>
 
 <!-- 연달아 놓인 고르는 칸은 같은 폭(DC-21 21-4, selectGroup.ts) -->
-<section {...rest} class={['surface', `surface-${variant}`, klass]} use:selectGroup>
+<section {...rest} class={['surface', `surface-${variant}`, klass]} {@attach selectGroup}>
   {#if variant === 'card'}
     {#if header}<div class="card-header">{@render header()}</div>{/if}
     <div class="card-body">{@render children()}</div>

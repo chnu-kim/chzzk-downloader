@@ -142,7 +142,7 @@
         ><span class="clamp-2" bind:this={titleText}><span id={titleId}>{title}</span><span class="sr-only">, {action.label}</span></span></button
       >
     {:else}
-      <span class="clamp-2" id={titleId} use:clipTitle>{title}</span>
+      <span class="clamp-2" id={titleId} {@attach clipTitle}>{title}</span>
     {/if}
   </h3>
   {#if action}

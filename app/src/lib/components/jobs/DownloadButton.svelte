@@ -132,7 +132,7 @@
     {#if running.length > 0}
       <span class="download-ring" aria-hidden="true" style:--p={percent ?? 0}></span>
     {/if}
-    {#if failed || jobs.unseenDone}<span class="download-dot" class:failed aria-hidden="true"></span>{/if}
+    {#if failed || jobs.unseenDone}<span class={['download-dot', { failed }]} aria-hidden="true"></span>{/if}
   </span>
   {#if open}
     <section id={PANEL_ID} class={['download-panel', clear ? 'layer-menu' : 'layer-drop']} aria-label={t('list.title')} style:--p="{top + (clear ? toasts.height : 0)}px" bind:this={panel} {@attach arrive}>

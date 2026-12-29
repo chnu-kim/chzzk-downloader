@@ -130,8 +130,8 @@
        같은 요소의 라벨만 바뀐다: 두 라벨을 한 칸에 겹쳐 폭이 그대로다. 300ms 안에는 바꾸지 않는다 -->
   <Button type={cancelable ? 'button' : 'submit'} variant="ghost" onclick={buttonClick} {onpointerdown} {onkeydown} {onkeyup}>
     <span class="label-swap"
-      ><span class:off={cancelable} aria-hidden={cancelable ? 'true' : undefined}>{t('common.load')}</span><span
-        class:off={!cancelable}
+      ><span class={{ off: cancelable }} aria-hidden={cancelable ? 'true' : undefined}>{t('common.load')}</span><span
+        class={{ off: !cancelable }}
         aria-hidden={cancelable ? undefined : 'true'}>{t('common.cancel')}</span
       ></span
     >

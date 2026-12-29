@@ -318,7 +318,7 @@
   <!-- .main이 스크롤 영역이고 열(PageContainer)은 App이 소유한다: 뷰는 자기 열·좌우 패딩을 두지 않는다.
        카드까지 이 사이 어떤 조상에도 overflow를 두지 않는다(sticky 입력줄·카드 바닥이 깨진다, patterns.md §9 F-7) -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <main class="main" use:stickyBars bind:this={mainEl} tabindex={scrollStop} class:has-toast={toasts.visible.length > 0} style:--p="{Math.max(0, toasts.height + Math.min(0, toasts.lift))}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
+  <main class={['main', { 'has-toast': toasts.visible.length > 0, 'has-card': ui.view === 'home' && resolver.state.kind === 'ready' }]} {@attach stickyBars} bind:this={mainEl} tabindex={scrollStop} style:--p="{Math.max(0, toasts.height + Math.min(0, toasts.lift))}px">
     <PageContainer>
       <!-- 배너는 열의 첫 요소. 로그인 화면이 열린 동안은 꺼진다(patterns.md §1.4) -->
       {#if auth.unlocked}<AppBanners />{/if}

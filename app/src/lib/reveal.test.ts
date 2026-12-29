@@ -207,7 +207,7 @@ describe('keepFocusAfterGrow', () => {
       // 같은 높이로 다시 불리면(자람 0) 움직이지 않는다
       fire!();
       expect(calls).toEqual(['input:nearest']);
-      a.destroy?.();
+      a?.();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -314,7 +314,7 @@ describe('revealReasonIn', () => {
       h = 150;
       fire!();
       expect(scrollTop()).toBe(100 - 62 - 62);
-      a.destroy?.();
+      a?.();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -466,7 +466,7 @@ describe('revealReasonOf · reasonInView', () => {
       // 칸에 포커스가 오면 이유까지 보인다
       select.focus();
       expect(scrollTop()).toBe(51);
-      a.destroy?.();
+      a?.();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -564,7 +564,7 @@ describe('revealReasonOf · reasonInView', () => {
       main.scrollTop = 5;
       fires[0]!();
       expect(scrollTop()).toBe(5);
-      a.destroy?.();
+      a?.();
     } finally {
       vi.unstubAllGlobals();
     }

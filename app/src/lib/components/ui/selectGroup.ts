@@ -48,7 +48,7 @@ export function equalizeSelects(root: Element): void {
   applied.set(root, now);
 }
 
-/** Svelte action: 묶음 안 행·선택지 글자가 바뀌거나 글자 크기·폭이 바뀌면 다시 맞춘다 */
+/** Svelte attachment: 묶음 안 행·선택지 글자가 바뀌거나 글자 크기·폭이 바뀌면 다시 맞춘다 */
 export function selectGroup(node: HTMLElement) {
   let frame = 0;
   const schedule = () => {
@@ -67,12 +67,10 @@ export function selectGroup(node: HTMLElement) {
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
   ro?.observe(node);
   void document.fonts?.ready.then(schedule);
-  return {
-    destroy() {
-      if (frame) cancelAnimationFrame(frame);
-      mo.disconnect();
-      rootMo.disconnect();
-      ro?.disconnect();
-    },
+  return () => {
+    if (frame) cancelAnimationFrame(frame);
+    mo.disconnect();
+    rootMo.disconnect();
+    ro?.disconnect();
   };
 }

@@ -15,7 +15,7 @@
 
 <div class="g-row" data-vocab={vocab}>
   {#if label}<span class="g-label">{label}</span>{/if}
-  <div class="g-cells" class:g-stack={stack}>
+  <div class={['g-cells', { 'g-stack': stack }]}>
     {@render children()}
   </div>
 </div>

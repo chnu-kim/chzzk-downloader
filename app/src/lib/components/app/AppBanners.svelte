@@ -247,7 +247,7 @@
   tabindex={capLabel ? 0 : undefined}
   role={capLabel ? 'region' : undefined}
   aria-labelledby={capLabel || undefined}
-  use:focusKeeper
+  {@attach focusKeeper}
   data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying, which === 'update' && updateMode === 'failed', crash.canReview)}>
 {#if which === 'update' || which === 'updateFailed'}
   <!-- B4 새 버전·진행·실패는 같은 노드다: 누른 버튼의 포커스와 라이브 영역이 끊기지 않게(worker.md 77 (가), app.md 129, DC-65 R65-5) -->

@@ -36,7 +36,7 @@
     <p id="{uid}-body">{t(installed ? 'guide.installed.body' : 'guide.updated.body')}</p>
   </div>
   {#snippet footer()}
-    <div class="actions guide-card-foot" class:one={news}>
+    <div class={['actions', 'guide-card-foot', { one: news }]}>
       <Button onclick={() => guide.closeCard()}>{t('common.close')}</Button>
       {#if !news}<Button variant="primary" onclick={() => guide.openTour()}>{t('guide.start')}</Button>{/if}
     </div>

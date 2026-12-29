@@ -255,8 +255,8 @@ describe("/help", () => {
     expect(untok(body)).toContain(`<pre><code class="selectable">${escapeHtml('xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"')}</code></pre></li>`);
   });
 
-  it("/help는 문서의 마지막 묶음이다: 왼쪽 목록에 있고 이전·다음 줄은 없다(2026-12-25)", async () => {
-    expect(DOCS_NAV.at(-1)?.items.map((x) => x.href)).toEqual(["/help"]);
+  it("/help는 문서의 자기 묶음이다: 왼쪽 목록에 있고 이전·다음 줄은 없다(2026-12-25)", async () => {
+    expect(DOCS_NAV.at(-2)?.items.map((x) => x.href)).toEqual(["/help"]);
     const t = await helpText();
     expect(t).toContain('<nav class="docs-nav"');
     expect(t).not.toContain('class="pager"');

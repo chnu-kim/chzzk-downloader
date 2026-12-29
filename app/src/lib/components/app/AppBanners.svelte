@@ -256,7 +256,6 @@
     version={updateVersion}
     {progressText}
     {progressValue}
-    notes={update.available?.notes ?? null}
     actionLabel={updateAction}
     actionLoading={(update.check === 'checking' && which === 'updateFailed' && !canRetry) || (retrying && !update.busy)}
     actionBlocked={update.busy || (!retrying && update.pending)}

@@ -1,6 +1,6 @@
 # 0811 처음 안내는 한 번 뜨는 카드와 직접 해 보는 네 단계뿐이다
 
-상태: 채택(잠정)   날짜: 2026-12-28   관련: D36, ADR-0095, ADR-0805, patterns.md §11, docs/design/features/channel-library.md §2.9
+상태: 채택(잠정)   날짜: 2026-12-28   관련: ADR-0815, D36, ADR-0095, ADR-0805, patterns.md §11, docs/design/features/channel-library.md §2.9
 
 ## 맥락
 채널 홈으로 화면이 크게 바뀌어, 주소를 붙여넣던 사람이 영상을 어디서 고르는지 알아야 한다. patterns.md §11은 온보딩을 만들지 않는다고 했고, ADR-0095는 첫 실행에 앱이 스스로 여는 모달을 없앴다. 처음 안내 카드는 스스로 뜨는 모달이라 두 규칙의 범위를 다시 정해야 한다.

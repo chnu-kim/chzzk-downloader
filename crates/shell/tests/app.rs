@@ -173,7 +173,7 @@ async fn web_page_url_needs_a_worker_base() {
     let t = TempDir::new().unwrap();
     let server = MockServer::start().await;
     let off = open(t.path(), &server);
-    for page in [WebPage::Privacy, WebPage::Licenses] {
+    for page in [WebPage::Privacy, WebPage::Licenses, WebPage::Changes] {
         assert_eq!(
             off.web_page_url(page, None).unwrap_err().code,
             ErrorCode::InvalidInput
@@ -201,6 +201,10 @@ async fn web_page_url_needs_a_worker_base() {
         on.web_page_url(WebPage::Licenses, None).unwrap(),
         "https://worker.example.invalid/licenses"
     );
+    assert_eq!(
+        on.web_page_url(WebPage::Changes, None).unwrap(),
+        "https://worker.example.invalid/docs/changes"
+    );
     // 도움말은 앵커 없이 `/help`, 앵커가 있으면 그 주제의 제목(`h2 id`)으로 간다(오류 L2 링크, app.md 구현 중 변경 84)
     assert_eq!(
         on.web_page_url(WebPage::Help, None).unwrap(),
@@ -217,7 +221,7 @@ async fn web_page_url_needs_a_worker_base() {
         "https://worker.example.invalid/help#disk-full"
     );
     // 앵커는 도움말에만 붙는다. 다른 페이지에 붙이면 거부한다
-    for page in [WebPage::Privacy, WebPage::Licenses] {
+    for page in [WebPage::Privacy, WebPage::Licenses, WebPage::Changes] {
         assert_eq!(
             on.web_page_url(page, Some(HelpId::Editors))
                 .unwrap_err()

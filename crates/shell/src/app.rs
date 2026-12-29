@@ -444,6 +444,7 @@ impl App {
         let path = match page {
             WebPage::Privacy => "/privacy",
             WebPage::Licenses => "/licenses",
+            WebPage::Changes => "/docs/changes",
             WebPage::Help => "/help",
         };
         match (page, anchor) {

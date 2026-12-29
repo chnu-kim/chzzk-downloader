@@ -140,7 +140,7 @@ describe('정보 절 [복사할 내용] 펼침', () => {
     await user.tab();
     expect(document.activeElement).toBe(details().querySelector('summary'));
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('link', { name: t('auth.privacy') }));
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: t('settings.about.changes') }));
     const block = document.querySelector('.report-block') as HTMLElement;
     expect(block.hasAttribute('tabindex')).toBe(false);
   });

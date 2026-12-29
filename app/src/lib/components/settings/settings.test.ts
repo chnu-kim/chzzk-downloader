@@ -518,10 +518,11 @@ describe('설정: 디스플레이·계정·정보', () => {
   });
 
   // DC-80·T80.1: [오픈소스 라이선스] 링크는 [개인정보 처리방침]과 같은 표시 조건(features.auth)이고 누르면 openWebPage(licenses) 1회
-  it('개인정보 처리방침·오픈소스 라이선스 링크는 로그인 기능이 있는 빌드에서만 있고 웹 페이지를 연다', async () => {
+  it('바뀐 점·개인정보 처리방침·오픈소스 라이선스 링크는 로그인 기능이 있는 빌드에서만 있고 웹 페이지를 연다', async () => {
     vi.mocked(api.openWebPage).mockResolvedValue();
     const user = userEvent.setup();
     const view = render(SettingsView);
+    expect(screen.queryByRole('link', { name: t('settings.about.changes') })).toBeNull();
     expect(screen.queryByRole('link', { name: t('auth.privacy') })).toBeNull();
     expect(screen.queryByRole('link', { name: t('settings.about.licenses') })).toBeNull();
     view.unmount();
@@ -537,6 +538,9 @@ describe('설정: 디스플레이·계정·정보', () => {
     vi.mocked(api.openWebPage).mockClear();
     await user.click(licenses);
     expect(api.openWebPage).toHaveBeenCalledExactlyOnceWith('licenses');
+    vi.mocked(api.openWebPage).mockClear();
+    await user.click(screen.getByRole('link', { name: t('settings.about.changes') }));
+    expect(api.openWebPage).toHaveBeenCalledExactlyOnceWith('changes');
   });
 
   it('정보: 오픈소스 라이선스 행이 Lucide와 hls.js(Apache-2.0)를 함께 보인다', () => {

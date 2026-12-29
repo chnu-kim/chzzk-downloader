@@ -191,6 +191,8 @@ pub enum WebPage {
     Privacy,
     /// `/licenses` 오픈소스 라이선스
     Licenses,
+    /// `/docs/changes` 버전마다 바뀐 점(ADR-0815)
+    Changes,
     /// `/help` 도움말(macOS 도움말 메뉴, platform §7.1)
     Help,
 }

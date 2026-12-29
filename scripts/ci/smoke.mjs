@@ -166,8 +166,8 @@ export const INSTALL_STEPS = {
   // hdiutil attach, ditto, xattr, plutil, hdiutil detach + 릴리스의 .app.tar.gz: tar, xattr, plutil
   // cli: dmg 둘 + 릴리스의 .app.tar.gz 둘
   darwin: { sh: 8, smoke: 2, wait: 0, cli: 4 },
-  // NSIS setup, uninstall, msiexec /i, /x + waitGone. cli: 설치본마다 chzzk-cli.exe help·status와 chzzk-app.exe의 하위 명령 거부(각 CLI_KILL_MS)
-  windows: { sh: 4, smoke: 2, wait: 1, cli: 6 },
+  // NSIS setup, /P /UPDATE, 잠긴 파일 /S, uninstall, msiexec /i, /x + waitGone. cli: 설치본마다 chzzk-cli.exe help·status와 chzzk-app.exe의 하위 명령 거부(각 CLI_KILL_MS)
+  windows: { sh: 6, smoke: 2, wait: 1, cli: 6 },
 };
 // 최악의 경우(모든 명령이 시간 제한까지 가고, Windows는 그때마다 진단 두 개도 시간 제한까지): ms
 export function installBudgetMs(os) {
@@ -602,6 +602,41 @@ function installedDir(candidates, what) {
   return one(candidates.filter((d) => existsSync(d)), `${what} 설치 폴더(후보 ${candidates.join(', ')})`);
 }
 
+// 설치 폴더 맨 위 파일의 이름 → 크기·고친 시각. 되돌리기가 옛 파일을 그대로 되살렸는지 견준다
+export function fileMarks(dir) {
+  const files = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort();
+  return Object.fromEntries(files.map((n) => {
+    const st = statSync(join(dir, n));
+    return [n, `${st.size}:${st.mtimeMs}`];
+  }));
+}
+
+// 업데이트 경로(#311): 앱의 업데이터가 부르는 /P /UPDATE가 0으로 끝나는지, 마지막에 쓰는 uninstall.exe가 잠겨 있으면
+// 32로 끝나고 먼저 바꾼 파일까지 되돌리는지
+function smokeNsisUpdate(setup, dir) {
+  sh(resolve(setup), ['/P', '/UPDATE']);
+  const before = fileMarks(dir);
+  const locked = join(dir, 'uninstall.exe');
+  const ready = join(mkdtempSync(join(tmpdir(), 'chzzk-lock-')), 'ready');
+  const q = (p) => `'${p.replaceAll("'", "''")}'`;
+  const holder = spawn(
+    'powershell',
+    ['-NoProfile', '-Command', `$f=[IO.File]::Open(${q(locked)},'Open','Read','None'); [IO.File]::WriteAllText(${q(ready)},'1'); Start-Sleep -Seconds 300`],
+    { stdio: 'ignore' },
+  );
+  try {
+    const r = waitFor(30_000, () => ({ ok: existsSync(ready), why: 'uninstall.exe를 잠그지 못했다' }));
+    if (!r.ok) throw new Error(`NSIS 잠긴 파일: ${r.why}`);
+    sh(resolve(setup), ['/S', '/UPDATE'], { ok: [32] });
+  } finally {
+    spawnSync('taskkill', ['/PID', String(holder.pid), '/T', '/F'], { stdio: 'ignore' });
+    rmSync(dirname(ready), { recursive: true, force: true });
+  }
+  const after = fileMarks(dir);
+  if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`NSIS 잠긴 파일: 되돌린 뒤 파일이 다르다: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+  log('NSIS: 업데이트(/P /UPDATE)와 잠긴 파일 되돌리기 통과');
+}
+
 function smokeNsis(setup) {
   const name = installDirName();
   sh(resolve(setup), ['/S']);
@@ -610,6 +645,7 @@ function smokeNsis(setup) {
   const exe = join(dir, exeIn(dir));
   const r = runSmoke(exe, { label: `NSIS ${basename(exe)}`, auth: true });
   const con = smokeConsole(dir, 'NSIS');
+  smokeNsisUpdate(setup, dir);
   const uninstall = join(dir, 'uninstall.exe');
   if (!existsSync(uninstall)) throw new Error(`${uninstall}가 없다`);
   sh(uninstall, ['/S']);
@@ -629,6 +665,16 @@ function smokeNsis(setup) {
 export function migrationSmokeAllowed(env = process.env, platform = process.platform) {
   return platform === 'win32' && env.CI === 'true' && env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
 }
+
+// tasklist /fo csv /nh 출력에서 그 이미지의 pid
+export function pidsFromCsv(text, image) {
+  return text
+    .split(/\r?\n/)
+    .map((l) => /^"([^"]+)","(\d+)"/.exec(l))
+    .filter((m) => m && m[1].toLowerCase() === image.toLowerCase())
+    .map((m) => Number(m[2]));
+}
+const imagePids = (image) => pidsFromCsv(spawnSync('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${image}`], { encoding: 'utf8', timeout: DIAG_TIMEOUT_MS }).stdout ?? '', image);
 
 export const MIGRATION_SEED = {
   'jobs.json': '{"v":1,"nextId":77,"jobs":[]}',
@@ -709,6 +755,16 @@ function smokeNsisMigration(setup) {
       return { ok: logs.includes('main 창을 보임'), why: '새 로그에 창을 보였다는 줄이 없다' };
     });
     if (!w.ok) throw new Error(`NSIS 이전: ${w.why}`);
+    // 앱이 켜진 채 업데이트: 설치기가 앱을 닫고 바꾼 뒤 /R로 다시 연다(새 pid). 다시 열린 앱이 물려받은 파이프를 쥐지 않게 stdio는 끈다
+    const was = imagePids(exeIn(dir));
+    const up = spawnSync(resolve(setup), ['/P', '/UPDATE', '/R'], { stdio: 'ignore', timeout: SH_TIMEOUT_MS, killSignal: 'SIGKILL' });
+    if (up.status !== 0) throw new Error(`NSIS 켜진 채 업데이트: exit ${up.status ?? up.error?.code}`);
+    const again = waitFor(60_000, () => {
+      const now = imagePids(exeIn(dir));
+      return { ok: now.length > 0 && now.every((p) => !was.includes(p)), why: `앱이 새로 열리지 않았다(전 [${was}], 뒤 [${now}])` };
+    });
+    if (!again.ok) throw new Error(`NSIS 켜진 채 업데이트: ${again.why}`);
+    spawnSync('taskkill', ['/IM', exeIn(dir), '/T', '/F'], { stdio: 'ignore' });
   } finally {
     spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
   }

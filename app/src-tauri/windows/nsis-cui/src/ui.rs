@@ -6378,7 +6378,8 @@ mod tests {
     }
 
     /// 대체 경로 기록 한 줄을 쓰지 못하면(FileWriteUTF16LE 오류) 기록을 bad로 두고, 파일 교체는 방금 비켜 둔
-    /// 옛 파일을 제자리로 돌린 뒤 기존 실패(file-locked)로 간다. 기록은 Rename 뒤에 쓴다(순서 유지)
+    /// 옛 파일을 제자리로 돌린 뒤 실패로 간다. 원인은 잠긴 파일이 아니라 임시 폴더 쓰기라 disk-full·unknown으로 가른다(#318).
+    /// 기록은 Rename 뒤에 쓴다(순서 유지)
     #[test]
     fn plain_journal_write_failure_restores_and_fails() {
         let (_, nsh) = scripts();
@@ -6404,7 +6405,14 @@ mod tests {
             .find("Rename \"$R9.cui-old\" \"$R9\"")
             .expect("제자리로")
             + bad;
-        assert!(body[back..].contains("!insertmacro CUI_FAIL \"file-locked\""));
+        let end = body[back..].find("Pop $R8").expect("원인 가르기 끝") + back;
+        let cause = &body[back..end];
+        assert!(!cause.contains("file-locked"), "잠긴 파일로 말하지 않는다");
+        assert!(cause.contains("${If} ${Errors}\n            StrCpy $R9 \"$R9.cui-old\""));
+        let same = cause.find("${If} $R7 == $R8").expect("같은 드라이브 확인");
+        let full = cause.find("CUI_FAIL \"disk-full\"").expect("disk-full");
+        assert!(same < full);
+        assert!(cause.contains("CUI_FAIL \"unknown\" \"journal $R9\""));
     }
 
     /// WebView2 부트스트래퍼는 공용 $TEMP가 아니라 이 설치기의 $PLUGINSDIR에 둔다

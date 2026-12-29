@@ -1617,8 +1617,32 @@ Var CUI_POkH
         ; 기록을 남기지 못했으면 되돌리기가 이 파일을 모른다: 방금 비켜 둔 옛 파일을 바로 제자리로 돌리고 실패로 보낸다.
         ; 기록이 bad라 CUI.PlainRestore는 $CUI_Rb = partial로 두어 실패 화면이 '되돌렸다'고 말하지 않는다
         ${If} $CUI_PJnl == "bad"
+          ; 원인은 이 파일이 아니라 $PLUGINSDIR(%TEMP%) 쓰기다(#318). 문구가 '이 드라이브'라 설치 폴더와 같은 드라이브일 때만
+          ; disk-full로 말하고, 그 밖은 unknown이다. 제자리로 돌리지 못했으면 남은 사본의 이름을 상세에 적는다
+          ClearErrors
           Rename "$R9.cui-old" "$R9"
-          !insertmacro CUI_FAIL "file-locked" "journal $R9"
+          ${If} ${Errors}
+            StrCpy $R9 "$R9.cui-old"
+          ${EndIf}
+          Push $R8
+          ClearErrors
+          ${GetRoot} "$PLUGINSDIR" $R7
+          ${GetRoot} "$INSTDIR" $R8
+          ${If} $R7 == $R8
+            ${DriveSpace} "$R7\" "/D=F /S=M" $R8
+            ${If} ${Errors}
+              StrCpy $R8 ""
+            ${EndIf}
+          ${Else}
+            StrCpy $R8 ""
+          ${EndIf}
+          ${If} $R8 != ""
+          ${AndIf} $R8 < 16
+            !insertmacro CUI_FAIL "disk-full" "journal $R9, free < 16MB"
+          ${Else}
+            !insertmacro CUI_FAIL "unknown" "journal $R9"
+          ${EndIf}
+          Pop $R8
         ${EndIf}
       ${EndIf}
     ${Else}

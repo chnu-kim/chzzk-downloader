@@ -935,6 +935,38 @@ fn huge_moov_is_rejected_before_reading_its_body() {
     assert!(format!("{e:?}").contains("너무 크다"), "{e:?}");
 }
 
+/// 옛 `moov` 본문은 `MAX_META_BOX`와 같은 길이까지 받는다. 본문 대부분이 옛 `udta`면 새 `moov`는 작아서 뒤의 크기 검사에
+/// 걸리지 않으므로, 이 경계는 `plan_rewrite`의 첫 검사만 정한다.
+#[test]
+fn old_moov_body_of_exactly_the_limit_is_rewritten() {
+    let plan = |body_len: u64| {
+        let ftyp = ftyp();
+        let kept = synth_moov(&[stco(&[0])])[8..].to_vec();
+        let end = ftyp.len() as u64 + 8 + body_len;
+        let mut head = ftyp;
+        head.extend_from_slice(&u32::try_from(body_len + 8).unwrap().to_be_bytes());
+        head.extend_from_slice(b"moov");
+        head.extend_from_slice(&kept);
+        let old_udta = body_len - kept.len() as u64;
+        head.extend_from_slice(&u32::try_from(old_udta).unwrap().to_be_bytes());
+        head.extend_from_slice(b"udta");
+        let mut f = SparseFile::new(&head, end + 8);
+        f.put(end, &put(b"mdat", &[]));
+        (plan_sparse(&mut f, &udta()), kept, end)
+    };
+    let (p, kept, end) = plan(MAX_META_BOX);
+    let Plan::Rewrite(p) = p.unwrap() else {
+        panic!("다시 써야 한다");
+    };
+    // 줄어든 자리는 free로 채워 뒤가 움직이지 않는다
+    assert_eq!((p.after, p.out_len()), (end, end + 8));
+    let new = put(b"moov", &[kept, udta()].concat());
+    assert!(p.moov.starts_with(&new), "옛 자식과 새 udta만 남는다");
+    assert_eq!(&p.moov[new.len() + 4..new.len() + 8], b"free");
+
+    assert!(bad_detail(plan(MAX_META_BOX + 1).0).contains("너무 크다"));
+}
+
 /// `moov` 뒤 `free`가 `MAX_META_BOX`를 넘으면 흡수하지 않는다: 새 `moov`가 `free` 크기만큼 메모리를 쓰지 않고, 뒤를
 /// `delta`만큼 옮긴다(Codex medium). 흡수하면 `moov`가 1 GiB가 된다.
 #[test]

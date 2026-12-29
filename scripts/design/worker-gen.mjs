@@ -41,13 +41,13 @@ export const SHOTS = {
   'shot-quality': [704, 584],
   'shot-range': [704, 584],
   'shot-jobs': [704, 520],
-  'shot-settings': [704, 900],
+  'shot-settings': [704, 1000],
   'shot-login': [704, 424],
   'shot-account': [704, 204],
   // 랜딩 기능 줄 부분 잘라 보기(2026-12-17). 구간 부분은 다운로드 창 왼쪽 칸의 폭이다
   'shot-range-card': [412, 258],
   'shot-jobs-active': [412, 258],
-  'shot-editors': [680, 158],
+  'shot-editors': [552, 158],
   // 휴대폰 판(599 이하, 2026-12-25): 앱을 좁은 창에서 다시 배치해 찍은 그림. 문서 원천에는 쓰지 않는다(렌더러가 source로 붙인다)
   'shot-login-narrow': [316, 504],
   'shot-quality-narrow': [316, 566],

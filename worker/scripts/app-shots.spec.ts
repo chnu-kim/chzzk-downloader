@@ -51,8 +51,8 @@ const APP_MIN_W = 720;
  */
 const APP_X = 8;
 const APP_W = 704;
-/** 랜딩 기능 줄 잘라 보기의 폭(카드 안쪽) */
-const CROP_W = 680;
+/** 편집자 목록 그림의 폭: 960 창에서 설정 상자 하나의 폭이다(왼쪽 목록이 생겨 720 창의 상자는 524로 좁다) */
+const CROP_W = 552;
 /**
  * 휴대폰 판(이름 끝 -narrow, 2026-12-25): 앱을 좁은 창에서 다시 배치해 찍은 그림이다. 앱은 큰 글자 설정(Windows 텍스트 225%)에서 CSS 폭 320까지
  * 이 배치로 그리므로(app/e2e/gallery.spec.ts) 잘라 낸 것도 줄인 것도 아니다. 316은 360 휴대폰의 본문 폭(318) 안에 든다.
@@ -240,9 +240,9 @@ export const SHOTS: Shot[] = [
   // 위 막대의 단추 아래 뜬 목록까지 창 하나
   { name: 'shot-jobs', scene: JOBS, viewport: { width: APP_MIN_W, height: APP_MIN_H }, clip: { x: APP_X, y: 0, width: APP_W, height: APP_MIN_H }, inside: [{ selector: '.job-group', count: 3 }, { selector: '.download-panel', count: 1 }], texts: [TITLES.a, TITLES.b, TITLES.c] },
   { name: 'shot-jobs-active', scene: RESUME, viewport: { width: APP_MIN_W, height: 720 }, clip: { x: 287, y: 79, width: 412, height: 258 }, inside: [], texts: [TITLES.a, TITLES.d], hide: ['.list-head', '.job-group h3', '.job-group ~ .job-group'] },
-  { name: 'shot-editors', scene: EDITORS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: 448, width: CROP_W, height: 158 }, inside: [], texts: ['편집자 하나', '편집자 둘'] },
-  { name: 'shot-editors-narrow', scene: EDITORS, viewport: { width: 340, height: 900 }, clip: { x: 20, y: 432, width: 300, height: 190 }, inside: [], texts: ['편집자 하나', '편집자 둘'] },
-  { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: 900 }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 2 }] },
+  { name: 'shot-editors', scene: EDITORS, viewport: { width: 960, height: 900 }, clip: { x: 308, y: 162, width: CROP_W, height: 158 }, inside: [], texts: ['편집자 하나', '편집자 둘'] },
+  { name: 'shot-editors-narrow', scene: EDITORS, viewport: { width: 340, height: 900 }, clip: { x: 20, y: 240, width: 300, height: 190 }, inside: [], texts: ['편집자 하나', '편집자 둘'] },
+  { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 1000 }, clip: { x: APP_X, y: 0, width: APP_W, height: 1000 }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 2 }] },
   { name: 'shot-login', scene: LOGIN, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: 424 }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }, { selector: 'section.surface', count: 1 }], texts: ['치지직으로 로그인'] },
   { name: 'shot-login-narrow', scene: LOGIN, viewport: { width: NARROW_VW, height: 600 }, clip: { x: NARROW_X, y: 0, width: NARROW_W, height: 504 }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }, { selector: 'section.surface', count: 1 }], texts: ['치지직으로 로그인'] },
   { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: 204 }, inside: [{ selector: '[role="menu"]', count: 1 }], texts: [CHANNEL, OTHER.channelName, '로그아웃…'] },

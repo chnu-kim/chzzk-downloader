@@ -12,7 +12,7 @@ describe("shotPicture", () => {
   it("본문 그림: 다크 source + 라이트 img, 지연 로딩. 휴대폰 판이 없는 그림은 폭 조건 source가 없다", () => {
     const t = renderHtml(shotPicture("shot-settings", { alt: "설정 <목록>", lazy: true }));
     expect(t).toBe(
-      `<picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="704" height="900"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="704" height="900" loading="lazy"></picture>`,
+      `<picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="704" height="1000"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="704" height="1000" loading="lazy"></picture>`,
     );
     expect(t).not.toContain("max-width: 599px");
   });
@@ -82,8 +82,8 @@ describe("shotFigure", () => {
 });
 
 describe("SHOT_SIZE", () => {
-  it("문서 그림은 앱 최소 창(720)에서 찍은 704 폭, 랜딩 기능 줄 잘라 보기는 680, 휴대폰 판은 360 화면의 본문 폭(318) 안이다", () => {
-    const want: Record<string, number> = { "shot-range-card": 412, "shot-jobs-active": 412, "shot-editors": 680, "shot-login-narrow": 316, "shot-quality-narrow": 316, "shot-range-card-narrow": 300, "shot-editors-narrow": 300 };
+  it("문서 그림은 앱 최소 창(720)에서 찍은 704 폭, 편집자 목록은 설정 상자의 폭 552, 휴대폰 판은 360 화면의 본문 폭(318) 안이다", () => {
+    const want: Record<string, number> = { "shot-range-card": 412, "shot-jobs-active": 412, "shot-editors": 552, "shot-login-narrow": 316, "shot-quality-narrow": 316, "shot-range-card-narrow": 300, "shot-editors-narrow": 300 };
     for (const [n, { w }] of Object.entries(SHOT_SIZE)) expect(w, n).toBe(want[n] ?? 704);
     for (const gone of ["shot-jobs-wide", "shot-mark", "shot-mark-narrow"]) expect(Object.keys(SHOT_SIZE)).not.toContain(gone);
   });

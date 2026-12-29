@@ -898,7 +898,7 @@ body:has(.auth-card) {
 @media (min-width: 960px) {
   .tile-wide {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) calc(var(--space-96) * 7 + var(--space-48));
+    grid-template-columns: minmax(0, 1fr) calc(var(--space-96) * 6 + var(--space-16));
     align-items: center;
   }
   .tile-wide > .shot {

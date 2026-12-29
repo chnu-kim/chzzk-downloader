@@ -484,6 +484,7 @@ const base = {
 
   'settings.about.title': '정보',
   'settings.about.version': '버전 {app}',
+  'settings.about.changes': '버전별 바뀐 점',
   'settings.about.licenses': '오픈소스 라이선스',
   'settings.about.openLogs': '로그 폴더 열기',
   'settings.about.checkUpdate': '업데이트 확인',
@@ -591,7 +592,6 @@ const base = {
   'update.installing': '설치하고 다시 시작하는 중',
   'update.failed': '업데이트하지 못했어요',
   'update.untrusted': '업데이트 파일을 확인할 수 없어 다운로드하지 않았어요',
-  'update.notes.title': '이번 버전에서 바뀐 점',
 
   // OS 알림·전원 사유(content.md §14). Rust 상수(`crates/shell/src/notify.rs`)와 같은 글자다. 제목에 앱 이름을 넣지 않는다.
   // `notify.many`는 완료·실패 묶음 알림 둘의 본문 `many_body`다(제목은 `completed`·`failed`가 다르다)

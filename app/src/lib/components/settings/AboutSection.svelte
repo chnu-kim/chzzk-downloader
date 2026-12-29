@@ -164,8 +164,8 @@
     }
   }
 
-  /** 웹 링크(개인정보 처리방침·오픈소스 라이선스): Worker 페이지를 외부 브라우저로 연다(DC-15·DC-80) */
-  async function openPage(page: 'privacy' | 'licenses') {
+  /** 웹 링크(바뀐 점·개인정보 처리방침·오픈소스 라이선스): Worker 페이지를 외부 브라우저로 연다(DC-15·DC-80) */
+  async function openPage(page: 'changes' | 'privacy' | 'licenses') {
     try {
       await api.openWebPage(page);
     } catch (e) {
@@ -274,9 +274,10 @@
     </div>
   </div>
 
-  <!-- 링크 줄(DC-15·DC-80): 웹 페이지 둘은 [개인정보 처리방침]과 같은 표시 조건(features.auth, 릴리스는 늘 보임), 폴더 둘은 늘 -->
+  <!-- 링크 줄(DC-15·DC-80): 웹 페이지 셋은 [개인정보 처리방침]과 같은 표시 조건(features.auth, 릴리스는 늘 보임), 폴더 둘은 늘 -->
   <div class="row link-row">
     {#if info?.features.auth}
+      <Link variant="web" onclick={() => void openPage('changes')} label={t('settings.about.changes')} />
       <Link variant="web" onclick={() => void openPage('privacy')} label={t('auth.privacy')} />
       <Link variant="web" onclick={() => void openPage('licenses')} label={t('settings.about.licenses')} />
     {/if}

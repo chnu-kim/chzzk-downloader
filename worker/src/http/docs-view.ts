@@ -24,6 +24,9 @@ function dateText(iso: string): string {
 /** 문서 첫 화면 ‘시작하기’ 카드의 그림(장식, 읽는 글은 카드 제목이 맡는다) */
 const START_ICONS: Readonly<Record<string, WorkerIconName>> = { "/docs/install": "download", "/docs/start": "play" };
 
+/** ‘바뀐 점’ 장(worker-gen.mjs CHANGES_SLUG). 차례를 두지 않는다: 버전이 쌓일수록 숫자만 늘어선 목록이 본문을 밀어낸다(ADR-0815) */
+export const CHANGES_SLUG = "changes";
+
 /** 문서 slug 목록(라우터·테스트가 쓴다) */
 export const DOC_SLUGS: readonly string[] = DOCS.map((d) => d.slug);
 
@@ -130,7 +133,7 @@ export function renderDoc(config: Config, page: MdPage): Response {
   // 순서: 위치 줄 › h1 › 마지막 수정일 › 요지 › 이 페이지에서 › 본문 › 관련 문서 › 이전·다음(수정일은 제목 바로 아래, Microsoft Learn·JetBrains 문서처럼)
   // 문서 장은 절 끝 ‘목차 보기’를 두지 않는다(사이트 개편 2026-12-17: 절마다 같은 링크가 되풀이돼 본문을 끊었다). 정책은 그대로다
   const main = renderBlocks(page.blocks, page.slug);
-  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${updated}${lead}${toc(page.blocks)}${main}${related(page)}${pager(path)}`;
+  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${updated}${lead}${page.slug === CHANGES_SLUG ? "" : toc(page.blocks)}${main}${related(page)}${pager(path)}`;
   return htmlPage(config, 200, page.title, body, {
     shell: "docs",
     nav: { kind: "anon" },

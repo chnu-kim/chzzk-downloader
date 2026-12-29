@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { COPY } from "../../src/http/copy";
 import { MIN_OS } from "../../src/core/landing";
-import { anchorTitle, DOC_SLUGS, docOf, pagerNeighbors, TOC_MIN_H2 } from "../../src/http/docs-view";
+import { CHANGES_SLUG, anchorTitle, DOC_SLUGS, docOf, pagerNeighbors, TOC_MIN_H2 } from "../../src/http/docs-view";
 import { DOCS, DOCS_NAV } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
 import { type Block, inlineText, tocLabel } from "../../src/http/markup";
@@ -86,9 +86,20 @@ describe("/docs/:slug", () => {
         expect(t).toContain(`<meta name="description" content="${page.summary}">`);
       }
       const h2s = page.blocks.filter((b) => b.t === "h2").length;
-      expect(main.includes('class="toc"')).toBe(h2s >= TOC_MIN_H2);
+      expect(main.includes('class="toc"')).toBe(h2s >= TOC_MIN_H2 && page.slug !== CHANGES_SLUG);
     });
   }
+
+  it("버전별 바뀐 점: 새 버전이 맨 위이고 버전마다 날짜와 노트가 있다. 차례는 없다(ADR-0815)", async () => {
+    const page = docOf(CHANGES_SLUG);
+    const vs = page?.blocks.flatMap((b) => (b.t === "h2" ? [b.text] : [])) ?? [];
+    expect(vs.length).toBeGreaterThan(1);
+    expect(vs).toEqual([...vs].sort((a, b) => b.localeCompare(a, "en", { numeric: true })));
+    expect(page?.blocks.map((b) => b.t)).toEqual(vs.flatMap(() => ["h2", "p", "ul"]));
+    const t = await (await new Browser().get("/docs/changes")).text();
+    expect(count(mainOf(t), /<p class="meta num">20\d\d\. \d{1,2}\. \d{1,2}\.<\/p>/g)).toBe(vs.length);
+    expect(t).not.toContain('class="toc"');
+  });
 
   it("이전·다음: 첫 장은 다음만, 가운데는 둘 다(rel prev·next)", async () => {
     const first = await (await new Browser().get(`/docs/${DOC_SLUGS[0] ?? ""}`)).text();
@@ -135,12 +146,12 @@ const navOf = (t: string, cls: string): string => new RegExp(`<nav class="${cls}
 const hrefsIn = (h: string): string[] => [...h.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1] ?? "");
 const textOf = (xs: readonly Block[]): string => xs.map((b) => (b.t === "p" ? inlineText(b.c) : b.t === "table" ? b.rows.map((r) => r.map(inlineText).join(" ")).join(" ") : b.t === "pre" ? b.text : b.t === "h2" || b.t === "h3" ? b.text : "")).join("\n");
 
-/** 이전·다음이 따르는 순서(2026-12-25 묶음 셋): 문서 장 아홉, 문제 해결. 정책은 바닥글에 있다 */
-const READING_ORDER = ["/docs/install", "/docs/start", "/docs/download", "/docs/range", "/docs/jobs", "/docs/editors", "/docs/settings", "/docs/account", "/docs/cli", "/help"];
+/** 이전·다음이 따르는 순서(2026-12-25 묶음 셋): 문서 장 아홉, 문제 해결, 바뀐 점. 정책은 바닥글에 있다 */
+const READING_ORDER = ["/docs/install", "/docs/start", "/docs/download", "/docs/range", "/docs/jobs", "/docs/editors", "/docs/settings", "/docs/account", "/docs/cli", "/help", "/docs/changes"];
 
 describe("문서 목록·이전/다음·이 페이지에서", () => {
-  it("목록 묶음은 셋이고 순서가 읽는 순서다(정책은 바닥글)", () => {
-    expect(DOCS_NAV.map((g) => g.title)).toEqual(["시작하기", "사용법", "문제 해결"]);
+  it("목록 묶음은 넷이고 순서가 읽는 순서다(정책은 바닥글)", () => {
+    expect(DOCS_NAV.map((g) => g.title)).toEqual(["시작하기", "사용법", "문제 해결", "업데이트"]);
     const order = DOCS_NAV.flatMap((g) => g.items.map((i) => i.href));
     expect(order).toEqual(READING_ORDER);
   });
@@ -171,7 +182,7 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       const t = await pageText(path);
       const h2s = page.blocks.flatMap((b) => (b.t === "h2" ? [b] : []));
       const toc = /<nav class="toc"[^>]*>([\s\S]*?)<\/nav>/.exec(t)?.[1] ?? "";
-      if (h2s.length >= TOC_MIN_H2) {
+      if (h2s.length >= TOC_MIN_H2 && page.slug !== CHANGES_SLUG) {
         expect(hrefsIn(toc)).toEqual(h2s.map((h) => `#${h.id}`));
         for (const h of h2s) expect(untok(toc).replaceAll("\u00a0", " ")).toContain(`<a href="#${h.id}">${h.text}</a>`);
         // 목차 항목은 두 줄이면 가운데 한 곳에서만 줄이 바뀐다(tocLabel, 5회차)
@@ -186,7 +197,8 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
 
     it(`${page.slug}: 요지·수정일·관련 문서 1~4개가 있고, 위치 줄의 첫 칸이 문서 목록으로 가는 유일한 지름길이다`, async () => {
       expect(page.summary).not.toBeNull();
-      expect(page.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      // 버전별 바뀐 점은 버전마다 날짜가 있어 수정일을 따로 적지 않는다
+      if (page.slug !== CHANGES_SLUG) expect(page.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(page.related.length).toBeGreaterThanOrEqual(1);
       expect(page.related.length).toBeLessThanOrEqual(4);
       const t = await pageText(path);

@@ -1152,6 +1152,10 @@ fn web_page_and_window_focus_json() {
         serde_json::from_value::<WebPage>(json!("licenses")).unwrap(),
         WebPage::Licenses
     );
+    assert_eq!(
+        serde_json::from_value::<WebPage>(json!("changes")).unwrap(),
+        WebPage::Changes
+    );
     assert!(serde_json::from_value::<WebPage>(json!("terms")).is_err());
     assert_eq!(
         to_json(&WindowFocusPayload { focused: false }),

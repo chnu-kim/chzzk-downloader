@@ -1007,6 +1007,7 @@ test('checkGeneratedHelp: 머리·import·내보내기 줄과 JSON 항목 스키
   const bad = [
     ['id 모양', mod([{ ...topic, id: 'A_1' }])],
     ['빈 절', mod([{ ...topic, blocks: [] }])],
+    ['문단의 meta가 true가 아님', withBlock({ t: 'p', c: ['x'], meta: 'x' })],
     ['모르는 블록', withBlock({ t: 'script', text: 'x' })],
     ['그림 확장자', withBlock({ t: 'figure', name: 'shot.svg', alt: 'a', caption: null, w: 1, h: 1 })],
     ['모르는 키', withBlock({ t: 'p', c: ['x'], html: 'y' })],

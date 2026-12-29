@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseMarkdown } from './markdown.mjs';
-import { isNarrow, normalizeKeys, patternShortcutKeys, shortcutTableErrors, SHORTCUTS_ID, withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, CLIP_BUDGET, SHOT_BUDGET, SHOT_MAX_FILES, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
+import { changesPage, isNarrow, normalizeKeys, patternShortcutKeys, shortcutTableErrors, SHORTCUTS_ID, withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, CLIP_BUDGET, SHOT_BUDGET, SHOT_MAX_FILES, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -614,4 +614,28 @@ test('저장소: /help 단축키 절이 patterns.md §8의 \`/help\` 행과 같�
   const pm = readFileSync(join(ROOT, 'docs/design/system/patterns.md'), 'utf8');
   assert.deepEqual(shortcutTableErrors(page, pm), []);
   assert.ok(patternShortcutKeys(pm).includes('⌘Z/Ctrl+Z'));
+});
+
+test('버전별 바뀐 점: 노트와 날짜의 짝이 맞지 않으면 실패하고, 새 버전부터 제목·날짜·목록을 만든다(ADR-0815)', () => {
+  const root = join(tmp, 'changes');
+  const put = (rel, text) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  put('site/changes.json', '{"title":"제목","summary":"요지"}');
+  put('release/notes/0.9.0.md', '- 하나\n');
+  put('release/notes/0.10.0.md', '- [둘] **그대로**\n- 셋\n');
+  put('release/note-dates.json', '{"0.9.0":"2026-01-02"}');
+  assert.throws(() => changesPage(root), /0\.10\.0의 날짜/);
+  put('release/note-dates.json', '{"0.9.0":"2026-01-02","0.10.0":"2026-02-03","0.11.0":"2026-03-04"}');
+  assert.throws(() => changesPage(root), /0\.11\.0의 노트/);
+  put('release/note-dates.json', '{"0.9.0":"2026-01-02","0.10.0":"2026-02-03"}');
+  const page = changesPage(root);
+  assert.equal(page.updated, null);
+  assert.deepEqual(page.blocks.slice(0, 3), [
+    { t: 'h2', id: '0-10-0', text: '0.10.0' },
+    { t: 'p', c: ['2026. 2. 3.'], meta: true },
+    { t: 'ul', items: [{ c: ['[둘] **그대로**'] }, { c: ['셋'] }] },
+  ]);
+  assert.equal(page.blocks[3].text, '0.9.0');
 });

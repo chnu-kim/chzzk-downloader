@@ -122,7 +122,8 @@ export interface ListItem {
 
 export type Block =
   | { readonly t: "h2" | "h3"; readonly id: string; readonly text: string }
-  | { readonly t: "p"; readonly c: readonly Inline[] }
+  /** meta: 옅은 작은 글(‘바뀐 점’의 날짜, 생성기가 만든다). 마크다운으로는 쓸 수 없다 */
+  | { readonly t: "p"; readonly c: readonly Inline[]; readonly meta?: true }
   | { readonly t: "ul" | "ol"; readonly items: readonly ListItem[] }
   | { readonly t: "pre"; readonly text: string }
   | { readonly t: "table"; readonly caption: string; readonly head: readonly string[]; readonly rows: readonly (readonly (readonly Inline[])[])[] }
@@ -293,7 +294,7 @@ export function renderBlocks(blocks: readonly Block[], idBase: string, opts: { r
       case "h3":
         return html`<h3 id="${b.id}">${b.text}</h3>`;
       case "p":
-        return html`<p>${renderInline(b.c)}</p>`;
+        return b.meta === true ? html`<p class="meta num">${renderInline(b.c)}</p>` : html`<p>${renderInline(b.c)}</p>`;
       case "ul":
         return html`<ul>${b.items.map(listItem)}</ul>`;
       case "ol":

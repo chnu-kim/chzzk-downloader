@@ -8,13 +8,12 @@
   // 퍼센트 정수, 모르거나 설치 중이면 값 모름(정지 무늬, valuetext = 화면 글). 막대 이름은 진행 글(aria-labelledby).
   // [지금 업데이트]는 라벨 글자를 그대로 보이고 회전 표시 없이 aria-disabled이며 진행 글을 가리킨다(aria-describedby). [×] 없음.
   // 낭독은 AppBanners가 상주 LiveAnnouncer로 25% 문턱마다 한다(DC-57): 이 노드에는 라이브 영역이 없다.
-  // 새 버전(UI 개편 DC-64 ②): [지금 업데이트] + [×](이번 실행만), [나중에] 없음. 바뀐 점은 기본 접힘(DC-22).
+  // 새 버전(UI 개편 DC-64 ②): [지금 업데이트] + [×](이번 실행만), [나중에] 없음. 바뀐 점은 앱에 보이지 않고 홈페이지에 둔다(ADR-0815).
   // 실패(UI 개편 DC-65 R65-1·R65-2): 두 칸(제목 + 본문 `common.keepUsing`) + 해결 동작 하나 + [×]. 서명 확인 실패는 danger(낭독은 alert).
   import { t } from '../../copy/ko';
-  import { keepSepWithPrev, updateNoteLines } from '../../format/display';
+  import { keepSepWithPrev } from '../../format/display';
   import Notice from '../ui/Notice.svelte';
   import ProgressBar from '../ui/ProgressBar.svelte';
-  import UpdateNotes from './UpdateNotes.svelte';
 
   type Mode = 'available' | 'progress' | 'failed' | 'untrusted';
 
@@ -25,8 +24,6 @@
     progressText?: string | null;
     /** 진행 막대 값(0~99 정수). null이면 값 모름(총량 모름·설치 중) */
     progressValue?: number | null;
-    /** latest.json의 바뀐 점(서명되지 않는 일반 텍스트). 새 버전을 알릴 때만 접는 줄로 보인다 */
-    notes?: string | null;
     /** 동작 단추 라벨: [지금 업데이트]·[다시 시도]·[업데이트 확인] */
     actionLabel: string;
     /** 동작이 진행 중이라 다시 누를 수 없다([업데이트 확인] 확인 중, R65-5) — 눌린 채 회전 */
@@ -38,13 +35,11 @@
     onclose?: () => void;
   }
 
-  let { mode, version, progressText = null, progressValue = null, notes = null, actionLabel, actionLoading = false, actionBlocked = false, onaction, onclose }: Props = $props();
+  let { mode, version, progressText = null, progressValue = null, actionLabel, actionLoading = false, actionBlocked = false, onaction, onclose }: Props = $props();
 
   const uid = $props.id();
   const progressId = `${uid}-progress`;
   const failedMode = $derived(mode === 'failed' || mode === 'untrusted');
-  // 정리 뒤 남는 줄이 있을 때만 슬롯을 넘긴다(빈 자기 줄이 생기지 않게)
-  const hasNotes = $derived(updateNoteLines(notes).length > 0);
 </script>
 
 <Notice
@@ -62,7 +57,6 @@
     },
   ]}
   {onclose}
-  details={mode === 'available' && hasNotes ? details : undefined}
 >
   {#if failedMode}
     {t('common.keepUsing')}
@@ -74,10 +68,6 @@
     {t('update.banner', { version })}
   {/if}
 </Notice>
-
-{#snippet details()}
-  <UpdateNotes {notes} />
-{/snippet}
 
 <style>
   /* 진행 글 아래 막대(글 줄과 같은 폭, 위 간격 8) */

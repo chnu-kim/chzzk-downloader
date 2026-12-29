@@ -6,7 +6,7 @@
 //             고지 머리의 'Used in:' 줄(저장소 경로)은 옮기지 않는다(사이트에 저장소 경로를 내지 않는다, 사이트 개편 K6).
 //             LICENSE.md(앱 자체의 PolyForm Strict 원문)는 APP_LICENSE로 옮긴다: Required Notice 줄의 저장소 주소는 운영자 표기로 바꾸고 <주소>의 꺾쇠를 뗀다
 //   help      help/*.md(+ help/ids.json) → worker/src/http/help.generated.ts
-//   docs      site/docs/*.md + site/docs/index.json → worker/src/http/docs.generated.ts (DOCS_NAV·DOCS)
+//   docs      site/docs/*.md + site/docs/index.json + release/notes/*.md·release/note-dates.json(‘바뀐 점’ 장) → worker/src/http/docs.generated.ts (DOCS_NAV·DOCS)
 //   legal     site/legal/{privacy,terms}.md(지금 판, LEGAL) + site/legal/prior/<slug>-<시행일>.md(이전 판, LEGAL_PRIOR) → worker/src/http/legal.generated.ts
 //   마크다운 셋은 scripts/design/markdown.mjs 부분집합 하나로 읽고 서로의 링크·앵커를 확인한다(ADR-0039)
 // 사용: node scripts/design/worker-gen.mjs --write|--check [icons assets licenses help docs legal …] [--root <dir>]   (대상이 없으면 전부)
@@ -95,6 +95,10 @@ export const PATHS = {
   ],
   /** /licenses의 절 앵커(문서 링크 검사용). 앱 라이선스 절은 app, 나머지는 위 id(reading-view LICENSE_FACTS와 같다, reading.test) */
   licenseAnchors: ['app', 'lucide', 'hlsjs'],
+  /** ‘바뀐 점’ 장: 머리 글과 버전별 노트·날짜 */
+  changes: 'site/changes.json',
+  notesDir: 'release/notes',
+  noteDates: 'release/note-dates.json',
   /** 앱 자체의 라이선스 원문(약관 제13조가 가리킨다) */
   appLicense: 'LICENSE.md',
   /** 앱 프런트 의존성 버전의 원천(고지 머리 줄의 버전) */
@@ -460,6 +464,40 @@ function helpSource(root) {
   return mdNames(root, PATHS.helpDir);
 }
 
+/** ‘바뀐 점’ 장의 slug. 앱의 [바뀐 점] 링크(shell WebPage::Changes)가 여는 주소다 */
+export const CHANGES_SLUG = 'changes';
+
+/**
+ * ‘바뀐 점’ 장: 머리(site/changes.json의 제목·요지) 뒤에 버전마다 제목·날짜·목록(새 버전부터). 노트는 일반 텍스트라 마크다운으로 읽지 않고 블록을 바로 만든다.
+ * 노트와 날짜는 짝이 맞아야 한다(ADR-0815): 버전을 올릴 때 날짜를 빠뜨리면 여기서 실패한다
+ */
+export function changesPage(root) {
+  const dir = join(root, PATHS.notesDir);
+  const versions = existsSync(dir) ? readdirSync(dir).flatMap((f) => /^(\d+\.\d+\.\d+)\.md$/.exec(f)?.[1] ?? []) : [];
+  const json = (rel) => {
+    try {
+      return JSON.parse(readText(root, rel));
+    } catch (e) {
+      throw new GenError(`${rel}: JSON 해석 실패: ${e.message}`);
+    }
+  };
+  const [dates, head] = [json(PATHS.noteDates), json(PATHS.changes)];
+  const errs = [
+    ...versions.filter((v) => !/^\d{4}-\d{2}-\d{2}$/.test(dates[v] ?? '')).map((v) => `${PATHS.noteDates}: ${v}의 날짜(YYYY-MM-DD)가 없다`),
+    ...Object.keys(dates).filter((v) => !versions.includes(v)).map((v) => `${PATHS.noteDates}: ${v}의 노트(${PATHS.notesDir}/${v}.md)가 없다`),
+  ];
+  if (errs.length) throw new GenError(errs.join('\n'));
+  versions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+  const page = { title: head.title, summary: head.summary, updated: null, effective: null, previous: null, consent: null, change: null, related: ['install'], blocks: [], links: [], ids: [] };
+  for (const v of versions) {
+    const id = v.replaceAll('.', '-');
+    const items = readText(root, `${PATHS.notesDir}/${v}.md`).split(/\r?\n/).flatMap((l) => (l.startsWith('- ') ? [{ c: [l.slice(2).trim()] }] : []));
+    page.ids.push(id);
+    page.blocks.push({ t: 'h2', id, text: v }, { t: 'p', c: [dates[v].split('-').map((n) => `${Number(n)}.`).join(' ')], meta: true }, { t: 'ul', items });
+  }
+  return page;
+}
+
 /** site/docs/index.json → { groups: [{ title, items: (slug | "/경로" | { href, title, summary }) [] }] } */
 function readDocsIndex(root) {
   const rel = PATHS.docsIndex;
@@ -521,6 +559,7 @@ export function readSite(root) {
   const parse = (rel, kind) => parseMarkdown(readText(root, rel), rel, { headings: kind === 'help' ? 'sub' : true, meta: META[kind], figures });
   const help = helpSource(root).map((id) => ({ id, rel: `${PATHS.helpDir}/${id}.md`, ...parse(`${PATHS.helpDir}/${id}.md`, 'help') }));
   const docs = existsSync(join(root, PATHS.docsDir)) ? mdNames(root, PATHS.docsDir).map((slug) => ({ slug, rel: `${PATHS.docsDir}/${slug}.md`, ...parse(`${PATHS.docsDir}/${slug}.md`, 'docs') })) : [];
+  if (existsSync(join(root, PATHS.changes))) docs.push({ slug: CHANGES_SLUG, rel: PATHS.changes, ...changesPage(root) });
   const legal = PATHS.legal.filter((slug) => existsSync(join(root, PATHS.legalDir, `${slug}.md`))).map((slug) => ({ slug, rel: `${PATHS.legalDir}/${slug}.md`, ...parse(`${PATHS.legalDir}/${slug}.md`, 'legal') }));
   const prior = legalPriorSource(root).map(({ name, slug, date }) => ({ slug, date, path: `/${slug}/${date}`, rel: `${PATHS.legalPriorDir}/${name}.md`, ...parse(`${PATHS.legalPriorDir}/${name}.md`, 'legal') }));
   for (const d of docs) if (!ID_RE.test(d.slug)) throw new GenError(`${d.rel}: 파일 이름(slug)이 ^[a-z0-9-]+$가 아니다`);
@@ -652,7 +691,7 @@ export function buildDocs(root) {
   assertClean(PATHS.docsIndex, nav);
   return {
     file: PATHS.out.docs,
-    text: arrayModule('docs', `${PATHS.docsDir}/*.md ${PATHS.docsIndex}`, 'import type { DocsGroup, MdPage } from "./markup";', [
+    text: arrayModule('docs', `${PATHS.docsDir}/*.md ${PATHS.docsIndex} ${PATHS.changes} ${PATHS.notesDir}/*.md ${PATHS.noteDates}`, 'import type { DocsGroup, MdPage } from "./markup";', [
       { name: 'DOCS_NAV', type: 'DocsGroup', items: nav },
       { name: 'DOCS', type: 'MdPage', items: pages },
     ]),

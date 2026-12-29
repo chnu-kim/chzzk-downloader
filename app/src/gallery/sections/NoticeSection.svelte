@@ -3,7 +3,7 @@
 <script lang="ts">
   // 알림 매트릭스: variant(inline·banner·row·toast) × tone(info·success·warning·danger, DC-16) × (제목만·동작·닫기)
   // (docs/design/system/components.md §2.12). row는 동작·닫기가 없다. 토스트는 갤러리에서는 흐름 안에 그린다.
-  import UpdateNotes from '../../lib/components/app/UpdateNotes.svelte';
+  import Disclosure from '../../lib/components/ui/Disclosure.svelte';
   import Notice from '../../lib/components/ui/Notice.svelte';
   import Toast from '../../lib/components/ui/Toast.svelte';
   import { BANNER_SHAPE, NOTICE_LIVE, NOTICE_VARIANT, TONE, type BannerShape, type NoticeVariant, type Tone } from '../../lib/components/ui/vocab';
@@ -107,7 +107,7 @@
 </Section>
 
 {#snippet details()}
-  <UpdateNotes notes={NOTICE.notes} />
+  <Disclosure variant="inline" title={TITLE.notice}>{NOTICE.body}</Disclosure>
 {/snippet}
 
 <style>

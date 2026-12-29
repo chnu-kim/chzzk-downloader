@@ -215,20 +215,22 @@ describe("랜딩 구성(2026-12-25: 한 줄 소개 + 받기 버튼 + 앱 화면 
 });
 
 describe("설치 파일 /download(ADR-0045)", () => {
-  it("감지한 OS의 큰 버튼 하나 → 최신 버전 → 카드 셋(감지한 OS가 맨 앞·배지) → 접힌 SHA-256, 머리글 [설치 파일]이 현재", async () => {
+  it("감지한 OS의 큰 버튼 하나 → 최신 버전 → 다른 운영체제 둘 → 접힌 SHA-256, 머리글 [설치 파일]이 현재", async () => {
     const t = await dl(dlm("windows"));
-    inOrder(mainOf(t), [`<h1>${COPY.downloadsTitle}</h1>`, `btn-primary btn-xl" href="/releases/${V}/${FILES.setup}"`, COPY.latestLine(V, "2030. 1. 1."), '<h3 id="windows">', COPY.thisComputer, '<h3 id="macos">', '<h3 id="linux">', 'id="checksums"']);
+    inOrder(mainOf(t), [`<h1>${COPY.downloadsTitle}</h1>`, `btn-primary btn-xl" href="/releases/${V}/${FILES.setup}"`, COPY.latestLine(V, "2030. 1. 1."), COPY.landing.otherOs, '<h3 id="macos">', '<h3 id="linux">', 'id="checksums"']);
     expect(count(t, /btn-primary/g)).toBe(1);
-    expect(count(t, /<li class="os-card">/g)).toBe(3);
+    expect(count(t, /<li class="os-item">/g)).toBe(2);
+    // 큰 단추와 같은 파일을 가리키는 링크를 되풀이하지 않는다
+    expect(count(mainOf(t), new RegExp(`href="/releases/${V}/${FILES.setup}"`, "g"))).toBe(1);
     expect(t).toContain(`<a href="/download" aria-current="page">${COPY.downloadsTitle}</a>`);
     for (const f of Object.values(FILES)) expect(t).toContain(`href="/releases/${V}/${f}" rel="nofollow"`);
     for (const os of ["windows", "macos", "linux"]) expect(t).toContain(`<a href="/docs/install#${os}">`);
   });
 
-  it("감지 실패면 채움 버튼과 배지가 없고 카드는 기본 순서", async () => {
+  it("감지 실패면 채움 버튼이 없고 셋 다 기본 순서로 보인다", async () => {
     const t = mainOf(await dl(dlm("unknown")));
     expect(t).not.toContain("btn-primary");
-    expect(t).not.toContain(COPY.thisComputer);
+    expect(t).toContain(COPY.osCardsTitle);
     inOrder(t, ['<h3 id="macos">', '<h3 id="windows">', '<h3 id="linux">']);
   });
 
@@ -271,29 +273,29 @@ describe("설치 파일 /download(ADR-0045)", () => {
   const MV = "0.1.9";
   const macRow = { id: "dmg" as const, file: `chzzk-downloader_${MV}_darwin-aarch64.dmg`, sha256: hex("9") };
   const SPLIT: Downloads = { kind: "ok", version: V, pubDate: "2030-01-01", rows: [macRow, ...ROWS.slice(1)], mac: { kind: "ok", version: MV, pubDate: "2029-12-01" } };
-  const cardOf = (t: string, os: string): string => t.split('<li class="os-card">').find((c) => c.startsWith(`<h3 id="${os}">`))?.split("</li>")[0] ?? "";
+  const cardOf = (t: string, os: string): string => t.split('<li class="os-item">').find((c) => c.startsWith(`<h3 id="${os}">`)) ?? "";
 
-  it("버전이 다르면 위 줄과 버전이 다른 카드에 그 카드의 최신 버전 줄, 해시 표는 버전마다 하나", async () => {
+  it("버전이 다르면 위 줄과 버전이 다른 칸에 그 칸의 최신 버전 줄, 해시 표는 버전마다 하나", async () => {
     const macLine = COPY.latestLine(MV, "2029. 12. 1.");
     const mainLine = COPY.latestLine(V, "2030. 1. 1.");
     const w = await dl(dlm("windows", SPLIT));
     expect(/<p class="meta num">([^<]*)</.exec(w)?.[1]).toBe(mainLine);
-    expect([cardOf(w, "macos").includes(macLine), cardOf(w, "windows").includes("최신 버전"), cardOf(w, "linux").includes("최신 버전")]).toEqual([true, false, false]);
+    expect([cardOf(w, "macos").includes(macLine), cardOf(w, "linux").includes("최신 버전")]).toEqual([true, false]);
     inOrder(w, [COPY.filesCaption(V), COPY.filesCaption(MV)]);
     const m = await dl(dlm("mac", SPLIT));
     expect(/<p class="meta num">([^<]*)</.exec(m)?.[1]).toBe(macLine);
-    expect([cardOf(m, "macos").includes("최신 버전"), cardOf(m, "windows").includes(mainLine), cardOf(m, "linux").includes(mainLine)]).toEqual([false, true, true]);
+    expect([cardOf(m, "windows").includes(mainLine), cardOf(m, "linux").includes(mainLine)]).toEqual([true, true]);
     inOrder(m, [COPY.filesCaption(MV), COPY.filesCaption(V)]);
     expect(count(m, /btn-primary/g)).toBe(1);
   });
 
-  it("맥 줄을 읽지 못하면 맥 카드(맥으로 들어왔으면 맨 위)에만 경고, 다른 버전을 맥의 것처럼 보이지 않는다", async () => {
+  it("맥 줄을 읽지 못하면 맥 칸(맥으로 들어왔으면 큰 판)에만 경고, 다른 버전을 맥의 것처럼 보이지 않는다", async () => {
     const lost: Downloads = { kind: "ok", version: V, pubDate: "2030-01-01", rows: ROWS.slice(1), mac: { kind: "unavailable" } };
     const w = await dl(dlm("windows", lost));
     expect(cardOf(w, "macos")).toContain(COPY.releaseUnavailable);
     const m = await dl(dlm("mac", lost));
-    expect(m.indexOf(COPY.releaseUnavailable)).toBeLessThan(m.indexOf('<ul class="os-cards">'));
-    expect(/<p class="meta num">[^<]*</.exec(m.slice(0, m.indexOf('<ul class="os-cards">')))).toBeNull();
+    expect(m.indexOf(COPY.releaseUnavailable)).toBeLessThan(m.indexOf('<ul class="os-items">'));
+    expect(/<p class="meta num">[^<]*</.exec(m.slice(0, m.indexOf('<ul class="os-items">')))).toBeNull();
     expect(cardOf(m, "windows")).toContain(COPY.latestLine(V, "2030. 1. 1."));
   });
 

@@ -148,14 +148,14 @@ describe("내 계정 화면(2026-12-25 재설계)", () => {
     const owner = "b2".padStart(32, "0");
     const other = "c3".padStart(32, "0");
     const t = await render(authed({ delegated: [{ channelId: owner, channelName: "<i>주인</i>", since: Date.UTC(2030, 0, 1) }, { channelId: other, channelName: "", since: Date.UTC(2030, 0, 2) }], editors: 2 }));
-    expect(t).toContain("<h4>&lt;i&gt;주인&lt;/i&gt;</h4>");
-    expect(t).toContain(`<h4>${other}</h4>`);
+    expect(t).toContain("<h3>&lt;i&gt;주인&lt;/i&gt;</h3>");
+    expect(t).toContain(`<h3>${other}</h3>`);
     expect(t).not.toContain("<i>주인");
     expect(t).toContain(`<input type="hidden" name="owner" value="${owner}">`);
     expect(t).toContain(`aria-label="${E.leaveA11y(other)}"`);
     expect(t).toContain(E.mine(2));
     const none = await render(authed({ delegated: [], editors: 0 }));
-    expect(none).toContain(`<p>${E.noneDelegated}</p>`);
+    expect(none).toContain(`<p class="item-text meta">${E.noneDelegated}</p>`);
     expect(none).toContain('<a href="/docs/editors">');
   });
 });

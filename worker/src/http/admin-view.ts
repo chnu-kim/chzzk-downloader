@@ -375,9 +375,9 @@ export function renderDisallowConfirm(
   const cancel = linkButton("/admin", COPY.cancel, { lg: true });
   if (!erase) {
     const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", lg: true, fields: { channelId: m.channelId } });
-    const other = html`<section aria-labelledby="erase-option"><h2 id="erase-option">${c.eraseOptionTitle}</h2><p>${c.eraseOptionBody}</p><p><a href="/admin/${m.channelId}/disallow?erase=1">${c.eraseLink}</a></p></section>`;
-    const body = html`<h1>${title}</h1>${target}${effects}<div class="actions">${button}${cancel}</div>${other}`;
-    return htmlPage(config, 200, title, body, { shell: "ui", nav: m.nav, path: `/admin/${m.channelId}/disallow` });
+    const other = html`<section class="status-aside" aria-labelledby="erase-option"><h2 id="erase-option">${c.eraseOptionTitle}</h2><p>${c.eraseOptionBody}</p><p><a href="/admin/${m.channelId}/disallow?erase=1">${c.eraseLink}</a></p></section>`;
+    const body = html`<div class="status-card"><h1>${title}</h1>${target}${effects}<div class="actions">${button}${cancel}</div>${other}</div>`;
+    return htmlPage(config, 200, title, body, { shell: "status", nav: m.nav, path: `/admin/${m.channelId}/disallow` });
   }
   const error = m.codeError === true ? c.badEraseCode : undefined;
   const code = field({
@@ -395,6 +395,6 @@ export function renderDisallowConfirm(
   // 위험 버튼과 확인 값 칸이 한 폼이다(값 없이 누를 수 없다: required). 폼 하나에 버튼 하나
   const form = html`<form method="post" action="/admin/disallow">${csrfInput(m.csrf)}<input type="hidden" name="channelId" value="${m.channelId}"><input type="hidden" name="erase" value="1">${code}<div class="actions"><button type="submit" class="btn btn-lg tone-danger">${c.eraseSubmit}</button>${cancel}</div></form>`;
   const summary = error === undefined ? "" : errorSummary([{ fieldId: ERASE_CODE_FIELD, message: error }]);
-  const body = html`${summary}<h1>${title}</h1>${target}${effects}${form}`;
-  return htmlPage(config, error === undefined ? 200 : 400, title, body, { shell: "ui", nav: m.nav, path: `/admin/${m.channelId}/disallow` });
+  const body = html`${summary}<div class="status-card"><h1>${title}</h1>${target}${effects}${form}</div>`;
+  return htmlPage(config, error === undefined ? 200 : 400, title, body, { shell: "status", nav: m.nav, path: `/admin/${m.channelId}/disallow` });
 }

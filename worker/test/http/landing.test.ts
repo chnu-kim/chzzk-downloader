@@ -467,7 +467,7 @@ describe("내 기기", () => {
     const b2Access = b2App.redeemBody.accessToken as string;
     // 내 기기 절의 주 동작은 확인 판으로 가는 버튼이다
     const me = await (await web.get("/me")).text();
-    expect(me).toContain(`<a class="btn btn-lg" href="/me/erase">${COPY.meDelete.title}</a>`);
+    expect(me).toContain(`<a class="btn" href="/me/erase">${COPY.meDelete.title}</a>`);
     // 확인 판: 지우면 생기는 일 + 위험 버튼(확인 값을 숨은 칸으로) + 취소
     const page = await (await web.get("/me/erase")).text();
     expect(page).toContain(`<h1>${COPY.meErase.title}</h1>`);
@@ -512,7 +512,7 @@ describe("내 기기", () => {
     expect(me).not.toContain('href="/me/erase"');
     // 할 수 없는 동작의 결과 설명·확인 값·메일 요청을 보이지 않는다(me-admin-erase-mail-offered·me-admin-erase-section-contradiction)
     const section = /<section aria-labelledby="erase">[\s\S]*?<\/section>/.exec(me)?.[0] ?? "";
-    expect(section).toBe(`<section aria-labelledby="erase"><h2 id="erase">${COPY.meDelete.title}</h2><p>${COPY.meDelete.adminNote}</p></section>`);
+    expect(section).toBe(`<section aria-labelledby="erase"><h2 id="erase">${COPY.meDelete.title}</h2><div class="item-cards"><div class="item-card"><p class="item-text meta">${COPY.meDelete.adminNote}</p></div></div></section>`);
   });
 
   it("웹 세션 없이 확인 판을 열면 내 기기로 보낸다", async () => {

@@ -112,7 +112,6 @@
   --edge: var(--space-20);
   --gap-sibling: var(--space-8);
   --gap-label: var(--space-6);
-  --section-gap: var(--space-96);
   --radius-badge: 4px;
   --radius-control: 6px;
   --radius-group: 10px;
@@ -146,7 +145,6 @@
   --doc-shell-max: 1160px;
   --docs-nav-w: 208px;
   --docs-toc-w: 192px;
-  --feature-min: 400px;
   --card-min: 240px;
   --dialog-w: 440px;
   --download-h: 480px;

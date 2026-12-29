@@ -47,11 +47,9 @@ const WORKER_ONLY = new Set([
   '--space-48',
   '--space-64',
   '--space-96',
-  '--section-gap',
   '--doc-shell-max',
   '--docs-nav-w',
   '--docs-toc-w',
-  '--feature-min',
   '--control-h-xl',
   '--frame-edge',
 ]);

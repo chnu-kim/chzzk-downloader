@@ -27,6 +27,10 @@
     <Tabs label={CHOICES.tabs} tabs={CHOICES.tabList} value={tab} onchange={(id) => (tab = id)} controls="{uid}-panel" />
     <div id="{uid}-panel" role="tabpanel" aria-labelledby="{uid}-panel-tab-{tab}" class="g-note">{CHOICES.panel}</div>
   </Row>
+  <Row label={CHOICES.tabsSide} stack>
+    <Tabs variant="side" label={CHOICES.tabsSide} tabs={CHOICES.tabList} value={tab} onchange={(id) => (tab = id)} controls="{uid}-side" />
+    <div id="{uid}-side" role="tabpanel" aria-labelledby="{uid}-side-tab-{tab}" class="g-note">{CHOICES.panel}</div>
+  </Row>
   <Row label={CHOICES.chips} stack>
     <Chips label={CHOICES.chips} options={CHOICES.chipList} value={chip} onchange={(id) => (chip = id)} />
     <Chips label={CHOICES.chipsPlain} options={CHOICES.chipListPlain} value="none" />

@@ -113,6 +113,7 @@ beforeEach(() => {
   ui.openCookieSection = false;
   ui.cookieFocus = 'input';
   ui.logoutConfirm = false;
+  ui.settingsPane = 'storage';
   auth.reset();
   platform.set('macos');
   document.documentElement.removeAttribute('data-text-scale');
@@ -1254,6 +1255,7 @@ describe('파일 이름 규칙 행(UI 개편 DC-76)', () => {
   /** 설정 보기에서 렌더한다(보기 전환 blur 판정이 ui.view를 본다) */
   function show() {
     ui.view = 'settings';
+    ui.settingsPane = 'download';
     return render(SettingsView);
   }
 
@@ -1668,12 +1670,70 @@ describe('설정 오류 Notice의 관리자 연락 경로', () => {
 
 // UI 개편 DC-74(T74.1): 절 목록·순서, 절마다 h2 + 그 h2로 aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 0,
 // 네이버 로그인 정보 펼침 행은 앱이 잠기지 않은 모든 인증 상태에서 정확히 하나이고 계정 그룹의 마지막 행이다
+describe('왼쪽 목록(ADR-0814)', () => {
+  const tab = (name: string) => screen.getByRole('tab', { name });
+  const shown = () => [...document.querySelectorAll<HTMLElement>('[data-settings-pane]:not(.pane-off)')].map((e) => e.dataset.settingsPane);
+
+  it('일곱 묶음이 제목과 같은 이름으로 놓이고 고른 하나만 보인다', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    const list = screen.getByRole('tablist', { name: t('header.settings') });
+    expect(list).toHaveAttribute('aria-orientation', 'vertical');
+    const names = within(list).getAllByRole('tab').map((e) => e.textContent?.trim());
+    expect(names).toEqual([...document.querySelectorAll('[data-settings-pane] h2')].map((e) => e.textContent?.trim()));
+    expect(shown()).toEqual(['storage']);
+    await user.click(tab(t('settings.view')));
+    expect(shown()).toEqual(['view']);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tab(t('settings.view')).id);
+    await user.keyboard('{ArrowDown}');
+    expect(shown()).toEqual(['account']);
+    expect(tab(t('settings.account'))).toHaveFocus();
+  });
+
+  it('화면을 나갔다 와도 보던 묶음이고, 목표 절로 들어가면 그 묶음이 열린다', async () => {
+    const user = userEvent.setup();
+    const first = render(SettingsView);
+    await user.click(tab(t('settings.notifications')));
+    first.unmount();
+    render(SettingsView);
+    expect(shown()).toEqual(['notifications']);
+    ui.goSettings({ about: true });
+    await waitFor(() => expect(shown()).toEqual(['about']));
+    ui.goSettings({ cookies: true });
+    await waitFor(() => expect(shown()).toEqual(['account']));
+    ui.settingsPane = 'view';
+    ui.goSettings({ account: true });
+    await waitFor(() => expect(shown()).toEqual(['account']));
+    ui.settingsPane = 'view';
+    ui.goSettings();
+    await tick();
+    expect(shown()).toEqual(['view']);
+  });
+
+  it('치던 글은 다른 묶음을 보고 와도 남고, 옮긴 뒤에는 형식 오류를 띄우지 않는다', async () => {
+    const user = userEvent.setup();
+    ui.view = 'settings';
+    ui.settingsPane = 'download';
+    render(SettingsView);
+    const box = screen.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+    await user.clear(box);
+    await user.type(box, '{{foo}');
+    const calls = vi.mocked(api.previewFileNameTemplate).mock.calls.length;
+    await user.click(tab(t('settings.view')));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(vi.mocked(api.previewFileNameTemplate).mock.calls.length).toBe(calls);
+    await user.click(tab(t('card.download')));
+    expect(screen.getByRole('textbox', { name: t('settings.fileNameTemplate') })).toHaveValue('{foo}');
+  });
+});
+
 describe('설정 구조(DC-74)', () => {
   const ORDER = () => [t('settings.storage'), t('card.download'), t('settings.notifications'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')];
 
   function shape() {
     const root = document.querySelector('[data-settings-root]')!;
-    const sections = [...root.children].filter((c) => !c.matches('.notice'));
+    const sections = [...root.querySelectorAll('[data-settings-pane]')];
     const titles = sections.map((sec) => {
       const h2s = sec.querySelectorAll('h2');
       expect(h2s, sec.outerHTML.slice(0, 120)).toHaveLength(1);

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { firstControl } from './lib/components/ui/focus';
   import { onAutoResumeSettled, onCompletionBatch, onMenuAbout, onMenuSettings, onWindowFocus, setLocalOffset } from './lib/api';
   import { applyWindowActive } from './lib/appearance';
   import AfterDoneDialog from './lib/components/app/AfterDoneDialog.svelte';
@@ -53,8 +52,7 @@
   //   ① 홈·내 파일로 돌아옴: 떠날 때 누른 단추([내 파일]·[⚙], `data-view-button`). 그 단추가 없거나 목표 절로 들어간 설정에서
   //      나왔으면 그 화면의 칸(홈 = 주소 칸, 내 파일 = 찾기 칸). 홈에서 내 파일로 들어가면 찾기 칸.
   //      다른 곳이 이미 포커스를 가졌으면(쿠키 절 펼침 등) 그대로
-  //   ② 설정 진입: 목표 절이 없으면(⚙·Mod+,·macOS '설정…') 설정 뷰 첫 조작 요소, 그것이 아직 꺼져 있으면(설정을 못 읽음) 툴바 h1이고
-  //      뒤에 켜져도 옮기지 않는다. 목표 절(정보·쿠키·계정)이 있으면 그 절이 자기 규칙으로 옮긴다
+  //   ② 설정 진입: 목표 절이 없으면(⚙·Mod+,·macOS '설정…') 왼쪽 목록에서 고른 묶음. 목표 절(정보·쿠키·계정)이 있으면 그 절이 자기 규칙으로 옮긴다
   // 스크롤(DC-06): 홈·내 파일을 떠날 때 .main의 scrollTop을 적고 돌아오면 되돌린다. 설정과, 홈에서 들어간 내 파일은 맨 위에서 연다.
   // 포커스는 preventScroll 없이 준다: 주소 줄 고정이 풀리는 좁은 레이아웃에서는 포커스가 스크롤을 옮기는 쪽이 이긴다(개정 10 Z6).
   let mainEl: HTMLElement | null = $state(null);
@@ -98,15 +96,13 @@
     return v === 'home' ? ui.urlTarget : ui.searchTarget;
   }
 
-  /** ② 목표 절 없는 설정 진입의 포커스 대상: 설정 뷰 안 DOM 순서 첫 조작 요소, 그것이 꺼져 있으면 툴바 h1(T07.1) */
+  /** ② 목표 절 없는 설정 진입의 포커스 대상: 왼쪽 목록에서 고른 묶음(ADR-0814). 늘 켜져 있어 설정을 못 읽었어도 여기다 */
   function settingsEntryTarget(): HTMLElement | null {
-    const root = document.querySelector<HTMLElement>('[data-settings-root]');
-    const first = root ? firstControl(root) : null;
-    return first && !first.matches(':disabled') ? first : document.querySelector<HTMLElement>('[data-view-heading]');
+    return document.querySelector<HTMLElement>('[data-settings-root] [role="tab"][aria-selected="true"]');
   }
 
   // 포커스 잃음 금지(DC-07 ⑤(c)): 포커스가 배너 안에 있었는데 배너가 사라지면(B1 0, 배너 ✕, 오프라인 풀림) 배너 자리 다음 첫 조작 요소로
-  // (홈 = 주소 칸, 내 파일 = 찾기 칸, 설정 = ②의 첫 조작 요소). MutationObserver는 그리기 전에 불리므로 body로 떨어진 프레임이 남지 않는다
+  // (홈 = 주소 칸, 내 파일 = 찾기 칸, 설정 = ②). MutationObserver는 그리기 전에 불리므로 body로 떨어진 프레임이 남지 않는다
   let lastFocus: Element | null = null;
   let lastInBanner = false;
   $effect(() => {

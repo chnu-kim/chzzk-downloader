@@ -458,3 +458,24 @@
     display: none;
   }
 }
+
+/* ---------- 설정: 왼쪽 목록 + 고른 묶음(ADR-0814) ---------- */
+@media (max-width: 800px) {
+  .settings > .settings-body {
+    /* 136 */
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+    gap: var(--space-20);
+  }
+}
+/* 좁은 창: 목록을 위에 가로로 감는다 */
+@media (max-width: 640px) {
+  .settings > .settings-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings > .settings-body > .settings-nav {
+    position: static;
+  }
+  .tabs.tabs-side {
+    flex-flow: row wrap;
+  }
+}

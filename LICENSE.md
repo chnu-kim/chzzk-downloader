@@ -1,4 +1,4 @@
-Required Notice: Copyright 2026 chnu-kim (https://github.com/chnu-kim/chzzk-downloader)
+Required Notice: Copyright 2026 chnu-kim (https://github.com/chnu-kim/vod-clip-downloader)
 
 # PolyForm Strict License 1.0.0
 

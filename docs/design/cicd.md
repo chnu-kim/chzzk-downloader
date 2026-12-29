@@ -1,6 +1,6 @@
 # CI/CD 설계 (브랜치 `ci/pipeline`, 2026-10-05)
 
-공개 저장소 `chnu-kim/chzzk-downloader`의 CI·CD·로컬 훅·닫힌 고리 설계다. 두 초안(assurance / pragmatic)과 조사 보고서를 비교하고 저장소에서 사실을 직접 확인해 하나로 합쳤다. 원칙은 셋이다.
+공개 저장소 `chnu-kim/vod-clip-downloader`의 CI·CD·로컬 훅·닫힌 고리 설계다. 두 초안(assurance / pragmatic)과 조사 보고서를 비교하고 저장소에서 사실을 직접 확인해 하나로 합쳤다. 원칙은 셋이다.
 
 1. **판정은 결정적이다.** 종료 코드, 골든 파일, 해시, JSON 스키마, 실제 빌드·실행만으로 판정한다. AI 추론, 사람 판단, 시간에 따라 흔들리는 검사는 PR 필수 체크에 넣지 않는다.
 2. **CI가 최종 권위다.** 훅은 빠른 첫 관문이고 `--no-verify`로 우회된다. 훅과 CI는 **같은 진입점**(`scripts/ci/run.mjs <gate>`)을 부르므로 결과가 갈릴 수 없다.
@@ -328,7 +328,7 @@ D14에 따라 `e2e-web`·`e2e-native`는 2주 관찰 뒤 `ci-ok`에 넣는다. �
 - pnpm: `--frozen-lockfile`, `pnpm-workspace.yaml`의 `minimumReleaseAge`(이미 exclude 목록이 있다)와 `onlyBuiltDependencies` 허용 목록 **[확인 필요]**.
 - 릴리스 격리: 캐시 없음, 개인 키는 `sign-publish`에만, `environment: release`는 `v*` 태그만.
 - 저장소 설정(`repo-settings.mjs --apply|--check`, JSON 커밋): Actions 기본 토큰 read(이미 그렇다), PR 승인 금지(이미), fork PR 실행은 "모든 외부 기여자 승인 필요", secret scanning + push protection 켬. G7에서 더한 것(구현 중 변경 74): Actions 허용 목록(`allowed_actions: selected`, GitHub 소유 + 쓰는 서드파티 셋)과 서버 측 SHA 핀 강제(`sha_pinning_required`), 환경 `release`·`audit`·`drift`의 배포 정책 집합·protection_rules·관리자 우회 끔.
-- Ruleset(`.github/rulesets/`), **`ci.yml`이 master에서 `ci-ok`를 한 번 보고한 뒤** `gh api --method POST repos/chnu-kim/chzzk-downloader/rulesets --input`으로 적용:
+- Ruleset(`.github/rulesets/`), **`ci.yml`이 master에서 `ci-ok`를 한 번 보고한 뒤** `gh api --method POST repos/chnu-kim/vod-clip-downloader/rulesets --input`으로 적용:
   - `master.json`: `~DEFAULT_BRANCH`, `required_status_checks: [{context: "ci-ok", integration_id: 15368}]`, `strict_required_status_checks_policy: true`, `non_fast_forward`, `deletion`, `bypass_actors: [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always"}]`(Admin = 5 **[확인 필요]**, 적용 뒤 읽어서 확인).
   - `tags.json`: `refs/tags/v*`, `deletion`·`non_fast_forward`·`update`. 재태깅으로 게이트를 우회하는 것을 막는다.
   - PR 리뷰 필수는 두지 않는다(혼자라 본인 PR을 승인할 수 없다).
@@ -401,7 +401,7 @@ fork PR과 일반 브랜치에는 어느 것도 주어지지 않는다.
 
 **G7 — 보호와 설정 drift**
 - 만들 것: `.github/rulesets/{master,tags}.json`, `repo-settings.json`과 `repo-settings.mjs`, `gh api`로 적용(사용자 승인), nightly `ruleset-drift` 활성화, ROADMAP Phase 4·CLAUDE.md 최종 갱신. `tags.json`은 `refs/tags/v*`의 **만들기·바꾸기·지우기·non-fast-forward를 관리자만**(bypass admin) 허용한다: 태그 실행은 태그 커밋의 release.yml로 돌므로 master 밖 커밋의 태그가 환경 `release`의 시크릿을 받는 길을 막는 경계는 이것뿐이다(gate는 그 워크플로 파일 안이라 경계가 아니다, 구현 중 변경 72). 환경 `release`의 wait timer(몇 분)도 함께 정한다.
-- 수락: `gh api repos/chnu-kim/chzzk-downloader/rulesets` 읽기 결과가 저장소 JSON과 같다(`ruleset-drift` 녹색). `gh api …/rules/branches/master`에 `required_status_checks(ci-ok)`·`non_fast_forward`·`deletion`이 보인다. 빨간 `ci-ok`가 있는 PR의 merge 버튼이 막힌다. 태그 `v*` 삭제·이동 시도가 거부된다.
+- 수락: `gh api repos/chnu-kim/vod-clip-downloader/rulesets` 읽기 결과가 저장소 JSON과 같다(`ruleset-drift` 녹색). `gh api …/rules/branches/master`에 `required_status_checks(ci-ok)`·`non_fast_forward`·`deletion`이 보인다. 빨간 `ci-ok`가 있는 PR의 merge 버튼이 막힌다. 태그 `v*` 삭제·이동 시도가 거부된다.
 
 사용자가 정할 것: darwin-x86_64 포함 시점(기본 제외), artifact 1일 보관 유지 여부(§9), provenance 증명(기본 미룸).
 

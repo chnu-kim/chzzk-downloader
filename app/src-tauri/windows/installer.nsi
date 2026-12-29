@@ -794,7 +794,7 @@ Section WebView2
 
   webview2_done:
   ; (installer-ui.nsh) 최소 버전 갱신 경로는 MINIMUMWEBVIEW2VERSION이 빈 값이라 쓰지 않는다.
-  ; 템플릿의 MB_ABORTRETRYIGNORE 상자는 지웠다(spec §5.8-6). 값을 쓰게 되면 $CUI_Err로 옮긴다
+  ; 템플릿의 MB_ABORTRETRYIGNORE 상자는 지웠다. 값을 쓰게 되면 $CUI_Err로 옮긴다
   !if "${MINIMUMWEBVIEW2VERSION}" != ""
     !error "MINIMUMWEBVIEW2VERSION: installer-ui.nsh 경로가 아직 없다"
   !endif

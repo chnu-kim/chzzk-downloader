@@ -257,7 +257,7 @@ pub fn current() -> Palette {
     }
 }
 
-/// 시스템 설정 "항상 포커스 표시"(키보드 탐색 표시, SPI_GETKEYBOARDCUES). 켜져 있으면 포커스 링을 늘 그린다(spec §9.2)
+/// 시스템 설정 "항상 포커스 표시"(키보드 탐색 표시, SPI_GETKEYBOARDCUES). 켜져 있으면 포커스 링을 늘 그린다
 pub fn keyboard_cues() -> bool {
     let mut on: i32 = 0;
     unsafe {
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn hover_is_midpoint() {
-        // 설치기 단추 hover = 휴지와 눌림의 채널 평균(spec §4.2). 확인란 채움은 checked_fill_contrast_all_states
+        // 설치기 단추 hover = 휴지와 눌림의 채널 평균. 확인란 채움은 checked_fill_contrast_all_states
         near(
             mix(LIGHT.accent, LIGHT.accent_pressed, 0.5),
             LIGHT.accent_hover,

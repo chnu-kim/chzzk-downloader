@@ -362,7 +362,7 @@ export!(Size, |c| {
     c.push(&fmt::file_size(n, 1024));
 });
 
-// 파일 교체·되돌리기(spec §15.4)
+// 파일 교체·되돌리기
 export!(PrepareDir, |c| {
     let d = c.pop();
     c.push(if sys::prepare_dir(&d) { "ok" } else { "error" });

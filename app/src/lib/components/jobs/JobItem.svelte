@@ -375,9 +375,11 @@
     color: var(--fg-muted);
     line-height: var(--leading-body);
   }
-  /* 화질·구간 표기는 한 덩어리 숫자(하네스 ONE_LINE span.num): 메타 줄 안에서 배지 다음 줄로 내려갈 뿐 안에서 감기지 않는다 */
+  /* 화질·구간 표기는 한 덩어리 숫자(하네스 ONE_LINE span.num): 메타 줄 안에서 배지 다음 줄로 내려가고, 혼자서도 줄보다 넓을 때만
+     (아주 좁은 창의 큰 글자) 안에서 감긴다 */
   .job-quality {
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   /* 뒤의 구분 기호와 화질 사이는 띄어쓰기 한 칸만큼만 */
   .job-channel {

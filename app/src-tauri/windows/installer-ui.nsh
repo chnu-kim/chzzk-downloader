@@ -91,7 +91,7 @@ Var CUI_WixKey    ; 옛 MSI 설치본의 Uninstall 키
 Var CUI_Removed   ; 제거에서 이미 지운 파일이 있는지
 Var CUI_Exit      ; 종료 코드
 ; 대체 경로(플러그인 없음) 실패 화면과 되돌리기. 원인·할 일·지금 상태·단추는 플러그인의 실패 표(nsis-cui ui.rs
-; failure_for)를 그대로 옮긴 CUI.PlainFailure·un.CUI.PlainFailure가 정한다(spec §15.7 '흐름·문구·실패 처리·되돌리기는 같다')
+; failure_for)를 그대로 옮긴 CUI.PlainFailure·un.CUI.PlainFailure가 정한다('흐름·문구·실패 처리·되돌리기는 같다')
 Var CUI_PCause    ; 원인 줄
 Var CUI_PTodo     ; 할 일 줄
 Var CUI_PStateT   ; 지금 상태 줄(참일 때만, 빈 값이면 줄 없음)
@@ -179,7 +179,7 @@ Var CUI_POkH
 
 ; 파일 하나를 쓰기 전: 옛 파일을 .cui-old로 비켜 둔다(실패하면 file-locked, 아직 바뀐 것 없음)
 ; 대체 경로(플러그인 없음)도 같은 규칙을 스크립트로 한다(CUI.PlainReplace: Rename으로 비켜 두고 기록 파일에 적는다).
-; 실패하면 CUI.PlainRestore가 같은 기록으로 되돌린다(spec §15.7 '되돌리기는 같다', v14 리뷰 plain/failed/cause-state-actions)
+; 실패하면 CUI.PlainRestore가 같은 기록으로 되돌린다('되돌리기는 같다', v14 리뷰 plain/failed/cause-state-actions)
 !macro CUI_REPLACE target
   ${If} $CUI_Err == ""
   ${AndIf} $CUI_Plain <> 1
@@ -891,7 +891,7 @@ Var CUI_POkH
   FunctionEnd
 
   ; ---------------------------------------------------------------- 대체 경로 실패 화면(플러그인 없음)
-  ; 플러그인 화면과 같은 문구·같은 원인별 단추 표를 표준 컨트롤(STATIC·BUTTON)로 그린다(spec §15.7, 결정 3·4,
+  ; 플러그인 화면과 같은 문구·같은 원인별 단추 표를 표준 컨트롤(STATIC·BUTTON)로 그린다(결정 3·4,
   ; v14 리뷰 plain/failed/cause-state-actions). 원인·할 일·지금 상태는 CUI.PlainFailure·un.CUI.PlainFailure가 정한다.
 
   ; 보고 코드(플러그인 Failure.code와 같다: 설치·업데이트를 되돌리지 못하면 끝에 -partial) → $R4
@@ -1034,7 +1034,7 @@ Var CUI_POkH
     SendMessage $HWNDPARENT ${WM_COMMAND} 1 $0
   FunctionEnd
 
-  ; 대체 경로 창 제목: 플러그인 화면과 같은 캡션(spec §15.7 '문구는 같다': 설치 · 업데이트 · 제거). MUI 페이지(진행)는
+  ; 대체 경로 창 제목: 플러그인 화면과 같은 캡션('문구는 같다': 설치 · 업데이트 · 제거). MUI 페이지(진행)는
   ; 제목 끝에 Caption " "을 붙이고 우리 사용자 페이지는 붙이지 않아, 페이지마다 제목이 "… 설치"와 "… 설치 "로 오갔다
   ; (MUI2 Pages/InstallFiles.nsh Caption " "). 플러그인은 WM_SETTEXT를 가로채 늘 같은 제목을 쓰지만 대체 경로에는 그 장치가
   ; 없다. 그래서 대체 경로의 모든 페이지가 보일 때 같은 제목을 다시 쓴다(v15 리뷰 plain/30-plain-failed/unreached:
@@ -1197,7 +1197,7 @@ Var CUI_POkH
   !insertmacro CUI_DEFINE_FOR ""
   !insertmacro CUI_DEFINE_FOR "un."
 
-  ; .onInit 끝에서: 모드 판정과 첫 화면 기본값(spec §5.1·§14)
+  ; .onInit 끝에서: 모드 판정과 첫 화면 기본값
   Function CUI.OnInit
     !insertmacro CUI_PROBE
     StrCpy $CUI_Err ""
@@ -1617,8 +1617,32 @@ Var CUI_POkH
         ; 기록을 남기지 못했으면 되돌리기가 이 파일을 모른다: 방금 비켜 둔 옛 파일을 바로 제자리로 돌리고 실패로 보낸다.
         ; 기록이 bad라 CUI.PlainRestore는 $CUI_Rb = partial로 두어 실패 화면이 '되돌렸다'고 말하지 않는다
         ${If} $CUI_PJnl == "bad"
+          ; 원인은 이 파일이 아니라 $PLUGINSDIR(%TEMP%) 쓰기다(#318). 문구가 '이 드라이브'라 설치 폴더와 같은 드라이브일 때만
+          ; disk-full로 말하고, 그 밖은 unknown이다. 제자리로 돌리지 못했으면 남은 사본의 이름을 상세에 적는다
+          ClearErrors
           Rename "$R9.cui-old" "$R9"
-          !insertmacro CUI_FAIL "file-locked" "journal $R9"
+          ${If} ${Errors}
+            StrCpy $R9 "$R9.cui-old"
+          ${EndIf}
+          Push $R8
+          ClearErrors
+          ${GetRoot} "$PLUGINSDIR" $R7
+          ${GetRoot} "$INSTDIR" $R8
+          ${If} $R7 == $R8
+            ${DriveSpace} "$R7\" "/D=F /S=M" $R8
+            ${If} ${Errors}
+              StrCpy $R8 ""
+            ${EndIf}
+          ${Else}
+            StrCpy $R8 ""
+          ${EndIf}
+          ${If} $R8 != ""
+          ${AndIf} $R8 < 16
+            !insertmacro CUI_FAIL "disk-full" "journal $R9, free < 16MB"
+          ${Else}
+            !insertmacro CUI_FAIL "unknown" "journal $R9"
+          ${EndIf}
+          Pop $R8
         ${EndIf}
       ${EndIf}
     ${Else}
@@ -2164,7 +2188,7 @@ Var CUI_POkH
       ; 머리글이 비어 보였다, v15 리뷰 plain/first+un-confirm/header-empty)
       Call un.CUI.PlainTitle
       !insertmacro MUI_HEADER_TEXT "$(cuiUnQuestion)" " "
-      ; 플러그인 제거 확인(ui.rs build_unconfirm)과 같은 내용(결정 5, spec §15.7 '흐름·문구 같다'): 지우는 것·남는 것 두 행,
+      ; 플러그인 제거 확인(ui.rs build_unconfirm)과 같은 내용(결정 5, '흐름·문구 같다'): 지우는 것·남는 것 두 행,
       ; '앱 데이터도 지우기' 확인란(기본 끔)과 도움말. 켜면 두 행 값·도움말 끝·위험 단추 이름이 함께 바뀐다(un.CUI.PlainOnData).
       ; 예전 대체 경로는 확인란 하나뿐이고 [제거]가 기본 단추라 Enter 한 번이면 제거가 시작됐다(v20 리뷰
       ; plain/30-un-plain-confirm/default-destructive)

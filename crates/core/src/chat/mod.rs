@@ -117,6 +117,12 @@ impl Chzzk {
 mod tests {
     use super::*;
 
+    /// 자막을 만들 때 읽는 기록의 한도는 256 MiB다
+    #[test]
+    fn subtitle_limit_is_256_mib() {
+        assert_eq!(CHAT_SUBTITLE_MAX_BYTES, 268_435_456);
+    }
+
     #[test]
     fn retry_policy_boundary() {
         let p = chat_retry_policy();

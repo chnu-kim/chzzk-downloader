@@ -341,7 +341,7 @@ static PASS: AtomicBool = AtomicBool::new(false);
 /// 주 창 WM_SETTEXT에서 이 값으로 바꿔 쓴다(r2 실측: 제거 확인 화면 제목 끝에 공백이 붙었다)
 static CAPTION: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 static KB: AtomicBool = AtomicBool::new(false);
-/// 시스템 "항상 포커스 표시"(SPI_GETKEYBOARDCUES). 켜져 있으면 입력 방식과 상관없이 링을 그린다(spec §9.2)
+/// 시스템 "항상 포커스 표시"(SPI_GETKEYBOARDCUES). 켜져 있으면 입력 방식과 상관없이 링을 그린다
 static CUES: AtomicBool = AtomicBool::new(false);
 static HOOK: AtomicIsize = AtomicIsize::new(0);
 static GUI_THREAD: AtomicU32 = AtomicU32::new(0);
@@ -759,7 +759,7 @@ impl Ui {
         sc(self.dpi) * self.tscale
     }
 
-    /// 텍스트 크기(100~225%)를 글자와 배치에 함께 곱한다(spec §12.3: 글자가 커져도 잘리지 않게 칸도 같이).
+    /// 텍스트 크기(100~225%)를 글자와 배치에 함께 곱한다(글자가 커져도 잘리지 않게 칸도 같이).
     /// 창이 작업 영역을 넘으면 넘지 않는 만큼까지만 곱한다(1.0 아래로는 내리지 않는다, app.md 구현 중 변경 136 (가))
     fn calc_tscale(&self) -> f32 {
         let t = theme::text_scale() as f32 / 100.0;
@@ -1201,7 +1201,7 @@ impl Ui {
 
     /// passive 창의 상태 줄이 앱의 `update.installing`("설치하고 다시 시작하는 중", 결정 8)을 쓸 수 있는지.
     /// 업데이트(설치된 버전 < 이 버전)이고 /R(끝나면 앱을 다시 연다, installer.nsi `.onInstSuccess`)일 때만 참이다.
-    /// `/P`만 준 처음 설치·같은 버전·/R 없는 업데이트는 설치 창과 같은 단계 문구(`stage_status`)를 쓴다(spec 250행:
+    /// `/P`만 준 처음 설치·같은 버전·/R 없는 업데이트는 설치 창과 같은 단계 문구(`stage_status`)를 쓴다(
     /// /P = passive, /UPDATE가 있으면 업데이트 모드. v6 리뷰 passive/first-install/caption-status-title)
     fn passive_update_line(&self) -> bool {
         self.kind == Kind::Passive && self.val("mode") == "update" && self.val("restart") == "1"
@@ -2503,7 +2503,7 @@ impl Ui {
     }
 
     /// 덮어쓸 접근성 상태. 없으면 컨트롤 기본 상태를 쓴다
-    /// - [자세히]: 펼침/접힘(spec §10, APG Disclosure)
+    /// - [자세히]: 펼침/접힘(APG Disclosure)
     /// - 막힌 단추·확인란: 사용할 수 없음(포커스는 받는다, APG aria-disabled. WCAG 4.1.2 상태)
     /// - Enter가 누르는 주 단추(ftr.primary): 기본 단추(DM_SETDEFID를 쓰지 않으므로 직접 싣는다)
     ///
@@ -3126,8 +3126,8 @@ impl Ui {
     }
 
     /// 고대비 custom draw. 보통 단추·확인란은 표준 그리기(CDRF_DODEFAULT)지만 둘은 직접 그린다(시스템 색만):
-    /// - 막힌 주 단추: 플러그인 안의 막힘이라(포커스·Tab 유지, spec §10) 표준 그리기로는 활성 단추와 같아 보였다.
-    ///   COLOR_GRAYTEXT 글자·테두리(spec §13 "비활성만 COLOR_GRAYTEXT")
+    /// - 막힌 주 단추: 플러그인 안의 막힘이라(포커스·Tab 유지) 표준 그리기로는 활성 단추와 같아 보였다.
+    ///   COLOR_GRAYTEXT 글자·테두리("비활성만 COLOR_GRAYTEXT")
     /// - [자세히]: 표준 단추에는 꺾쇠가 없어 펼침/접힘을 볼 수 없었다. 꺾쇠를 COLOR_BTNTEXT로 그린다
     fn custom_draw_hc(&mut self, cd: &NMCUSTOMDRAW) -> isize {
         let h = cd.hdr.hwndFrom;
@@ -4883,7 +4883,7 @@ fn get_text(h: HWND) -> String {
 
 static PENDING_PICK: Mutex<Option<(String, String, String, isize)>> = Mutex::new(None);
 
-// ---------------------------------------------------------------- 실패 표(spec §6)
+// ---------------------------------------------------------------- 실패 표
 
 /// 포커스 링 (간격, 굵기) 물리 픽셀. 굵기는 2 DIP 이상(결정 27 목표 AAA 2.4.13: ceil(2×배율)), 링 바깥 끝(간격 + 굵기)은
 /// 단추 자식 창 여백 4 DIP(`child_rect` inflate) 안에 들어가야 잘리지 않는다. 예전 round(2s)·round(2s)는 125%(6 > 5px)·
@@ -5034,7 +5034,7 @@ pub fn failure_for(i: &FailInput) -> Failure {
     }
     let passive = i.kind == Kind::Passive;
     // passive 창이라도 설치된 앱이 있을 때만 [앱 열기]를 줄 수 있고, 업데이트일 때만 '앱에서 다시 업데이트'가 참이다
-    // (/P만 준 처음 설치는 설치 창과 같은 할 일·단추, spec 250행. v6 리뷰 passive/first-install/caption-status-title)
+    // (/P만 준 처음 설치는 설치 창과 같은 할 일·단추. v6 리뷰 passive/first-install/caption-status-title)
     let passive_app = passive && i.fixed;
     let passive_update = passive && i.update;
     let (cause, mut todo, mut state, mut buttons, exit) = match base.as_str() {
@@ -5686,7 +5686,7 @@ fn sync_uistate() {
     };
 }
 
-/// 입력 방식 기억: 키보드면 포커스 링, 마우스를 누르면 숨긴다(spec §9.2)
+/// 입력 방식 기억: 키보드면 포커스 링, 마우스를 누르면 숨긴다
 unsafe extern "system" fn msg_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if code >= 0 && wp == PM_REMOVE as usize {
@@ -6378,7 +6378,8 @@ mod tests {
     }
 
     /// 대체 경로 기록 한 줄을 쓰지 못하면(FileWriteUTF16LE 오류) 기록을 bad로 두고, 파일 교체는 방금 비켜 둔
-    /// 옛 파일을 제자리로 돌린 뒤 기존 실패(file-locked)로 간다. 기록은 Rename 뒤에 쓴다(순서 유지)
+    /// 옛 파일을 제자리로 돌린 뒤 실패로 간다. 원인은 잠긴 파일이 아니라 임시 폴더 쓰기라 disk-full·unknown으로 가른다(#318).
+    /// 기록은 Rename 뒤에 쓴다(순서 유지)
     #[test]
     fn plain_journal_write_failure_restores_and_fails() {
         let (_, nsh) = scripts();
@@ -6404,7 +6405,14 @@ mod tests {
             .find("Rename \"$R9.cui-old\" \"$R9\"")
             .expect("제자리로")
             + bad;
-        assert!(body[back..].contains("!insertmacro CUI_FAIL \"file-locked\""));
+        let end = body[back..].find("Pop $R8").expect("원인 가르기 끝") + back;
+        let cause = &body[back..end];
+        assert!(!cause.contains("file-locked"), "잠긴 파일로 말하지 않는다");
+        assert!(cause.contains("${If} ${Errors}\n            StrCpy $R9 \"$R9.cui-old\""));
+        let same = cause.find("${If} $R7 == $R8").expect("같은 드라이브 확인");
+        let full = cause.find("CUI_FAIL \"disk-full\"").expect("disk-full");
+        assert!(same < full);
+        assert!(cause.contains("CUI_FAIL \"unknown\" \"journal $R9\""));
     }
 
     /// WebView2 부트스트래퍼는 공용 $TEMP가 아니라 이 설치기의 $PLUGINSDIR에 둔다
@@ -6592,7 +6600,7 @@ mod tests {
         assert_eq!(f.todo, "cuiDoReport");
     }
 
-    /// `/P`만 준 처음 설치(spec 250행): 설치된 앱이 없으니 업데이트 제목·[앱 열기]·'앱에서 다시 업데이트'를 쓰지 않는다
+    /// `/P`만 준 처음 설치: 설치된 앱이 없으니 업데이트 제목·[앱 열기]·'앱에서 다시 업데이트'를 쓰지 않는다
     #[test]
     fn passive_first_install_is_not_update() {
         let pf = |code: &str| {

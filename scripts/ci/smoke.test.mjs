@@ -34,6 +34,7 @@ import {
   INSTALL_STEPS,
   INSTALLERS,
   installBudgetMs,
+  parsePids,
   msiInstallDir,
   nsisInstallDirName,
   PKG_ATTEMPT_S,
@@ -443,4 +444,9 @@ test('이전 시험: 표식이 확정이고 원래 내용이 모두 있고 옛 �
   assert.match(checkMigrated(marker({ files: files.slice(1) }), []).why, /jobs\.json/);
   assert.equal(checkMigrated(null, []).ok, false);
   assert.equal(checkMigrated('{', []).ok, false);
+});
+
+test('parsePids: 줄마다 하나씩, 없으면 빈 목록', () => {
+  assert.deepEqual(parsePids('1234\r\n77\r\n'), [1234, 77]);
+  assert.deepEqual(parsePids(''), []);
 });

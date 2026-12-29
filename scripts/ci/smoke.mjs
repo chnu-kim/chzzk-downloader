@@ -666,15 +666,14 @@ export function migrationSmokeAllowed(env = process.env, platform = process.plat
   return platform === 'win32' && env.CI === 'true' && env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
 }
 
-// tasklist CSV 출력(머리줄 없음)에서 그 이미지의 pid
-export function pidsFromCsv(text, image) {
-  return text
-    .split(/\r?\n/)
-    .map((l) => /^"([^"]+)","(\d+)"/.exec(l))
-    .filter((m) => m && m[1].toLowerCase() === image.toLowerCase())
-    .map((m) => Number(m[2]));
+// PowerShell이 한 줄에 하나씩 찍은 pid
+export const parsePids = (text) => text.split(/\s+/).filter((x) => /^\d+$/.test(x)).map(Number);
+// 그 실행 파일의 프로세스 pid(없으면 빈 목록)
+function imagePids(image) {
+  const name = image.replace(/\.exe$/i, '').replaceAll("'", "''");
+  const cmd = `Get-Process -Name '${name}' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }`;
+  return parsePids(spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8', timeout: DIAG_TIMEOUT_MS }).stdout ?? '');
 }
-const imagePids = (image) => pidsFromCsv(spawnSync('tasklist', ['/FO', 'CSV', '/NH', '/FI', `IMAGENAME eq ${image}`], { encoding: 'utf8', timeout: DIAG_TIMEOUT_MS }).stdout ?? '', image);
 
 export const MIGRATION_SEED = {
   'jobs.json': '{"v":1,"nextId":77,"jobs":[]}',

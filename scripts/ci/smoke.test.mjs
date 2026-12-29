@@ -34,7 +34,7 @@ import {
   INSTALL_STEPS,
   INSTALLERS,
   installBudgetMs,
-  pidsFromCsv,
+  parsePids,
   msiInstallDir,
   nsisInstallDirName,
   PKG_ATTEMPT_S,
@@ -446,8 +446,7 @@ test('이전 시험: 표식이 확정이고 원래 내용이 모두 있고 옛 �
   assert.equal(checkMigrated('{', []).ok, false);
 });
 
-test('pidsFromCsv: 같은 이미지의 pid만, 없다는 안내 줄은 빈 목록', () => {
-  const out = '"chzzk-app.exe","1234","Console","1","50,000 K"\r\n"other.exe","9","Console","1","1 K"\r\n"Chzzk-App.exe","77","Console","1","1 K"\r\n';
-  assert.deepEqual(pidsFromCsv(out, 'chzzk-app.exe'), [1234, 77]);
-  assert.deepEqual(pidsFromCsv('INFO: No tasks are running which match the specified criteria.', 'chzzk-app.exe'), []);
+test('parsePids: 줄마다 하나씩, 없으면 빈 목록', () => {
+  assert.deepEqual(parsePids('1234\r\n77\r\n'), [1234, 77]);
+  assert.deepEqual(parsePids(''), []);
 });

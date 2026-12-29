@@ -310,6 +310,7 @@ type RadioGroupProps<T extends string | number> = NameProps & {
   tail?: Snippet<[option]>;                        // 라벨 바로 뒤 보조 글자(fps·꼬리표). 대화형 요소 금지
   trailing?: Snippet<[option]>;                    // 행 오른쪽 보조 글자(예상 크기). 대화형 요소 금지
   disabled?: boolean;                              // 그룹 전체
+  alongside?: ReadonlyArray<string>;               // 위아래로 붙은 다른 줄의 라벨. 칸 너비를 함께 잡는다(inline)
 };
 ```
 
@@ -329,6 +330,8 @@ type RadioGroupProps<T extends string | number> = NameProps & {
 그룹 상자 테두리는 없다(카드 안에 바로 놓인다. 테두리 안 테두리 결함 `A-VIS-27` 해소).
 
 **치수**: 행 높이 `--control-h` 28, 패딩 `0 var(--space-8)`, gap `--space-8`, 반경 `--radius-control`, 점 `--radio-size` 16(AppKit regular 라디오 16). 2~5개(`E-APPLE-25`, 넘으면 Select).
+
+**위아래로 붙은 inline 묶음**: 두 줄의 점을 같은 x에 세운다. `alongside`에 다른 줄의 라벨을 차례대로 넣으면 칸마다 두 라벨을 같은 자리에 겹쳐(다른 쪽은 높이 0·숨김) 긴 쪽 너비를 잡는다. 고정 폭이 없어 글자 크기와 문구가 바뀌어도 맞는다. 묶음은 설정 행 오른쪽에 그대로 두고, 이 행의 라벨 칸은 절반을 먼저 갖지 않는다(`flex-basis: 0`, 최소 폭은 그대로). 근거 `docs/research/settings-radio-align.md`(사용자 결정 2026-12-30). 강제: `e2e-web`(`nav.spec.ts`, 글자 크기 셋).
 
 **접근성**: 네이티브 라디오 키보드(방향키 즉시 선택, Tab은 그룹 하나). `fieldset`에 `aria-labelledby` 또는 `aria-label`. `trailing`에 버튼·링크를 넣으면 label 안 대화형 자손이 생기므로 금지(`A-PRIM-R2`, 리뷰 `R1`). 화질 선택에서 꼬리표 "가장 좋은 화질"(`quality.best`, `--text-body` `--fg-muted`)은 **늘 가장 높은 화질 행**에 붙고 기본 선택과 무관하다(기본 선택 규칙은 `patterns.md` §6.5). 행의 면은 FieldRow 값 열 x에서 시작한다(라벨 거터를 침범하지 않는다, `patterns.md` §6.2).
 

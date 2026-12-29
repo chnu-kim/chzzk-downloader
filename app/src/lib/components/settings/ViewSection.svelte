@@ -38,6 +38,10 @@
     label: t(THEME_LABEL[v]),
   }));
 
+  // 두 줄의 점을 위아래로 맞춘다
+  const textScaleLabels = textScaleOptions.map((o) => o.label);
+  const themeLabels = themeOptions.map((o) => o.label);
+
   const dto = $derived(settings.dto);
   // 읽기가 실패해 끝났으면 자리 표시를 그리지 않는다(M4 리뷰 D5, SettingsView와 같은 조건)
   const loading = useDelayedLoading(() => !settings.dto && !settings.loadFailed);
@@ -54,12 +58,13 @@
             labelledby={labelId}
             value={dto.textScale}
             options={textScaleOptions}
+            alongside={themeLabels}
             onchange={(v) => void save('textScale', { textScale: v })}
           />
         {:else if loading.visible}
           <!-- 자리 표시 = 불러온 뒤 선택지 묶음의 자리·크기(DC-24 24-2): 같은 묶음을 보이지 않게 그려 잰다 -->
           <Skeleton variant="control">
-            {#snippet ghost()}<RadioGroup variant="inline" name="text-scale-pending" label={t('settings.textScale')} value={'default' as TextScale} options={textScaleOptions} disabled />{/snippet}
+            {#snippet ghost()}<RadioGroup variant="inline" name="text-scale-pending" label={t('settings.textScale')} value={'default' as TextScale} options={textScaleOptions} alongside={themeLabels} disabled />{/snippet}
           </Skeleton>
         {/if}
       {/snippet}
@@ -74,11 +79,12 @@
             labelledby={labelId}
             value={dto.theme}
             options={themeOptions}
+            alongside={textScaleLabels}
             onchange={(v) => void save('theme', { theme: v })}
           />
         {:else if loading.visible}
           <Skeleton variant="control">
-            {#snippet ghost()}<RadioGroup variant="inline" name="theme-pending" label={t('settings.theme')} value={'system' as Theme} options={themeOptions} disabled />{/snippet}
+            {#snippet ghost()}<RadioGroup variant="inline" name="theme-pending" label={t('settings.theme')} value={'system' as Theme} options={themeOptions} alongside={textScaleLabels} disabled />{/snippet}
           </Skeleton>
         {/if}
       {/snippet}

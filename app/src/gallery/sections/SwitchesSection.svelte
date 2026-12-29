@@ -18,6 +18,8 @@
   let described = $state(false);
   let checkOn = $state(true);
   let checkOff = $state(false);
+  let checkMixed = $state(false);
+  let checkBare = $state(true);
 </script>
 
 <Section name="switches" heading={TITLE.switches}>
@@ -29,8 +31,10 @@
     <Row label={pair(STATE_LABEL.disabled, STATE_LABEL.off)}><Switch label={FIELD.switchLabel} bind:value={disabledOff} disabled /></Row>
     <Row label="describedby"><Switch label={FIELD.switchLabel} bind:value={described} aria-describedby={helpId} /></Row>
   </Row>
-  <Row>
+  <Row vocab="CHECKBOX_VARIANT:line">
     <Row label={STATE_LABEL.on}><Checkbox label={FIELD.switchLabel} bind:value={checkOn} /></Row>
     <Row label={STATE_LABEL.off}><Checkbox label={FIELD.switchLabel} bind:value={checkOff} /></Row>
+    <Row label="mixed"><Checkbox label={FIELD.switchLabel} bind:value={checkMixed} state={checkMixed ? undefined : 'mixed'} /></Row>
   </Row>
+  <Row vocab="CHECKBOX_VARIANT:bare"><Checkbox label={FIELD.switchLabel} bind:value={checkBare} variant="bare" /></Row>
 </Section>

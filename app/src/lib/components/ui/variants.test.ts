@@ -60,8 +60,8 @@ const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/download/RangePanel.svelte': [1, '찍기 단추(시작·끝이 한 조각을 쓴다, ADR-0807)'],
   'lib/components/files/FileRow.svelte': [1, '목록 행 동작: 찾을 수 없는 파일(app.md 구현 중 변경 990)'],
   'lib/views/FilesView.svelte': [1, '내 파일 머리의 [폴더에서 찾기…](목록 전체 동작 = 도구 줄, X1)'],
-  'lib/components/jobs/JobList.svelte': [1, '작업 목록 머리 [완료 항목 지우기](목록 전체 동작 = 도구 줄, X1)'],
-  'lib/components/jobs/JobItem.svelte': [3, '작업 행 동작 묶음(상태별 동작·나가기 [취소]·[목록에서 지우기], UI 개편 DC-52)'],
+  'lib/components/jobs/JobList.svelte': [1, '다운로드 목록 머리 [목록에서 지우기](고른 것 전체의 동작 = 도구 줄, X1)'],
+  'lib/components/jobs/JobItem.svelte': [1, '작업 행의 동작 하나(ADR-0812)'],
 };
 
 describe('단추 변형(T14.7)', () => {
@@ -135,14 +135,11 @@ describe('단추 변형(T14.7)', () => {
     expect(read('lib/components/jobs/JobDialogs.svelte')).toMatch(/secondary=\{\{ id: 'confirm', label: t\('dialog\.cancel\.confirm'\), tone: 'danger'/);
   });
 
-  it('작업 행 [취소]·[목록에서 지우기]는 tone을 받지 않고(neutral, 개정 4), 메뉴 톤은 jobActionTone 한 곳이 정한다(DC-52 ⑦)', () => {
+  it('작업 행의 글자 단추는 tone을 받지 않고(neutral, 개정 4), 메뉴 톤은 jobActionTone 한 곳이 정한다(DC-52 ⑦)', () => {
     const item = read('lib/components/jobs/JobItem.svelte');
-    const cancel = openTags(item, 'Button').find((a) => /onaction\('cancel'\)/.test(a));
-    const remove = openTags(item, 'Button').find((a) => /onaction\('remove'\)/.test(a));
-    for (const tag of [cancel, remove]) {
-      expect(tag).toBeDefined();
-      expect(tag).not.toMatch(/\btone=/);
-    }
+    const buttons = openTags(item, 'Button');
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const tag of buttons) expect(tag).not.toMatch(/\btone=/);
     // 메뉴 [목록에서 지우기] danger(옛 'danger' as const)는 없어졌다
     expect(item).not.toMatch(/'danger' as const/);
     expect(item).toMatch(/tone: jobActionTone\(a\)/);

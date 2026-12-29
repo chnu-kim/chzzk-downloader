@@ -14,14 +14,6 @@
   }
 }
 
-/* 낮은 창(360 이하, 크게 확대한 화면): 아래 막대는 단추 줄만 남긴다. 받는 중인 것은 펼친 목록이 말한다 */
-@media (max-height: 360px) {
-  .bar-thumb,
-  .bar-text {
-    display: none;
-  }
-}
-
 /* 창 폭 800 이하(app.md 구현 중 변경 988): 다운로드 창의 설정 면·위 막대의 앱 이름·지금 방송 줄. 창 폭만의 조건이라 아주 크게 블록에
    짝을 두지 않는다. 아래 599px 블록보다 앞이어야 그쪽이 이긴다 */
 @media (max-width: 800px) {
@@ -52,11 +44,6 @@
   }
   .btn.download-mark {
     padding-inline: var(--space-4);
-  }
-  /* 접근 트리에는 남긴다 */
-  .topbar-name {
-    position: absolute;
-    clip-path: inset(50%);
   }
   .live-now {
     margin-block-end: var(--space-16);
@@ -136,10 +123,6 @@
   .file-state > .file-alert {
     margin-inline-start: calc(0px - var(--space-6));
   }
-  .topbar-name {
-    position: absolute;
-    clip-path: inset(50%);
-  }
   .topbar > .col {
     flex-wrap: wrap;
     gap: var(--space-8);
@@ -172,9 +155,6 @@
     flex: 0 1 auto;
     max-width: 50%;
   }
-  .bar-thumb {
-    display: none;
-  }
   .home-ctl {
     position: static;
   }
@@ -193,20 +173,16 @@
   .live-now-actions {
     margin-inline-start: auto;
   }
-  /* 다운로드 목록 행(app.md 구현 중 변경 961): 상태 타일을 빼고 한 칸으로 쌓는다. 동작은 다시 맨 아래 줄 */
-  .job-item {
-    grid-template-columns: minmax(0, 1fr);
-    padding: var(--space-12) var(--space-16);
-  }
-  .job-item > .job-tile {
+  /* 다운로드 목록 행(ADR-0812): 그림을 빼고 제목이 줄을 다 쓴다. 동작은 맨 아래 줄 */
+  .job-item > .job-thumb {
     display: none;
   }
-  .job-item > :not(.job-tile) {
-    grid-column: 1;
-    grid-row: auto;
+  .job-item > .job-head {
+    grid-column: -3 / -1;
   }
-  .job-item > .job-actions {
-    flex-wrap: wrap;
+  .job-item.job-item > .job-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
   }
   /* 대화상자: 상자 전체가 스크롤된다(본문만 스크롤하면 큰 글자에서 두 줄 제목 + 두 줄 단추가 상자 높이를 넘어
      본문이 0이 되고 단추가 상자 밖으로 나간다, Y4). 열릴 때 주 단추 focus()가 그 단추를 보이는 곳으로 스크롤한다 */
@@ -322,20 +298,16 @@
   }
 }
 
-/* 다운로드 목록 행(app.md 구현 중 변경 961): 상태 타일을 빼고 한 칸으로 쌓는다. 동작은 다시 맨 아래 줄 */
-:root[data-text-scale="x-large"] .job-item {
-  grid-template-columns: minmax(0, 1fr);
-  padding: var(--space-12) var(--space-16);
-}
-:root[data-text-scale="x-large"] .job-item > .job-tile {
+/* 다운로드 목록 행(ADR-0812): 그림을 빼고 제목이 줄을 다 쓴다. 동작은 맨 아래 줄 */
+:root[data-text-scale="x-large"] .job-item > .job-thumb {
   display: none;
 }
-:root[data-text-scale="x-large"] .job-item > :not(.job-tile) {
-  grid-column: 1;
-  grid-row: auto;
+:root[data-text-scale="x-large"] .job-item > .job-head {
+  grid-column: -3 / -1;
 }
-:root[data-text-scale="x-large"] .job-item > .job-actions {
-  flex-wrap: wrap;
+:root[data-text-scale="x-large"] .job-item.job-item > .job-actions {
+  grid-column: 1 / -1;
+  grid-row: auto;
 }
 
 /* 채널 홈(app.md 구현 중 변경 988): 599px 블록과 같은 선언 */
@@ -386,10 +358,6 @@
 :root[data-text-scale="x-large"] .file-state > .file-alert {
   margin-inline-start: calc(0px - var(--space-6));
 }
-:root[data-text-scale="x-large"] .topbar-name {
-  position: absolute;
-  clip-path: inset(50%);
-}
 :root[data-text-scale="x-large"] .topbar > .col {
   flex-wrap: wrap;
   gap: var(--space-8);
@@ -422,9 +390,6 @@
   flex: 0 1 auto;
   max-width: 50%;
 }
-:root[data-text-scale="x-large"] .bar-thumb {
-  display: none;
-}
 :root[data-text-scale="x-large"] .home-ctl {
   position: static;
 }
@@ -444,7 +409,22 @@
   margin-inline-start: auto;
 }
 
-/* 낮은 창에서 두 줄이 된 위 막대가 본문을 다 차지하지 않게: 넓으면 한 줄로 되돌리고, 좁으면 목록을 펼친 동안 주소 줄을 접는다 */
+/* 넓은 창의 주소 칸은 창 가운데다. 앞 칸을 끝 칸(--p, Toolbar)만큼 비운다. 채널 이름이 아주 길면 288까지만 비워
+   주소 칸이 너무 좁아지지 않게 한다. 그보다 좁은 창에서는 단추 앞을 모두 채운다 */
+@media (min-width: 880px) {
+  :root:not([data-text-scale="x-large"]) .topbar > .col:has(> .topbar-url) {
+    display: grid;
+    grid-template-columns: minmax(min(var(--p), calc(var(--space-64) * 4.5)), 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  }
+  :root:not([data-text-scale="x-large"]) .topbar-url {
+    /* 앞 칸은 비어 있다 */
+    grid-column: 2;
+    /* 420 */
+    width: 26.25rem;
+    max-width: 100%;
+  }
+}
+/* 낮은 창에서 두 줄이 된 위 막대가 본문을 다 차지하지 않게: 넓으면 한 줄로 되돌린다 */
 @media (max-height: 360px) {
   .app .topbar {
     padding-block: var(--space-4);
@@ -462,20 +442,18 @@
     flex: none;
   }
 }
-@media (max-height: 360px) and (max-width: 599px) {
-  .app:has(.download-panel) .topbar-url {
-    display: none;
-  }
-}
-/* 420보다 좁으면(크게 확대한 화면) 아주 크게에서 위 막대 단추가 서로 겹친다: [내 파일]은 아이콘만, 계정 단추는 화살표 없이 그린다.
-   이름은 접근 트리에 남는다. 위 막대를 컨테이너로 만들지 않는다: 층이 생기는 WebKit에서 계정 메뉴가 본문 밑에 깔린다 */
-@media (max-width: 419px) {
+/* 1100보다 좁으면 [내 파일]은 아이콘만이다: 다운로드 단추가 옆에 생겨도 주소 칸이 420을 지키고 가운데에 남는다. 이름은 접근 트리에 남는다 */
+@media (max-width: 1099px) {
   .topbar-nav .btn-label {
     width: var(--icon-sm);
     justify-content: flex-start;
     overflow: hidden;
     white-space: nowrap;
   }
+}
+/* 420보다 좁으면(크게 확대한 화면) 아주 크게에서 위 막대 단추가 서로 겹친다: 계정 단추는 화살표 없이 그린다.
+   위 막대를 컨테이너로 만들지 않는다: 층이 생기는 WebKit에서 계정 메뉴와 다운로드 목록이 본문 밑에 깔린다 */
+@media (max-width: 419px) {
   [data-account-button] .btn-label > .icon {
     display: none;
   }

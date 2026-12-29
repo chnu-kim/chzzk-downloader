@@ -112,8 +112,8 @@ const { jobs } = await import('./lib/stores/jobs.svelte');
 const { auth } = await import('./lib/stores/auth.svelte');
 const api = await import('./lib/api');
 
-/** 아래 막대를 눌러 다운로드 목록을 펼친다 */
-const openJobs = async () => userEvent.click(await screen.findByRole('button', { name: /^다운로드 \d+$/ }));
+/** 위 막대의 단추를 눌러 다운로드 목록을 연다 */
+const openJobs = async () => userEvent.click(await screen.findByRole('button', { name: /^다운로드 \d+, / }));
 
 beforeEach(() => {
   ui.goHome();
@@ -197,7 +197,7 @@ describe('접근성', () => {
   it('[목록에서 보기] 요청은 한 번만 쓰이고, D2는 뷰를 떠나면 닫힌다', async () => {
     const user = userEvent.setup();
     render(App);
-    await screen.findByRole('button', { name: /^다운로드 \d+$/ });
+    await screen.findByRole('button', { name: /^다운로드 \d+, / });
     jobs.reveal(2);
     await waitFor(() => expect(screen.getByRole('article', { name: jobRowName('영상 2') })).toHaveFocus());
     await user.click(screen.getByRole('button', { name: '설정' }));
@@ -209,7 +209,7 @@ describe('접근성', () => {
     ui.goSettings();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     ui.goHome();
-    await screen.findByRole('article', { name: jobRowName('영상 1') });
+    await screen.findByRole('button', { name: /^다운로드 \d+, / });
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 

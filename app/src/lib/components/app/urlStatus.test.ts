@@ -310,7 +310,7 @@ describe('오류', () => {
     show();
     await fail();
     const bar = document.body.appendChild(document.createElement('section'));
-    bar.className = 'download-bar';
+    bar.className = 'download-panel';
     bar.append(document.createElement('button'));
     bar.querySelector('button')!.focus();
     jobs.panelOpen = true;

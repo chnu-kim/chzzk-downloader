@@ -414,36 +414,19 @@ describe('설정: 즉시 저장', () => {
 });
 
 describe('설정: 보기·계정·정보', () => {
-  it.each([
-    ['linux', true],
-    ['macos', false],
-    ['windows', false],
-  ] as const)('%s: 모양 행은 %s', (os: Os, has: boolean) => {
+  it.each(['linux', 'macos', 'windows'] as const)('%s: 글자 크기와 모양 행이 있다', (os: Os) => {
     platform.set(os);
     render(SettingsView);
     expect(screen.getByRole('radiogroup', { name: t('settings.textScale') })).toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: t('settings.theme') }) !== null).toBe(has);
+    expect(screen.getByRole('radiogroup', { name: t('settings.theme') })).toBeInTheDocument();
   });
 
-  // DC-24 24-3·DC-77(T24.4): OS를 모르는 동안(처음 값) 모양 행을 그리지 않는다. 보기 절 행 수: 모름 1 · linux 2 · macOS 1 · Windows 1
-  it.each([
-    [null, 1],
-    ['linux', 2],
-    ['macos', 1],
-    ['windows', 1],
-  ] as const)('보기 절 행 수: OS %s → %i', (os, rows) => {
+  // 보기 절은 OS에 달린 행이 없다: OS를 모르는 동안에도 같은 두 행이라 나중에 밀리지 않는다(ADR-0813)
+  it.each([null, 'linux', 'macos', 'windows'] as const)('보기 절 행은 늘 둘이다: OS %s', (os) => {
     platform.set(os);
     render(ViewSection, { save: async () => {} });
     const section = screen.getByRole('heading', { name: t('settings.view') }).parentElement!;
-    expect(section.querySelectorAll('.row')).toHaveLength(rows);
-  });
-
-  it('OS가 정해지기 전에는 모양 행이 없다가 Linux로 정해지면 생긴다(처음 값 모름)', async () => {
-    platform.set(null);
-    render(ViewSection, { save: async () => {} });
-    expect(screen.queryByText(t('settings.theme'), { exact: true })).toBeNull();
-    platform.set('linux');
-    expect(await screen.findByText(t('settings.theme'), { exact: true })).toBeInTheDocument();
+    expect(section.querySelectorAll('.row')).toHaveLength(2);
   });
 
   it('폴더 보기 버튼 이름은 OS를 따른다', () => {
@@ -479,8 +462,8 @@ describe('설정: 보기·계정·정보', () => {
     await waitFor(() => expect(kept()).toHaveFocus());
   });
 
-  it('Linux에서 모양을 고르면 theme 패치를 보내고 data-theme이 붙는다', async () => {
-    platform.set('linux');
+  it.each(['linux', 'macos', 'windows'] as const)('%s: 모양을 고르면 theme 패치를 보내고 data-theme이 붙는다', async (os) => {
+    platform.set(os);
     const user = userEvent.setup();
     render(SettingsView);
     await user.click(screen.getByRole('radio', { name: t('settings.theme.dark') }));
@@ -1588,11 +1571,11 @@ describe('설정: 불러오는 중 자리 표시', () => {
   });
 
   // M4 리뷰 D6: app_info가 두 번 다 실패해 OS를 모르는 채로 설정만 읽혔으면, 설정 화면에 들어올 때 앱 정보를 다시 묻는다
-  it('OS를 모르면 설정 화면에 들어올 때 앱 정보를 다시 물어 Linux 모양 행을 그린다', async () => {
+  it('OS를 모르면 설정 화면에 들어올 때 앱 정보를 다시 물어 OS에 맞는 폴더 단추를 그린다', async () => {
     platform.set(null);
     vi.mocked(api.appInfo).mockResolvedValue({ ...info, platform: 'linux' });
     render(SettingsView);
-    expect(await screen.findByRole('radiogroup', { name: t('settings.theme') })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: revealLabel('linux') })).toBeInTheDocument();
     expect(api.appInfo).toHaveBeenCalledTimes(1);
     expect(platform.known).toBe('linux');
   });

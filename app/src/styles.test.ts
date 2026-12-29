@@ -46,7 +46,7 @@ describe('스타일 회귀', () => {
   // 파일마다 같은 일을 하는 지역 :focus 끄기 규칙이 남아 있으면 안 된다.
   it.each([
     ['./lib/components/app/AppHeader.svelte', /<h1\b[^>]*\bdata-focus-container\b/],
-    ['./lib/components/jobs/JobList.svelte', /<h2\b[^>]*\bclass="list-title"[^>]*\bdata-focus-container\b|<h2\b[^>]*\bdata-focus-container\b[^>]*\bclass="list-title"/],
+    ['./lib/components/jobs/JobList.svelte', /<h2\b[^>]*\bdata-focus-container\b/],
     ['./lib/views/LoginView.svelte', /<h2\b[^>]*\bclass="title"[^>]*\bdata-focus-container\b/],
   ])('%s: 제목에 data-focus-container가 있고 지역 :focus 끄기 규칙이 없다', (file, heading) => {
     const src = readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');

@@ -26,9 +26,6 @@
   let probe = $state<HTMLElement | null>(null);
   /** 카드 바닥 줄 위로 올라간 높이(px) */
   let lift = $state(0);
-  /** 지켜보는 아래 막대와 그 관찰자(막대는 작업이 생길 때 붙는다) */
-  let docked: Element | null = null;
-  let dockSize: ResizeObserver | null = null;
   /** 묶음 높이 상한(px, 재기 전 null) */
   let bandMax = $state<number | null>(null);
   /** 링 자리까지 남긴 상한(px)과, 묶음 전체가 들어갈 때 내줄 수 있는 링 자리(px). measureSpace가 잰다 */
@@ -255,27 +252,17 @@
     const barH = bar ? bar.height : 0;
     const edge = tokenPx('--edge');
     const controlH = tokenPx('--control-h');
-    const dock = document.querySelector('.download-bar');
-    if (dock !== docked) {
-      if (docked) dockSize?.unobserve(docked);
-      if (dock) dockSize?.observe(dock);
-      docked = dock;
-    }
-    // 아래 막대(.main 밖)는 늘 붙어 있다: 그 위로 올린다
-    const dockH = dock ? dock.getBoundingClientRect().height : 0;
-    const above = Math.max(footerLift(), Math.ceil(dockH));
+    const above = footerLift();
     // 남길 자리 = 컨트롤 한 개 + 위아래 링 자리(scroll-margin) + 스크롤 영역 아래 여백(.main.has-toast scroll-padding-bottom)이 묶음 위에 더 두는 --edge.
     // 옛 식(− controlH − edge)은 포커스가 머무를 띠가 컨트롤보다 --edge만큼 낮아 아주 크게 320×231에서 링이 잘렸다(UI 개편 MG2)
     const ring = tokenPx('--space-4');
     const room = (up: number, head: number) => Math.max(0, Math.floor(vh - head - controlH - 2 * ring - 2 * edge - up));
     ringGive = 2 * ring;
-    // 낮은 창에서 막대 위에 한 장도 안 들어가면 차례로 물러난다: 펼친 목록만 덮기 → 막대도 덮기 → 두 줄이 된 위 막대의 주소 줄을
-    // 남기는 컨트롤로 치기. 잘려 못 읽는 토스트보다 곧 사라질 토스트가 덮는 쪽이 낫다
+    // 낮은 창에서 한 장도 안 들어가면 차례로 물러난다: 카드 바닥 줄을 덮기 → 두 줄이 된 위 막대의 주소 줄을 남기는 컨트롤로 치기. 잘려 못 읽는 토스트보다 곧 사라질 토스트가 덮는 쪽이 낫다
     const cards = [...col.children] as HTMLElement[];
     const need = Math.max(controlH, cards.length ? Math.min(...cards.map((c) => c.offsetHeight)) - ringGive : 0);
-    const row = Math.ceil(dock?.querySelector('.bar-row')?.getBoundingClientRect().height ?? 0);
     const head = Math.min(barBottom, controlH + ringGive + 1);
-    const tries: [number, number][] = [[above, barBottom], ...(row < above && dockH > 0 ? [[row, barBottom] as [number, number]] : []), [0, barBottom], [0, head]];
+    const tries: [number, number][] = [[above, barBottom], [0, barBottom], [0, head]];
     const [up, headBottom] = tries.find(([u, b]) => room(u, b) >= need) ?? tries[tries.length - 1];
     lift = up;
     const band = room(up, headBottom);
@@ -290,8 +277,7 @@
     const barLayout = bar ? Math.max(tokenPx('--toolbar-h'), barH - barPad) : 0;
     const space: ToastSpace = { narrow, band, limit: Math.min(band, Math.floor(vh / 2 - barLayout - edge)) };
     toasts.space = space;
-    // App이 스크롤 영역 끝에 비울 몫에서 막대는 뺀다: 스크롤 영역은 막대 위에서 끝난다. 막대를 덮었으면 음수(그만큼 덜 비운다)
-    toasts.lift = lift - Math.ceil(dockH);
+    toasts.lift = lift;
     toasts.relayout();
     // 상한이 바뀌어도 묶음 크기가 그대로면 ResizeObserver가 안 불린다: 넘침 판정을 DOM 갱신 뒤 다시 한다
     // (창을 줄이는 중간 프레임의 넘침 표시가 남아 768로 되돌린 뒤에도 스크롤 영역으로 남았다)
@@ -312,8 +298,6 @@
       });
     };
     const ro = new ResizeObserver(schedule);
-    dockSize = ro;
-    if (docked) ro.observe(docked);
     const bar = document.querySelector('.toolbar');
     if (bar) ro.observe(bar);
     ro.observe(document.documentElement);
@@ -321,8 +305,6 @@
     // 카드가 열리고 닫히거나 바닥 줄 고정이 풀리면 자리가 바뀐다
     const mo = new MutationObserver(schedule);
     if (main) mo.observe(main, { childList: true, subtree: true });
-    // 아래 막대는 .main의 형제로 생기고 사라진다
-    if (main?.parentElement) mo.observe(main.parentElement, { childList: true });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sticky', 'data-text-scale'] });
     window.addEventListener('resize', schedule);
     // 스크롤하면 바닥 줄이 붙고 떨어진다(카드 끝이 화면 안으로 들어옴)
@@ -331,7 +313,6 @@
       main?.removeEventListener('scroll', schedule);
       if (frame) cancelAnimationFrame(frame);
       ro.disconnect();
-      dockSize = null;
       mo.disconnect();
       window.removeEventListener('resize', schedule);
       toasts.measure = null;

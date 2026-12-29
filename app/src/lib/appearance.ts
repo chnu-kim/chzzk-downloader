@@ -9,12 +9,12 @@ export interface Appearance {
 
 /**
  * `data-text-scale`: `default`면 뗀다(`large`·`x-large`만 붙인다).
- * `data-theme`: Linux에서 `light`·`dark`를 고른 때만 붙인다(D7: macOS·Windows는 OS를 따르고 설정 행이 없다).
+ * `data-theme`: `light`·`dark`를 고른 때만 붙인다. `system`이면 떼어 OS를 따른다(D7, ADR-0813).
  */
-export function applyAppearance(root: HTMLElement, a: Appearance, os: Os): void {
+export function applyAppearance(root: HTMLElement, a: Appearance): void {
   if (a.textScale === 'default') root.removeAttribute('data-text-scale');
   else root.setAttribute('data-text-scale', a.textScale);
-  if (os === 'linux' && a.theme !== 'system') root.setAttribute('data-theme', a.theme);
+  if (a.theme !== 'system') root.setAttribute('data-theme', a.theme);
   else root.removeAttribute('data-theme');
 }
 

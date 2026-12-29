@@ -31,6 +31,8 @@ alph = "alph"
 nam = "nam"
 # HTMLMediaElement 사건 이름 `seeked`(HTML 표준, 미리보기 구간 편집 preview-ux.md §6.3)
 seeked = "seeked"
+# 방송 서비스 이름 SOOP(조사 기록 docs/research/)
+soop = "soop"
 
 [default]
 # Win32 상수 TME_LEAVE(TrackMouseEvent 플래그, 설치기 플러그인 app/src-tauri/windows/nsis-cui)

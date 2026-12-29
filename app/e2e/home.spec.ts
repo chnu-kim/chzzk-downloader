@@ -1,4 +1,4 @@
-// 채널 홈(계약 30, ADR-0809): 홈을 드나드는 왕복, 카드와 아래 막대, 목록을 다시 불러오기, 배치. 데이터는 합성이다.
+// 채널 홈(계약 30, ADR-0809): 홈을 드나드는 왕복, 카드와 다운로드 단추, 목록을 다시 불러오기, 배치. 데이터는 합성이다.
 import type { Locator, Page } from '@playwright/test';
 import type { ChannelVideosDto, JobDto, SettingsDto } from '../src/lib/bindings';
 import { channelClip, channelClips, channelVideo, channelVideos } from '../src/test/channelFixtures';
@@ -76,25 +76,25 @@ test.describe('홈을 떠났다 돌아오기', () => {
     await expect(nav(page, 'files')).toBeFocused();
   });
 
-  test('홈 → 설정 → [←]·Esc → 홈, 내 파일 → 설정 → 내 파일: 펼친 다운로드 목록과 스크롤이 남는다', async ({ app }) => {
+  test('홈 → 설정 → [←]·Esc → 홈, 내 파일 → 설정 → 내 파일: 스크롤은 남고 다운로드 목록은 닫힌 채다', async ({ app }) => {
     const { page } = app;
     await open(app, { jobs: [running()] });
-    await openJobs(app);
     await scrollTo(page, 300);
     for (const leave of [() => page.getByRole('button', { name: t('header.back') }).click(), () => page.keyboard.press('Escape')]) {
+      await openJobs(app);
       await nav(page, 'settings').click();
       await expect(page.locator('[data-settings-root]')).toBeVisible();
-      await expect(page.locator('.download-bar')).toHaveCount(0);
+      await expect(toggle(page)).toHaveCount(0);
       await leave();
       await near(page, 300);
-      await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+      await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
       await expect(nav(page, 'settings')).toBeFocused();
     }
     await nav(page, 'files').click();
     await nav(page, 'settings').click();
     await page.keyboard.press('Escape');
     await expect(nav(page, 'files')).toHaveAttribute('aria-current', 'page');
-    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('새로고침: 채널·탭·거르기·찾는 말·위치가 돌아온다', async ({ app }) => {
@@ -301,7 +301,7 @@ test.describe('카드와 다운로드', () => {
     await go.click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(urlInput(page)).toHaveValue('');
-    await expect(toggle(page)).toHaveText(t('bar.jobs', { n: 1 }));
+    await expect(toggle(page)).toHaveAccessibleName(new RegExp(`^${t('bar.jobs', { n: 1 })}, `));
   });
 });
 
@@ -361,20 +361,19 @@ test.describe('목록을 불러오지 못했을 때', () => {
   });
 });
 
-/** 초점 요소가 고정 줄과 아래 막대에 가리지 않는가: 네 모서리 안쪽 점이 그 요소의 카드나 자신에 닿는다 */
+/** 초점 요소가 고정 줄에 가리거나 창 밖에 있지 않는가: 네 모서리 안쪽 점이 그 요소의 카드나 자신에 닿는다 */
 const covered = (page: Page) =>
   page.evaluate(() => {
     const el = document.activeElement as HTMLElement;
     const box = (el.closest('article') ?? el).getBoundingClientRect();
     const r = el.matches('[data-card-title]') ? box : el.getBoundingClientRect();
-    const bar = document.querySelector('.download-bar')!.getBoundingClientRect();
     const ctl = document.querySelector('.home-ctl')!;
     const stuck = ctl.contains(el) ? 0 : ctl.getBoundingClientRect().bottom;
     const inMain = document.querySelector('.main')!.contains(el);
-    return inMain && (r.bottom > bar.top + 1 || r.top < stuck - 1) ? `${el.textContent?.trim()}: ${r.top}~${r.bottom}, 고정 줄 ${stuck}, 막대 ${bar.top}` : null;
+    return inMain && (r.bottom > innerHeight + 1 || r.top < stuck - 1) ? `${el.textContent?.trim()}: ${r.top}~${r.bottom}, 고정 줄 ${stuck}, 창 ${innerHeight}` : null;
   });
 
-test('키보드만으로: 찾기 → 탭 → 거르기 → 카드 → 폴더 단추 → 아래 막대, 초점은 가리지 않는다', async ({ app }) => {
+test('키보드만으로: 찾기 → 탭 → 거르기 → 카드 → 폴더 단추, 초점은 가리지 않는다', async ({ app }) => {
   const { page } = app;
   await page.setViewportSize({ width: 960, height: 700 });
   await open(app, { jobs: [running()] });
@@ -394,20 +393,19 @@ test('키보드만으로: 찾기 → 탭 → 거르기 → 카드 → 폴더 단
   await expect(cards(page)).toHaveCount(30);
   await page.keyboard.press('Tab');
   await expect(cardButton(page, '영상 30')).toBeFocused();
-  // 카드를 끝까지 지나 아래 막대까지. 폴더 단추도 차례에 있다
+  // 카드를 지나는 동안 폴더 단추도 차례에 있다
   let folders = 0;
   for (let i = 0; i < 80; i++) {
     expect(await covered(page)).toBeNull();
     await page.keyboard.press('Tab');
     const at = await page.evaluate(() => {
       const a = document.activeElement!;
-      return a.closest('.download-bar') ? 'bar' : a.closest('article') && !a.matches('[data-card-title]') ? 'tool' : 'card';
+      return a.closest('article') && !a.matches('[data-card-title]') ? 'tool' : 'card';
     });
     if (at === 'tool') folders++;
-    if (at === 'bar') break;
+    if (folders > 1) break;
   }
   expect(folders).toBeGreaterThan(0);
-  expect(await page.evaluate(() => !!document.activeElement!.closest('.download-bar'))).toBe(true);
   await toggle(page).focus();
   await page.keyboard.press('Enter');
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
@@ -463,7 +461,7 @@ test.describe('배치', () => {
       );
       expect(hits.length).toBeGreaterThan(1);
       expect(hits).toEqual(hits.map(() => true));
-      expect(await page.evaluate(() => { const b = document.querySelector('.toolbar')!; return b.scrollHeight - b.clientHeight; })).toBeLessThanOrEqual(0);
+      expect(await page.evaluate(() => { const [b, c] = ['.toolbar', '.toolbar > .col'].map((s) => document.querySelector(s)!.getBoundingClientRect()); return c.bottom - b.bottom; })).toBeLessThanOrEqual(0);
       expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
     });
   }
@@ -507,31 +505,18 @@ test.describe('배치', () => {
     });
   }
 
-  test('펼친 목록과 막대 사이의 선은 막대의 위 선처럼 창 전체 폭이다', async ({ app }) => {
-    const { page } = app;
-    await open(app, { jobs: [running()] });
-    await openJobs(app);
-    const [bar, panel, row] = await Promise.all(['.download-bar', '#download-panel', '.bar-row'].map(async (s) => (await page.locator(s).boundingBox())!));
-    const line = (await page.locator('.bar-rule').boundingBox())!;
-    expect([line.x, line.width]).toEqual([bar.x, bar.width]);
-    expect(line.y).toBeCloseTo(panel.y + panel.height, 0);
-    expect(line.y + line.height).toBeCloseTo(row.y, 0);
-  });
-
-  test('토스트는 아래 막대를 덮지 않는다(접힘·펼침)', async ({ app }) => {
+  test('다른 곳을 누르면 목록이 닫히고, 지운 뒤 뜬 토스트를 누를 때는 그대로다', async ({ app }) => {
     const { page } = app;
     await page.setViewportSize({ width: 720, height: 520 });
     await open(app, { jobs: [running(), done(2, '지울 영상'), done(3, '남는 영상')] });
     await openJobs(app);
     await page.locator('article[data-job-id="2"]').focus();
     await page.keyboard.press('Delete');
-    const toast = page.locator('.notice-toast').first();
-    await expect(toast).toBeVisible();
-    const gap = async () => (await page.locator('.bar-row').boundingBox())!.y - ((await toast.boundingBox())!.y + (await toast.boundingBox())!.height);
-    await expect.poll(gap).toBeGreaterThanOrEqual(0);
-    await toggle(page).click();
+    await page.locator('.notice-toast').getByRole('button', { name: t('action.undo') }).click();
+    await expect(page.locator('article[data-job-id="2"]')).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+    await page.getByRole('heading', { level: 1 }).click();
     await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
-    await expect.poll(gap).toBeGreaterThanOrEqual(0);
   });
 });
 

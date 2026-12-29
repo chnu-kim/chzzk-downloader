@@ -17,14 +17,14 @@ async function twoToasts(app: App) {
   });
   await page.getByRole('button', { name: t('a11y.more', { title: A }) }).click();
   await page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
-  // 둘째도 메뉴를 포인터로 누른다: 메뉴가 토스트 위라(--z-toast < --z-menu, M9b 개정 13 ①) 좁은 창(320×231 아주 크게, T60.13)에서도
-  // 떠 있는 첫 토스트가 열린 메뉴 아래쪽 항목을 덮지 않는다. 덮이면 Playwright click이 "다른 요소가 포인터를 가로챔"으로 실패한다
-  await page.getByRole('button', { name: t('a11y.more', { title: B }) }).click();
+  // 메뉴는 키로 열고(낮은 창에서는 토스트가 목록을 덮는다) 항목은 포인터로 누른다: 열린 메뉴는 토스트 위라(--z-toast < --z-menu, M9b 개정 13 ①)
+  // 좁은 창(320×231 아주 크게, T60.13)에서도 덮이지 않는다. 덮이면 Playwright click이 "다른 요소가 포인터를 가로챔"으로 실패한다
+  await page.getByRole('button', { name: t('a11y.more', { title: B }) }).press('Enter');
   await page.getByRole('menuitem', { name: t('action.remove') }).click();
 }
 
-// 320×231에서는 메뉴가 토스트 바로 위에 떠 겹치지 않는다. 겹치는 자리는 720×520이다
-for (const c of [{ width: 320, height: 231, meets: false }, { width: 720, height: 520, meets: true }]) test(`M9b(개정 13 ①): 토스트가 떠 있어도 열린 메뉴 항목은 토스트에 덮이지 않는다(${c.width}×${c.height} 아주 크게, 가운데 점이 그 항목)`, async ({ app }) => {
+// 다운로드 목록은 토스트 위에서 끝나므로 메뉴와 토스트가 만나지 않는다. 낮은 창만 겹칠 수 있다
+for (const c of [{ width: 320, height: 231 }, { width: 720, height: 520 }]) test(`M9b(개정 13 ①): 토스트가 떠 있어도 열린 메뉴 항목은 토스트에 덮이지 않는다(${c.width}×${c.height} 아주 크게, 가운데 점이 그 항목)`, async ({ app }) => {
   const { page } = app;
   await page.setViewportSize({ width: c.width, height: c.height });
   await openWithJobs(app, { jobs: [done(1, A), done(2, B), done(3, '받은 영상 셋')], settings: { textScale: 'x-large' } });
@@ -33,7 +33,8 @@ for (const c of [{ width: 320, height: 231, meets: false }, { width: 720, height
   await page.locator('.notice-toast').first().waitFor();
   const more = page.getByRole('button', { name: t('a11y.more', { title: '받은 영상 셋' }) });
   await more.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await more.click();
+  // 낮은 창에서는 토스트가 목록을 덮는다: 키로 연다
+  await more.press('Enter');
   const items = page.getByRole('menuitem');
   await expect(items.first()).toBeVisible();
   const covered = await items.evaluateAll((els) =>
@@ -48,13 +49,12 @@ for (const c of [{ width: 320, height: 231, meets: false }, { width: 720, height
       .filter(Boolean),
   );
   expect(covered).toEqual([]);
-  // 토스트와 메뉴가 실제로 겹치는 자리여야 시험이 뜻이 있다
-  const overlap = await page.evaluate(() => {
-    const m = document.querySelector('[role="menu"]')!.getBoundingClientRect();
-    const b = document.querySelector('.toast-band')!.getBoundingClientRect();
-    return Math.min(m.bottom, b.bottom) - Math.max(m.top, b.top) > 0 && Math.min(m.right, b.right) - Math.max(m.left, b.left) > 0;
+  // 목록과 토스트는 서로 덮지 않는다(낮은 창은 자리가 없어 겹친다)
+  const r = await page.evaluate(() => {
+    const [p, b] = ['#download-panel', '.notice-toast'].map((s) => document.querySelector(s)!.getBoundingClientRect());
+    return b.top - p.bottom;
   });
-  expect(overlap).toBe(c.meets);
+  if (c.height > 360) expect(r).toBeGreaterThanOrEqual(0);
 });
 
 const geometry = (app: App) =>
@@ -226,24 +226,3 @@ test('T60.11(M9 리뷰 D5): 되돌리기 + danger + 정보 세 장 — 정보는
   await app.axe('토스트 세 장');
 });
 
-test('T61.3(M9 리뷰 D4): 창 아래 다운로드 막대가 있으면 묶음은 막대 위끝보다 위(겹침 0), 막대가 없는 설정 화면에서는 --edge 자리', async ({ app }) => {
-  const { page } = app;
-  await page.setViewportSize({ width: 720, height: 520 });
-  await openWithJobs(app, { jobs: [done(1, A), done(2, B)] });
-  await page.getByRole('article', { name: jobRowName(B) }).focus();
-  await page.keyboard.press('Delete');
-  await page.locator('.notice-toast').first().waitFor();
-  const at = () =>
-    page.evaluate(() => ({
-      barTop: document.querySelector('.download-bar')?.getBoundingClientRect().top ?? null,
-      bandBottom: document.querySelector('.toast-band')!.getBoundingClientRect().bottom,
-      vh: innerHeight,
-    }));
-  for (const size of [{ width: 720, height: 520 }, { width: 1366, height: 768 }]) {
-    await page.setViewportSize(size);
-    await expect.poll(async () => { const p = await at(); return p.barTop !== null && p.barTop < p.vh && p.bandBottom <= p.barTop; }, { message: `${size.width}` }).toBe(true);
-  }
-  await page.getByRole('button', { name: t('header.settings') }).click();
-  await expect(page.locator('.download-bar')).toHaveCount(0);
-  await expect.poll(async () => { const p = await at(); return Math.round(p.vh - p.bandBottom); }).toBe(20);
-});

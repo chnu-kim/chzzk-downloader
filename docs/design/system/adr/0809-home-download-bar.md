@@ -1,6 +1,6 @@
 # 0809 다운로드 목록은 창 아래 막대가 품고, 주소 칸은 위 막대로 간다
 
-상태: 채택(잠정)   날짜: 2026-12-28   관련: D39, ADR-0017, ADR-0023, ADR-0054, ADR-0058, ADR-0059, ADR-0805, patterns.md §2.4·§7, app.md 구현 중 변경 991, docs/design/features/channel-library.md §2
+상태: 채택(잠정)   날짜: 2026-12-28   관련: D39, ADR-0017, ADR-0023, ADR-0054, ADR-0058, ADR-0059, ADR-0805, ADR-0812(목록의 자리를 대신한다), patterns.md §2.4·§7, app.md 구현 중 변경 991, docs/design/features/channel-library.md §2
 
 ## 맥락
 홈은 주소 칸 하나와 다운로드 목록이었다. 이제 홈의 본문은 고른 채널의 영상·클립·생방송 카드다. 주소 칸과 다운로드 목록은 내 파일에서도 쓰이므로 본문에 둘 수 없다.

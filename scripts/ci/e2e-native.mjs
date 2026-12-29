@@ -2,9 +2,9 @@
 // 네이티브 E2E(docs/design/cicd.md §6 "네이티브 E2E", gate `e2e-native`). `--features e2e`로 만든 실제 앱을 tauri-driver
 // (Linux: WebKitWebDriver, Windows: msedgedriver)로 띄워 로그인과 받기 흐름을 끝까지 돌린다:
 //   [치지직으로 로그인] → 대기 화면 → 홈(브라우저는 열지 않는다: 스텁의 303 → `E2eAuthIo`가 앱 수신기에 GET → redeem 1번)
-//   → 채널의 영상이 보이면 뜨는 처음 안내 카드를 [닫기] → 입력줄에 본인 영상 주소 → [불러오기] → 다운로드 창의 [다운로드] → 창 아래 막대의 목록을 펼침 → 목록 항목이 "완료"
+//   → 채널의 영상이 보이면 뜨는 처음 안내 카드를 [닫기] → 입력줄에 본인 영상 주소 → [불러오기] → 다운로드 창의 [다운로드] → 위 막대의 단추로 목록을 엶 → 목록 항목이 "완료"
 //   → 맡은 채널 영상 주소(Worker 스텁이 로그인 묶음·/api/me의 delegatedChannels로 그 채널을 맡겼다) → 창의 둘째 줄에 "맡은 채널"
-//     → [다운로드] → 목록 항목 둘이 모두 "완료"(편집자 위임 ①, app.md 구현 중 변경 83)
+//     → [다운로드] → 목록을 다시 열어 항목 둘이 모두 "완료"(편집자 위임 ①, app.md 구현 중 변경 83)
 //   → 남의 영상 주소 → 창이 "내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요"로 막히고 [다운로드]가 꺼짐
 //   → WebDriver execute/async로 enqueue를 직접 불러(웹뷰의 channelId를 본인 채널로 속여) 셸이 notOwnContent로 거부함(A5).
 // 그 뒤 앱을 닫고 **새 데이터 폴더**로 명령줄을 돌린다(cli-mode.md §14.3, Linux는 같은 `chzzk-app`을 DISPLAY 없이, Windows는
@@ -607,7 +607,7 @@ export async function run(exe) {
     await wd.click(sid, btn);
     log('다운로드를 눌렀다');
     await until('다운로드 창 닫힘', () => wd.exec(sid, WINDOW_GONE), STEP_MS);
-    await wd.click(sid, await until('아래 막대의 다운로드 목록 단추', () => wd.find(sid, 'css selector', JOBS_TOGGLE), STEP_MS));
+    await wd.click(sid, await until('위 막대의 다운로드 단추', () => wd.find(sid, 'css selector', JOBS_TOGGLE), STEP_MS));
 
     // 목록 항목이 완료(실패면 바로 멈춘다)
     const state = await until(
@@ -654,6 +654,8 @@ export async function run(exe) {
     await wd.click(sid, btnD);
     log('맡은 채널 영상의 다운로드를 눌렀다');
     await until('맡은 채널 영상 창 닫힘', () => wd.exec(sid, WINDOW_GONE), STEP_MS);
+    // 주소 칸을 누르면서 닫힌 목록을 다시 연다
+    await wd.click(sid, await until('위 막대의 다운로드 단추(맡은 채널 영상)', () => wd.find(sid, 'css selector', JOBS_TOGGLE), STEP_MS));
     // 목록 항목 둘이 모두 완료(하나라도 실패면 바로 멈춘다). 목록 순서는 보지 않는다
     const both = await until(
       '맡은 채널 영상 다운로드 완료',

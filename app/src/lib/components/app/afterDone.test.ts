@@ -59,28 +59,28 @@ afterEach(() => {
   settings.dto = null;
 });
 
-describe('목록 제목 줄 Select(AC-F6-01·02·16)', () => {
+describe('목록 바닥 줄 Select(AC-F6-01·02·16)', () => {
   it('셸 상태를 읽기 전에는 그리지 않는다', () => {
     render(JobList);
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 
-  it('빈 목록에서도 제목 줄에 보이고 라벨이 이름, 항목 셋·기본 아무것도 안 하기·배타', async () => {
+  it('바닥 줄에 보이고 라벨이 이름, 항목 셋·기본 아무것도 안 하기·배타', async () => {
     const user = userEvent.setup();
     afterDone.apply(state());
     render(JobList);
     const sel = screen.getByRole('combobox', { name: t('afterDone.label') });
-    expect(sel.closest('.list-head')).not.toBeNull();
+    expect(sel.closest('.list-foot')).not.toBeNull();
     expect(await readOptions(user, sel)).toEqual([t('afterDone.none'), t('afterDone.sleep'), t('afterDone.shutdown')]);
     expect(sel).toHaveTextContent(t('afterDone.none'));
     const chosen = await readOptions(user, sel, (o) => o.getAttribute('aria-selected'));
     expect(chosen).toEqual(['true', 'false', 'false']);
     // 고를 수 없는 항목이 없으면 이유 줄·설명이 없고, 꺼져 있으면 상태 줄도 없다
     expect(sel).not.toHaveAttribute('aria-describedby');
-    expect(document.querySelector('.after-done-lines')).toBeNull();
+    expect(document.querySelector('.after-done-reason, .after-done-status')).toBeNull();
   });
 
-  it('고르면 셸에 보내고 상태 줄이 제목 줄 아래에 보인다(라이브 영역 아님)', async () => {
+  it('고르면 셸에 보내고 상태 줄이 그 아래에 보인다(라이브 영역 아님)', async () => {
     const user = userEvent.setup();
     afterDone.apply(state());
     vi.mocked(api.setAfterAction).mockImplementation(async (choice) => state({ choice }));
@@ -89,8 +89,7 @@ describe('목록 제목 줄 Select(AC-F6-01·02·16)', () => {
     expect(api.setAfterAction).toHaveBeenCalledWith('shutDown');
     const status = await screen.findByText(t('afterDone.status.shutdown'));
     expect(status.closest('[aria-live],[role="status"],[role="alert"]')).toBeNull();
-    // 제목 줄(.list-head) 다음 형제 줄
-    expect(status.closest('.after-done-lines')?.previousElementSibling).toHaveClass('list-head');
+    expect(status.previousElementSibling).toHaveClass('after-done');
     await pickOption(user, screen.getByRole('combobox'), t('afterDone.none'));
     await waitFor(() => expect(screen.queryByText(t('afterDone.status.shutdown'))).toBeNull());
   });

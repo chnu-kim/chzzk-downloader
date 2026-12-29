@@ -941,6 +941,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `HOME_SAVE_MS` | 250 | [제안] | `timing.ts` | 채널 홈의 탭·거르기·찾는 말이 바뀐 뒤 새로고침용으로 적기까지(ADR-0809) | 근거 없음. 글자마다 적지 않게 |
 | `DELEGATION_FRESH_SECS` | 60 | [제안] | `timing.ts` | 초. 채널 메뉴를 열 때 맡은 채널을 다시 묻지 않는 시간(ADR-0809) | 근거 없음. 메뉴를 여닫을 때마다 묻지 않게 |
 | `SEARCH_SAY_MS` | 500 | [제안] | `timing.ts` | 찾기 칸에 치다가 멈춘 뒤 맞는 수를 읽기까지(ADR-0809) | 근거 없음. 글자마다 읽지 않게 |
+| `FINISHED_KEEP_SECS` | 86400 | [잠정] | Rust | 끝난 항목이 다운로드 목록에 남는 시간(초). 파일과 내 파일의 기록은 그대로다(ADR-0812) | Chrome·Safari가 하루(docs/research/downloads-panel.md) |
 | `COPIED_LABEL_MS` | 2000 | [취향] | `timing.ts` | "복사했어요" 라벨 전환 | D37 |
 | `STICKY_RELEASE` / `STICKY_RESTORE` | 0.50 / 0.45 | [우리 값] | `app/src/lib/stickyBars.ts` | 고정 줄 예산: 툴바 + 주소 줄 + 카드 바닥 줄 합이 창 높이 × 0.50을 넘으면 둘 다 풀고 × 0.45 이하에서 다시 고정(이력, `patterns.md` §14.1) | ADR-0060, e2e `card.spec.ts` T34.2 |
 | `ETA_REFRESH_MS` | 1000 | [취향] | `timing.ts` | 속도·남은 시간 갱신 | D50 |

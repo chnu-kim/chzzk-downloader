@@ -83,7 +83,7 @@ describe("shotFigure", () => {
 
 describe("SHOT_SIZE", () => {
   it("문서 그림은 앱 최소 창(720)에서 찍은 704 폭, 랜딩 기능 줄 잘라 보기는 680, 휴대폰 판은 360 화면의 본문 폭(318) 안이다", () => {
-    const want: Record<string, number> = { "shot-range-card": 412, "shot-jobs-active": 680, "shot-editors": 680, "shot-login-narrow": 316, "shot-quality-narrow": 316, "shot-range-card-narrow": 300, "shot-editors-narrow": 300 };
+    const want: Record<string, number> = { "shot-range-card": 412, "shot-jobs-active": 412, "shot-editors": 680, "shot-login-narrow": 316, "shot-quality-narrow": 316, "shot-range-card-narrow": 300, "shot-editors-narrow": 300 };
     for (const [n, { w }] of Object.entries(SHOT_SIZE)) expect(w, n).toBe(want[n] ?? 704);
     for (const gone of ["shot-jobs-wide", "shot-mark", "shot-mark-narrow"]) expect(Object.keys(SHOT_SIZE)).not.toContain(gone);
   });

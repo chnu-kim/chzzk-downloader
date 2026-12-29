@@ -267,7 +267,7 @@ describe('초안', () => {
 describe('닫을 때 초점', () => {
   const bar = () => {
     const section = document.createElement('section');
-    section.className = 'download-bar';
+    section.className = 'topbar';
     section.innerHTML = '<button aria-controls="download-panel"></button>';
     document.body.append(section);
     return section.firstElementChild as HTMLElement;

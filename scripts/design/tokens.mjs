@@ -485,6 +485,8 @@ export const WORKER_UI_DROP = [
   // M2b(DC-08 ③·DC-11 ①): 앱 단추 밖 단축키 힌트, 받침을 없애는 라벨 상자. Worker 페이지의 단축키는 도움말 본문 kbd뿐이고
   // 단추 마크업에 라벨 상자가 없다(Worker 채움 단추는 site.css가 ButtonFace로 뒤집는다, K2)
   'kbd-hint', 'btn-label',
+  // 다운로드 목록(ADR-0812): 행의 네모만 있는 확인란, 일부만 고른 상태, 앱의 뜨는 층. Worker 페이지에는 없다
+  'checkbox-bare', 'checkbox-mixed', 'layer-sticky', 'layer-drop', 'layer-menu',
   // M3(DC-16·DC-35): Notice 동작 뒤 결과 자리·상태 아이콘·복사 라벨 전환. Worker 페이지에는 동작 단추가 있는 Notice·복사 단추가 없다
   'notice-action-status', 'status-icon', 'label-swap',
 ];

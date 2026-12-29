@@ -77,19 +77,19 @@ describe('OS 분기(platform.md §20)', () => {
 describe('뿌리 속성(foundations §3.2·§10)', () => {
   it('글자 크기: default면 속성을 떼고, large·x-large는 붙인다', () => {
     const root = document.createElement('html');
-    applyAppearance(root, { textScale: 'x-large', theme: 'system' }, 'macos');
+    applyAppearance(root, { textScale: 'x-large', theme: 'system' });
     expect(root.getAttribute('data-text-scale')).toBe('x-large');
-    applyAppearance(root, { textScale: 'default', theme: 'system' }, 'macos');
+    applyAppearance(root, { textScale: 'default', theme: 'system' });
     expect(root.hasAttribute('data-text-scale')).toBe(false);
   });
 
-  it('모양: Linux에서 고른 밝게·어둡게만 붙인다(D7)', () => {
+  it('모양: 고른 밝게·어둡게만 붙이고 시스템이면 뗀다(D7, ADR-0813)', () => {
     const root = document.createElement('html');
-    applyAppearance(root, { textScale: 'default', theme: 'dark' }, 'linux');
+    applyAppearance(root, { textScale: 'default', theme: 'dark' });
     expect(root.getAttribute('data-theme')).toBe('dark');
-    applyAppearance(root, { textScale: 'default', theme: 'dark' }, 'windows');
-    expect(root.hasAttribute('data-theme')).toBe(false);
-    applyAppearance(root, { textScale: 'default', theme: 'system' }, 'linux');
+    applyAppearance(root, { textScale: 'default', theme: 'light' });
+    expect(root.getAttribute('data-theme')).toBe('light');
+    applyAppearance(root, { textScale: 'default', theme: 'system' });
     expect(root.hasAttribute('data-theme')).toBe(false);
   });
 

@@ -6,12 +6,12 @@
 import { resolved } from '../src/test/fixtures';
 import { job, prog } from '../src/test/jobFixtures';
 import { t } from './copy';
-import { expect, openWithJobs, test } from './fixtures';
+import { expect, openJobs, openWithJobs, pickMenu, test } from './fixtures';
 import { activeOption, listOf, pick } from './select';
 import type { Page } from '@playwright/test';
 
 const select = (page: Page) => page.getByRole('combobox', { name: t('afterDone.label') });
-/** 목록 제목 줄은 작업이 있어야 선다. 멈춘 작업 하나라 [완료 항목 지우기]는 없다 */
+/** 목록 바닥 줄은 작업이 있어야 선다 */
 const jobs = [job(9, { title: '멈춘 영상', status: 'paused', partialBytes: 1_288_490_189 })];
 const d9 = (page: Page) => page.getByRole('alertdialog', { name: t('dialog.afterDoneShutdown.title') });
 
@@ -20,9 +20,9 @@ test('키보드만으로 고르고 되돌리며, 상태 줄이 따라온다(AC-F
   await openWithJobs(app, { jobs });
   const sel = select(page);
   await expect(sel).toHaveText(t('afterDone.none'));
-  // Tab으로 닿는다(사양 F6 (1) 키보드): 목록 제목(프로그램 초점만 받는 머리)에서 Tab 한 번이 Select다(완료 작업이 없어 [완료 항목 지우기] 없음).
-  // Select에 tabindex=-1이 붙거나 제목 줄이 inert 층에 들어가면 여기서 빨개진다(F6-M4 리뷰 D6)
-  await page.getByRole('heading', { name: t('list.title'), exact: true }).focus();
+  // Tab으로 닿는다(사양 F6 (1) 키보드): 마지막 행의 [⋯]에서 Tab 한 번이 Select다.
+  // Select에 tabindex=-1이 붙거나 바닥 줄이 inert 층에 들어가면 여기서 빨개진다(F6-M4 리뷰 D6)
+  await page.locator('.job-actions button').last().focus();
   await page.keyboard.press('Tab');
   await expect(sel).toBeFocused();
   // 여는 것도 움직이는 것도 값을 바꾸지 않는다: 끄기를 지나가다 고르는 일이 없다(ADR-0804)
@@ -33,7 +33,7 @@ test('키보드만으로 고르고 되돌리며, 상태 줄이 따라온다(AC-F
   await expect(sel).toHaveText(t('afterDone.none'));
   await page.keyboard.press('ArrowUp');
   await expect(await activeOption(sel)).toHaveText(t('afterDone.sleep'));
-  await app.axe('목록 제목 줄 Select 펼침');
+  await app.axe('목록 바닥 줄 Select 펼침');
   expect(await app.args('set_after_action')).toEqual([]);
   await page.keyboard.press('Enter');
   await expect(sel).toHaveText(t('afterDone.sleep'));
@@ -45,11 +45,13 @@ test('키보드만으로 고르고 되돌리며, 상태 줄이 따라온다(AC-F
   await expect(page.getByText(t('afterDone.status.shutdown'))).toBeVisible();
   await page.keyboard.press('Home');
   await page.keyboard.press('Tab');
+  // 목록 밖으로 나가면 목록이 닫힌다(ADR-0812). 다시 열어 고른 값을 본다
+  await expect(sel).toHaveCount(0);
+  await openJobs(app);
   await expect(sel).toHaveText(t('afterDone.none'));
-  await expect(sel).not.toBeFocused();
   await expect(page.getByText(t('afterDone.status.shutdown'))).toHaveCount(0);
   expect((await app.args('set_after_action')).map((a) => (a as { choice: string }).choice)).toEqual(['sleep', 'shutDown', 'nothing']);
-  await app.axe('목록 제목 줄 Select');
+  await app.axe('목록 바닥 줄 Select');
 });
 
 test('고를 수 없는 항목은 꺼진 채 보이고 이유 줄이 설명이다(macOS 가짜, AC-F6-02)', async ({ app }) => {
@@ -173,7 +175,7 @@ test('다른 대화상자가 열린 채 발동하면 보이지 않은 동안은 
     jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog(), partialBytes: 2_469_606_195 })],
   });
   // D2(받기 취소 확인)를 연다
-  await page.getByRole('button', { name: t('a11y.cancelJob', { title: '받는 중인 영상' }) }).first().click();
+  await pickMenu(page.locator('article[data-job-id]').first(), t('common.cancel'));
   const d2 = page.getByRole('alertdialog', { name: t('dialog.cancel.title') });
   await expect(d2).toBeVisible();
   await app.ctl((c) => c.fireAfterAction(), null);
@@ -205,10 +207,10 @@ test('잠재우기가 실패하면 Select 아래 안내가 뜨고 [✕]로 닫�
   const alert = page.getByRole('alert').filter({ hasText: t('afterDone.failed.sleep') });
   await expect(alert).toBeVisible();
   await expect(alert).toContainText(t('afterDone.failed.body'));
-  // 자리: 제목 줄(Select) 아래, 첫 그룹 위
+  // 자리: 바닥 줄(Select) 바로 위
   const sb = (await select(page).boundingBox())!;
   const ab = (await alert.boundingBox())!;
-  expect(ab.y).toBeGreaterThanOrEqual(sb.y + sb.height);
+  expect(ab.y + ab.height).toBeLessThanOrEqual(sb.y);
   await app.axe('실행 실패 안내');
   await page.locator('.notice').filter({ has: alert }).getByRole('button', { name: t('common.close') }).click();
   await expect(alert).toHaveCount(0);

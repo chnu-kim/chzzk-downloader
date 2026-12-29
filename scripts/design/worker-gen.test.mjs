@@ -407,12 +407,12 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 1000 KiB 이하(ADR-
   const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]), ...SHOT_SEED }[name];
   assert.deepEqual(assetSizeErrors(bytes({})), []);
   assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1760×1460\(CSS 704×584의 2\.5배\)/);
-  assert.match(assetSizeErrors(bytes({ 'shot-jobs-light.webp': png(1760, 1205) }))[0], /shot-jobs-light\.webp: WebP가 아니다/);
+  assert.match(assetSizeErrors(bytes({ 'shot-jobs-light.webp': png(1760, 1300) }))[0], /shot-jobs-light\.webp: WebP가 아니다/);
   // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
   const n = Object.keys(SHOTS).length * 2;
-  const big = webp(1760, 1205, 'VP8X', SHOT_BUDGET);
+  const big = webp(1760, 1300, 'VP8X', SHOT_BUDGET);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(1300 KiB, ADR-0040)`]);
-  const justUnder = webp(1760, 1205, 'VP8X', SHOT_BUDGET - n * 30);
+  const justUnder = webp(1760, 1300, 'VP8X', SHOT_BUDGET - n * 30);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
   // 영상: MP4가 아니거나 합계가 크면 잡는다
   assert.match(assetSizeErrors(bytes({ 'flow-dark.mp4': Buffer.alloc(12) }))[0], /flow-dark\.mp4: MP4가 아니다/);
@@ -423,7 +423,7 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 1000 KiB 이하(ADR-
   for (const k of Object.keys(SHOTS).filter(isNarrow)) assert.ok(k.replace(/-narrow$/, '') in SHOTS, k);
   // 문서 그림은 앱 최소 창(720)에서 찍은 704 폭 이하다(1024 문서 본문 열 712 안에서 1배, 6회차 desktop-figure-text-too-small).
   // 랜딩 기능 줄은 카드 안쪽 680 잘라 보기다(2026-12-17). 히어로 넓은 판(960)은 없앴다
-  const want = { 'shot-range-card': 412, 'shot-jobs-active': 680, 'shot-editors': 680, 'shot-login-narrow': 316, 'shot-quality-narrow': 316, 'shot-range-card-narrow': 300, 'shot-editors-narrow': 300 };
+  const want = { 'shot-range-card': 412, 'shot-jobs-active': 412, 'shot-editors': 680, 'shot-login-narrow': 316, 'shot-quality-narrow': 316, 'shot-range-card-narrow': 300, 'shot-editors-narrow': 300 };
   for (const [k, [w]] of Object.entries(SHOTS)) assert.equal(w, want[k] ?? 704, k);
   assert.equal('shot-jobs-wide' in SHOTS, false);
 });

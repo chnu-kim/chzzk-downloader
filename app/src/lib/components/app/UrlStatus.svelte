@@ -234,7 +234,7 @@
     if (!closable) return;
     return ui.onEscape(() => {
       // 펼친 다운로드 목록 안에 있으면 그것부터 접는다
-      if (jobs.panelOpen && document.activeElement?.closest('.download-bar')) return false;
+      if (jobs.panelOpen && document.activeElement?.closest('.download-panel')) return false;
       const kind = resolver.state.kind;
       if (kind === 'loading') cancel();
       else if (kind === 'error') close();

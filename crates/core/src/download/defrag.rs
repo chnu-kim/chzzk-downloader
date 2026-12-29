@@ -183,6 +183,64 @@ pub(crate) fn defragment_in<F: DefragFile>(
     })
 }
 
+/// 변환한 파일의 흩어진 `free`·`mdat`을 `mdat` 하나로 묶는다. 묶었으면 `true`(core.md 구현 중 변경 94).
+///
+/// 재생기는 최상위 상자를 하나씩 건너뛰며 끝의 `moov`를 찾는다. 몇 시간짜리는 상자가 수만 개라 하드디스크에서 첫 화면까지
+/// 오래 걸린다. `ftyp` 바로 뒤 상자의 머리 16바이트만 `moov` 앞까지 덮는 64비트 `mdat` 머리로 바꾼다. 샘플 위치는 파일 처음부터
+/// 세므로 데이터도 `moov`도 그대로다.
+///
+/// **`moov`까지 committed_len에 넣은 뒤에만 부른다**: 묶은 파일은 조각 구조로 되돌려 다시 변환할 수 없다.
+/// 모양이 `ftyp` + (`free`·`skip`·`mdat`)… + 일반 `moov`가 아니면 아무것도 바꾸지 않는다.
+pub(crate) fn gather_mdat<F: DefragFile>(file: &mut F) -> io::Result<bool> {
+    let len = file.file_len()?;
+    let mut src = FileSrc { f: file, len };
+    let Ok(Some((start, end))) = gather_span(&mut src) else {
+        return Ok(false);
+    };
+    let mut old = [0u8; 16];
+    src.read_at(start, &mut old)?;
+    let mut head = [0u8; 16];
+    head[..4].copy_from_slice(&1u32.to_be_bytes());
+    head[4..8].copy_from_slice(b"mdat");
+    head[8..].copy_from_slice(&(end - start).to_be_bytes());
+    let mut put = |b: &[u8; 16]| {
+        file.seek(SeekFrom::Start(start))?;
+        file.write_all(b)?;
+        file.sync()
+    };
+    if let Err(e) = put(&head) {
+        // 반쯤 쓴 머리는 파일을 못 쓰게 만든다. 원래 바이트로 되돌린다
+        put(&old)?;
+        return Err(e);
+    }
+    file.seek(SeekFrom::End(0))?;
+    Ok(true)
+}
+
+/// 묶을 구간 `[시작, moov 시작)`. 묶을 모양이 아니면 `None`이다.
+fn gather_span(src: &mut dyn Source) -> Result<Option<(u64, u64)>, Fail> {
+    let tops = scan(src)?;
+    let [ftyp, media @ .., moov] = tops.as_slice() else {
+        return Ok(None);
+    };
+    let fits = ftyp.kind == *b"ftyp"
+        && moov.kind == *b"moov"
+        && media.len() > 1
+        && media[0].size >= 16
+        && media.iter().any(|t| t.kind == *b"mdat")
+        && media
+            .iter()
+            .all(|t| matches!(&t.kind, b"free" | b"skip" | b"mdat"));
+    if !fits {
+        return Ok(None);
+    }
+    let body = read_vec(src, moov.off + moov.hdr, moov.size - moov.hdr)?;
+    // 조각 구조의 moov면 아직 변환하지 않은 파일이다
+    Ok(find(&children(&body)?, b"mvex")
+        .is_none()
+        .then_some((media[0].off, moov.off)))
+}
+
 /// 테스트용: 바이트 위에서 1~3단계를 그대로 한다(`defragment`와 같은 결과).
 #[cfg(test)]
 pub(crate) fn defragment_bytes(b: &mut Vec<u8>) -> Result<DefragReport, Error> {

@@ -1,8 +1,9 @@
 <script lang="ts">
-  // 다운로드 목록(docs/design/system/patterns.md §2.4·§3·§4·§14.3): 머리(완료 항목 지우기) · 그룹 · 행. 아래 막대의 펼친 면 안에 있다.
-  // 작업이 없으면 막대째 없으므로 빈 상태가 없다. 확인 창은 JobDialogs가 그린다(면을 접어도 남는다).
+  // 다운로드 목록(docs/design/system/patterns.md §2.4·§3·§4·§14.3): 머리(고르기) · 그룹 · 행 · 바닥(모두 마친 뒤 동작). 위 막대 단추 아래 뜨는 면 안에 있다(DownloadButton).
+  // 작업이 없으면 단추째 없으므로 빈 상태가 없다. 확인 창은 JobDialogs가 그린다(면을 닫아도 남는다).
   // 키보드: 행 사이 위·아래(roving tabindex), Space 일시정지·이어받기, Enter 기본 동작, Delete 지우기·취소(§8 단축키).
   import { tick, untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import type { JobDto, JobId } from '../../bindings';
   import { t } from '../../copy/ko';
   import { formatCount } from '../../format/duration';
@@ -27,16 +28,43 @@
   import { power } from '../../stores/power.svelte';
   import { settings } from '../../stores/settings.svelte';
   import Button from '../ui/Button.svelte';
+  import Checkbox from '../ui/Checkbox.svelte';
   import Disclosure from '../ui/Disclosure.svelte';
   import Notice from '../ui/Notice.svelte';
   import { isImeKey } from '../ui/focus';
   import { modalLayerDepth } from '../ui/modalLayer';
-  import Surface from '../ui/Surface.svelte';
   import { localOffsetMin } from '../../when';
   import AfterDoneControl from './AfterDoneControl.svelte';
   import JobItem from './JobItem.svelte';
 
+  interface Props {
+    /** 고른 것을 지운 뒤 초점을 둘 행이 없다 */
+    onempty?: () => void;
+  }
+  let { onempty }: Props = $props();
+
   const uid = $props.id();
+
+  // ───────── 고르기 ─────────
+  // 고를 수 있는 것은 확인 없이 목록에서만 빠지는 작업이다(jobs.selectable). 받는 중이거나 받은 부분이 남은 것은 행에서 하나씩 다룬다.
+  // 목록을 닫으면 고른 것도 사라진다
+  const picked = new SvelteSet<JobId>();
+  const canPick = $derived(new Set(jobs.selectable));
+  const chosen = $derived(jobs.selectable.filter((id) => picked.has(id)));
+  const all = $derived(chosen.length > 0 && chosen.length === canPick.size);
+
+  function pickAll(on: boolean) {
+    picked.clear();
+    if (on) for (const id of jobs.selectable) picked.add(id);
+  }
+  async function removePicked() {
+    jobs.removeSelected(chosen);
+    picked.clear();
+    await tick();
+    const next = tabbableId;
+    if (next !== null) focusItem(next);
+    else onempty?.();
+  }
 
   let listEl: HTMLElement | null = $state(null);
   let headingEl: HTMLHeadingElement | null = $state(null);
@@ -156,7 +184,7 @@
     const el = e.target as HTMLElement | null;
     if (!NAV_KEYS.has(e.key) || e.defaultPrevented || !el) return false;
     // 행 안 L2 도움말 링크(role=link, M12 리뷰 D1)도 단추와 같이 ↑↓로 이웃 행에 간다
-    return (el.tagName === 'BUTTON' || el.getAttribute('role') === 'link') && !el.closest('[role="menu"]');
+    return (el.tagName === 'BUTTON' || el.getAttribute('role') === 'link' || el.matches('input[type="checkbox"]')) && !el.closest('[role="menu"]');
   }
 
   function onkeydown(e: KeyboardEvent, job: JobDto) {
@@ -220,6 +248,9 @@
           block={jobBlock(job, auth.status)}
           highlighted={jobs.highlight.has(job.id)}
           tabbable={tabbableId === job.id}
+          pickable={canPick.size === 0 ? null : canPick.has(job.id)}
+          picked={picked.has(job.id)}
+          onpick={(on) => (on ? picked.add(job.id) : picked.delete(job.id))}
           reportCopied={jobs.reportCopied.on && jobs.reportCopiedId === job.id}
           onaction={(a) => void jobs.request(job.id, a)}
           onkeydown={(e) => onkeydown(e, job)}
@@ -231,47 +262,23 @@
   </ul>
 {/snippet}
 
-<!-- 구획 이름은 아래 막대의 section이 갖는다 -->
+<!-- 구획 이름은 DownloadButton의 section이 갖는다 -->
 <div class="list">
-  <div class="list-head">
-    <h2 class="list-title" tabindex="-1" data-focus-container bind:this={headingEl}>{t('list.title')}</h2>
-    <!-- 지울 것이 없으면 버튼이 없다. 도움말은 읽어 주기만 한다(파일은 그대로라는 안심) -->
-    {#if jobs.hasFinished}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="edge-end"
-        aria-describedby="{uid}-clear-help"
-        onclick={() => jobs.clearFinished()}
-      >
-        {t('list.clearFinished')}
-      </Button>
-      <span id="{uid}-clear-help" class="sr-only">{t('list.clearFinished.help')}</span>
-    {/if}
-    <!-- 모두 받은 뒤 동작(f6 DC-F6.4): 제목 줄 끝. 빈 목록에서도 보인다. 셸 상태를 읽기 전에는 그리지 않는다 -->
-    {#if afterDone.dto}<AfterDoneControl dto={afterDone.dto} {uid} />{/if}
-  </div>
-  {#if afterDone.dto}
-    {@const reason = afterDoneReasonText(afterDone.dto.sleep, afterDone.dto.shutDown)}
-    {@const status = afterDoneStatusKey(afterDone.dto.choice)}
-    {#if reason || status}
-      <!-- 이유 줄(C-f6-6)이 컨트롤 바로 아래(Select의 설명), 상태 줄(C-f6-14, 라이브 아님)이 그 아래 -->
-      <div class="after-done-lines">
-        {#if reason}<p id="{uid}-after-reason" class="after-done-reason">{reason}</p>{/if}
-        {#if status}<p class="after-done-status">{t(status)}</p>{/if}
-      </div>
-    {/if}
-  {/if}
-  {#if afterDone.failed}
-    <!-- 실행 실패 안내(C-f6-13): 일을 시작한 컨트롤(Select) 바로 아래 인라인. 다시 고르거나 닫을 때까지(구현 중 변경 601 ②) -->
-    <div class="after-done-failed">
-      <Notice tone="danger" title={t(afterDoneFailedKey(afterDone.failed))} onclose={() => afterDone.dismissFailed()}>
-        {t('afterDone.failed.body')}
-      </Notice>
+  <h2 class="sr-only" tabindex="-1" data-focus-container bind:this={headingEl}>{t('list.title')}</h2>
+  {#if canPick.size > 0}
+    <div class="list-head">
+      <!-- 고르는 동안에도 확인란의 이름은 그대로다: 개수는 옆의 글이 말한다 -->
+      <Checkbox label={t('list.selectAll')} value={all} state={chosen.length > 0 && !all ? 'mixed' : undefined} variant={chosen.length > 0 ? 'bare' : 'line'} onchange={pickAll} />
+      {#if chosen.length > 0}
+        <span class="list-picked num">{t('list.selected', { n: formatCount(chosen.length) })}</span>
+        <!-- 도움말은 읽어 주기만 한다(파일은 그대로라는 안심) -->
+        <Button variant="ghost" size="sm" aria-describedby="{uid}-remove-help" onclick={() => void removePicked()}>{t('action.remove')}</Button>
+        <span id="{uid}-remove-help" class="sr-only">{t('list.removeSelected.help')}</span>
+      {/if}
     </div>
   {/if}
 
-  <div class="groups" bind:this={listEl} onfocusout={onfocusout}>
+  <div class="job-scroll" bind:this={listEl} onfocusout={onfocusout}>
     {#each jobs.groups as group (group.id)}
       <section class="job-group" aria-labelledby={group.foldable ? undefined : `${uid}-${group.id}`}>
         {#if group.foldable}
@@ -286,10 +293,8 @@
             bind:open={jobs.finishedOpen}
           >
             {#snippet frame(panel)}
-              <Surface variant="group" class="job-cards">
-                {@render rows(group.jobs.slice(0, FOLD_PREVIEW_COUNT))}
-                {@render panel()}
-              </Surface>
+              {@render rows(group.jobs.slice(0, FOLD_PREVIEW_COUNT))}
+              {@render panel()}
             {/snippet}
             {@render rows(group.jobs.slice(FOLD_PREVIEW_COUNT), true)}
           </Disclosure>
@@ -307,35 +312,63 @@
               {#if notes.length}<span class="group-note">{notes.join('\u00a0· ')}</span>{/if}
             {/if}
           </div>
-          <Surface variant="group" class="job-cards">{@render rows(group.jobs)}</Surface>
+          {@render rows(group.jobs)}
         {/if}
       </section>
     {/each}
   </div>
+
+  <!-- 모두 받은 뒤 동작(f6 DC-F6.4): 셸 상태를 읽기 전에는 그리지 않는다 -->
+  {#if afterDone.dto}
+    {@const reason = afterDoneReasonText(afterDone.dto.sleep, afterDone.dto.shutDown)}
+    {@const status = afterDoneStatusKey(afterDone.dto.choice)}
+    <div class="list-foot">
+      {#if afterDone.failed}
+        <!-- 실행 실패 안내(C-f6-13): 일을 시작한 컨트롤(Select) 곁의 인라인. 다시 고르거나 닫을 때까지(구현 중 변경 601 ②) -->
+        <Notice tone="danger" title={t(afterDoneFailedKey(afterDone.failed))} onclose={() => afterDone.dismissFailed()}>
+          {t('afterDone.failed.body')}
+        </Notice>
+      {/if}
+      <AfterDoneControl dto={afterDone.dto} {uid} />
+      <!-- 이유 줄(C-f6-6)이 컨트롤 바로 아래(Select의 설명), 상태 줄(C-f6-14, 라이브 아님)이 그 아래 -->
+      {#if reason}<p id="{uid}-after-reason" class="after-done-reason">{reason}</p>{/if}
+      {#if status}<p class="after-done-status">{t(status)}</p>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>
-  /* 좁은 창·큰 글자에서 [완료 항목 지우기]가 자리를 다 먹으면 다음 줄로 내려간다: 제목은 낱말 가운데서 끊지 않는다("다운/로드", UI 개편 Y4) */
-  .list-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    /* 버튼은 늘 끝에 붙는다(내려가도). 한 줄일 때는 제목의 auto 여백이 사이를 채운다 */
-    justify-content: flex-end;
-    gap: var(--gap-sibling);
-    min-height: var(--control-h-sm);
-    margin-bottom: var(--gap-label);
-  }
-  /* 제목 줄 아래 두 줄: 이유(본문 크기 --fg, patterns.md §6.4)·상태(그룹 머리 옆 줄과 같은 캡션 muted) */
-  .after-done-lines {
+  .list {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
+    min-height: 0;
+  }
+  .list-head {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-12);
+    /* 확인란이 행의 확인란과 같은 세로선에 선다 */
+    padding: var(--space-4) var(--space-12) var(--space-4) var(--space-20);
+    border-block-end: 1px solid var(--separator);
+  }
+  .list-picked {
+    flex: 1;
+    /* 고르기 전의 [전체 선택] 줄과 같은 높이: 누르던 행이 움직이지 않는다 */
+    line-height: var(--control-h);
+    font-weight: var(--weight-strong);
+  }
+  .list-foot {
+    display: flex;
+    flex: none;
+    flex-direction: column;
     gap: var(--space-4);
-    margin-bottom: var(--gap-label);
+    padding: var(--space-8) var(--space-20);
+    border-block-start: 1px solid var(--separator);
     text-align: end;
   }
-  .after-done-lines p {
+  .list-foot p {
     margin: 0;
     min-width: 0;
   }
@@ -349,39 +382,10 @@
     line-height: var(--leading-caption);
     color: var(--fg-muted);
   }
-  .after-done-failed {
-    margin-bottom: var(--gap-label);
-  }
-  /* [완료 항목 지우기]는 Select 묶음이 있어도 늘 끝자리 보정(edge-end)을 단다: 좁은 창에서 제목 줄이 감기면 그 단추가 줄 끝이 되어
-     글자 끝이 열 끝선에 맞아야 한다(F6-M4 화면 리뷰, 하네스 align/ghost-edge). 같은 줄에 묶음이 이어지면 보정이 당긴 만큼 묶음 앞에
-     되돌려 단추와 라벨 사이가 줄지 않는다(구현 중 변경 602 ①). 되돌림 여백이 묶음이 다음 줄로 감겼을 때 그 줄 폭을 깎지 않도록
-     제목 줄 상자를 같은 만큼 시작 쪽으로 넓히고 줄 시작에 서는 제목·묶음에 그만큼 여백을 준다(감긴 줄의 시작 여백은 넓힌 자리에 들어간다).
-     강제 색에서는 단추 테두리가 보여 보정이 접히므로(ui.css) 셋 다 접는다 */
-  .list-head {
-    margin-inline-start: calc(0px - var(--space-6));
-  }
-  /* 묶음 쪽 여백은 AfterDoneControl의 .after-done이 단다 */
-  .list-head > .list-title {
-    margin-inline-start: var(--space-6);
-  }
-  @media (forced-colors: active) {
-    .list-head,
-    .list-head > .list-title {
-      margin-inline-start: 0;
-    }
-  }
-  .list-title {
-    margin: 0;
-    margin-inline-end: auto;
-    white-space: nowrap;
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
-    font-weight: var(--weight-strong);
-  }
 
   /* 그룹 머리: 캡션 크기 600 muted, 개수는 tabular */
   .job-group + .job-group {
-    margin-top: var(--space-16);
+    margin-top: var(--space-4);
   }
   /* 좁은 창·큰 글자에서는 잠자기 방지 줄이 그룹 이름을 누르지 않고 다음 줄로 내려가 감긴다(UI 개편 DC-58, M8 캡처 XL320) */
   .group-head {
@@ -389,7 +393,8 @@
     flex-wrap: wrap;
     align-items: baseline;
     column-gap: var(--space-8);
-    margin: 0 0 var(--gap-label);
+    margin: 0;
+    padding: var(--space-4) var(--space-12);
     min-width: 0;
   }
   .group-note {

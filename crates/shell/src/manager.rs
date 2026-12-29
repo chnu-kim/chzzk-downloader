@@ -113,6 +113,8 @@ pub struct CloseCounts {
 /// 완료·건너뜀을 남기는 개수. 넘으면 오래된 것부터 지운다.
 pub const MAX_FINISHED: usize = 100;
 
+pub use crate::consts::FINISHED_KEEP_SECS;
+
 /// 동시에 녹화할 수 있는 생방송 수(VOD 슬롯과 별개 lane).
 pub const MAX_LIVE: usize = 3;
 
@@ -905,7 +907,7 @@ impl<B: Backend> DownloadManager<B> {
         self.inner.clock.get().map_or_else(now_secs, |c| c())
     }
 
-    /// 예약 판정 틱(f7 DC-F7.1·F7.7, 벽시계 1초). 앱 셸이 `RATE_WINDOW_TICK`마다 부른다.
+    /// 예약 판정과 오래된 완료 정리([`FINISHED_KEEP_SECS`])를 하는 틱(f7 DC-F7.1·F7.7, 벽시계 1초). 앱 셸이 `RATE_WINDOW_TICK`마다 부른다.
     pub fn tick_schedules(&self) -> Vec<JobId> {
         self.tick_schedules_at(now_secs())
     }
@@ -921,6 +923,7 @@ impl<B: Backend> DownloadManager<B> {
         if !st.scheduler_enabled {
             return Vec::new();
         }
+        self.inner.drop_aged(&mut st, now);
         let mut released = Vec::new();
         let mut changed = Vec::new();
         for job in st.jobs.values_mut() {
@@ -2851,6 +2854,30 @@ impl<B: Backend> Inner<B> {
         self.save(&st);
         st.emit(JobEvent::Chat { id, chat });
         self.chat_pump(&mut st);
+    }
+
+    /// 끝난 지 [`FINISHED_KEEP_SECS`]가 지난 완료·건너뜀을 목록에서 뺀다. 끝난 시각을 모르면 그대로 둔다.
+    fn drop_aged(&self, st: &mut State, now: u64) {
+        let aged: Vec<JobId> = st
+            .jobs
+            .values()
+            .filter(|j| {
+                !j.removing
+                    && j.clearable()
+                    && j.rec
+                        .finished_at
+                        .is_some_and(|at| now.saturating_sub(at) >= FINISHED_KEEP_SECS)
+            })
+            .map(|j| j.rec.id)
+            .collect();
+        if aged.is_empty() {
+            return;
+        }
+        for id in aged {
+            self.drop_job(st, id);
+            st.emit(JobEvent::Removed { id });
+        }
+        self.save(st);
     }
 
     /// 완료·건너뜀이 `MAX_FINISHED`를 넘으면 오래된 것부터 지운다.

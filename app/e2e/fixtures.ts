@@ -1,6 +1,7 @@
 // 공용 fixture: 시나리오로 앱을 열고, 페이지 오류를 실패로 삼고, axe로 접근성 위반 0을 확인한다.
 import { createRequire } from 'node:module';
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import { t } from './copy';
 import type { E2EController, Scenario } from './mock/backend';
 import { MOCK_BUNDLE } from './global-setup';
 
@@ -74,12 +75,24 @@ export async function openDownload(app: App, url: string): Promise<Locator> {
   return dialog;
 }
 
-/** 다운로드 목록을 보이게 한다: 창 아래 막대의 [다운로드 n]을 누른다. 이미 펼쳐져 있으면 그대로 둔다 */
+/** 다운로드 목록을 보이게 한다: 위 막대의 다운로드 단추를 누른다. 이미 열려 있으면 그대로 둔다 */
 export async function openJobs(app: App): Promise<void> {
   const toggle = app.page.locator('[aria-controls="download-panel"]');
   await toggle.waitFor();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** 작업 행의 [⋯]를 열고 그 항목을 누른다 */
+export async function pickMenu(item: Locator, name: string): Promise<void> {
+  await item.locator('.job-actions button').last().click();
+  await item.page().getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** 목록에서 지울 수 있는 것을 모두 골라 지운다 */
+export async function removeAll(page: Page): Promise<void> {
+  await page.getByRole('checkbox', { name: t('list.selectAll') }).check();
+  await page.locator('.list-head').getByRole('button', { name: t('action.remove') }).click();
 }
 
 /** 작업이 있는 시나리오로 열고 다운로드 목록까지 펼친다 */

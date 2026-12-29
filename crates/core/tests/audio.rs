@@ -146,7 +146,7 @@ fn assert_flat_audio(got: &[u8]) {
     let types = mp4::walk_boxes(got).unwrap().types().join(",");
     assert!(!types.contains("moof"), "moof가 남았다: {types}");
     let src = fixture(SRC);
-    let have: Vec<u8> = mp4::mdat_payloads(got).into_iter().flatten().collect();
+    let have = mp4::sample_bytes(got);
     let want: Vec<u8> = mp4::mdat_payloads(&src).into_iter().flatten().collect();
     assert_eq!(have, want, "미디어 데이터가 순서대로 보존돼야 한다");
     // 새로 붙은 `moov`(마지막 상자)에는 오디오 트랙 하나와 샘플 12개(조각 셋 × 4)가 있고, 동기 샘플 표(`stss`)는 없다
@@ -415,17 +415,19 @@ async fn flattened_part_restarts_without_media_request() {
 /// 평탄화 3단계(상자 종류를 `free`로 바꾸기) 도중 끊긴 상태에서 다시 실행하면 요청 없이 같은 결과로 다시 평탄화한다.
 ///
 /// 3단계는 받은 길이(`committed_len`) 안의 상자 종류를 오프셋 오름차순으로 바꾸므로, 끊긴 파일은 앞쪽 상자 몇 개만
-/// `free`가 되어 있고 끝에 붙인 `moov`(committed 밖)는 `resume`이 자른다. golden과 원본의 차이에서 바꾼 자리를 읽어
+/// `free`가 되어 있고 끝에 붙인 `moov`(committed 밖)는 `resume`이 자른다. 원본의 상자에서 바꿀 자리를 읽어
 /// 패치 `done`개까지 적용한 파일을 모든 `done`에 대해 만든다(`defrag/tests.rs`의 같은 이름 계열 시험을 오디오 단일
 /// 트랙 + `sidx` 입력으로 되풀이한다).
 #[tokio::test]
 async fn interrupted_flatten_is_redone_from_committed_length() {
     let src = fixture(SRC);
     let flat = golden();
-    // 원본과 golden이 다른 자리 = 3단계가 바꾼 4바이트 종류들(`moov`·`sidx`·`moof` × 3)
-    let diffs: Vec<usize> = (0..src.len()).filter(|&i| src[i] != flat[i]).collect();
-    assert_eq!(diffs.len() % 4, 0);
-    let patches: Vec<usize> = diffs.chunks(4).map(|c| c[0]).collect();
+    // 3단계가 바꾸는 4바이트 종류들(`moov`·`sidx`·`moof` × 3)
+    let patches: Vec<usize> = mp4::top_boxes(&src)
+        .into_iter()
+        .filter(|(k, _)| k != "ftyp" && k != "mdat")
+        .map(|(_, body)| body.start - 4)
+        .collect();
     assert_eq!(patches.len(), 5, "moov·sidx·moof 셋: {patches:?}");
     for done in 0..=patches.len() {
         let dir = tempfile::tempdir().unwrap();
@@ -435,7 +437,7 @@ async fn interrupted_flatten_is_redone_from_committed_length() {
         let (part, _) = part_files(&out);
         let mut b = std::fs::read(&part).unwrap();
         for &at in &patches[..done] {
-            b[at..at + 4].copy_from_slice(&flat[at..at + 4]);
+            b[at..at + 4].copy_from_slice(b"free");
         }
         b.extend_from_slice(&flat[src.len()..]);
         std::fs::write(&part, &b).unwrap();
@@ -602,7 +604,11 @@ fn defrag_converts_single_audio_track_with_sidx() {
         }
     );
     drop(f);
-    assert_eq!(std::fs::read(&p).unwrap(), golden());
+    // 묶기(core.md 94)는 받기의 마무리가 한다: 여기서는 샘플과 새 `moov`만 받은 결과와 견준다
+    let (got, want) = (std::fs::read(&p).unwrap(), golden());
+    assert_eq!(mp4::sample_bytes(&got), mp4::sample_bytes(&want));
+    let n = fixture(SRC).len();
+    assert_eq!(got[n..], want[n..]);
     let mut f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)

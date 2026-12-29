@@ -56,3 +56,5 @@ pub const SHUTDOWN_COUNTDOWN_SECS: u64 = 30;
 pub const WAKE_JUMP_THRESHOLD_SECS: u64 = 10;
 /// 예약 받기: 예약 시각이 지난 뒤 처음 관찰한 늦음이 이 값 안이면 시작, 넘으면 일시정지 + 예약 시각 유지(ms, DC-F7.7). [잠정]
 pub const SCHEDULE_GRACE_MS: u64 = 900_000;
+/// 완료·건너뜀을 다운로드 목록에 남기는 시간(초). 지나면 목록에서만 빠진다. 파일과 받은 기록(내 파일)은 그대로다.
+pub const FINISHED_KEEP_SECS: u64 = 86_400;

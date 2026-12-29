@@ -4,6 +4,7 @@
 //! 창·플러그인이 필요한 것(폴더 선택, 파일 열기, 클립보드, 종료)만 여기서 Tauri API를 부른다.
 //! `AppHandle`을 받는 command는 테스트의 mock 런타임에서도 등록되도록 `R: Runtime`으로 둔다.
 
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use chzzk_core::chat::SubtitleFormat;
@@ -31,7 +32,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::Quitting;
 use crate::after_action::{AfterActionState, handle_event, job_views};
 use crate::auth_io::AuthIoState;
-use crate::show::{ShowGate, elapsed_ms, show_main};
+use crate::show::{ShowGate, apply_theme, elapsed_ms, show_main};
 use crate::sink::{ChannelSink, Notifier};
 use crate::smoke::{EXIT_MARKER, SmokeState, write_marker};
 use crate::status::{StatusState, emit_keep_awake};
@@ -56,8 +57,17 @@ pub async fn get_settings(state: State<'_, App>) -> Res<SettingsDto> {
 }
 
 #[tauri::command]
-pub async fn update_settings(state: State<'_, App>, patch: SettingsPatch) -> Res<SettingsDto> {
-    state.update_settings(patch)
+pub async fn update_settings<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    patch: SettingsPatch,
+) -> Res<SettingsDto> {
+    let theme_changed = patch.theme.is_some();
+    let dto = state.update_settings(patch)?;
+    if theme_changed {
+        apply_theme(&app);
+    }
+    Ok(dto)
 }
 
 /// D10 크래시 보고 동의 결과·설정 스위치 끔(f2 DC-F2.4·F2.5). 설정 두 키와 기록의 송신 상태를 바꾸고, 보내기는 뒤에서
@@ -365,27 +375,23 @@ pub async fn clear_finished(state: State<'_, App>) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn open_output<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, App>,
-    id: JobId,
-) -> Res<()> {
+pub async fn open_output(state: State<'_, App>, id: JobId) -> Res<()> {
     let path = state.open_target(id)?;
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|e| internal("파일 열기", e))
+    open_file(path).await
 }
 
 /// 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): `check_output`이 "있다"고 돌려준 기존 파일만 연다.
 #[tauri::command]
-pub async fn open_existing_output<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, App>,
-    path: String,
-) -> Res<()> {
+pub async fn open_existing_output(state: State<'_, App>, path: String) -> Res<()> {
     let p = state.existing_output_target(&path)?;
-    app.opener()
-        .open_path(p.to_string_lossy(), None::<&str>)
+    open_file(p).await
+}
+
+/// 셸이 여는 동안 비동기 스레드를 막지 않는다
+async fn open_file(path: PathBuf) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || crate::open_file::open(&path))
+        .await
+        .map_err(|e| internal("파일 열기", e))?
         .map_err(|e| internal("파일 열기", e))
 }
 
@@ -636,11 +642,7 @@ pub async fn open_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()
     show_library_file(
         app,
         move |s| s.files.open_target(id),
-        |app, path| {
-            app.opener()
-                .open_path(path.to_string_lossy(), None::<&str>)
-                .map_err(|e| internal("파일 열기", e))
-        },
+        |_, path| crate::open_file::open(&path).map_err(|e| internal("파일 열기", e)),
     )
     .await
 }

@@ -487,7 +487,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   border-radius: var(--radius-badge);
   background: var(--surface);
 }
-.checkbox > input:checked {
+.checkbox > input:checked,
+.checkbox-mixed > input {
   border-color: var(--accent-ink);
   background: var(--accent-ink);
 }
@@ -553,16 +554,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.layer-sticky {
-  z-index: var(--z-sticky);
-}
-.layer-drop {
-  z-index: var(--z-drop);
-}
-.layer-menu {
-  z-index: var(--z-menu);
 }
 
 .actions {
@@ -890,12 +881,15 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
     border-color: CanvasText;
     background: Canvas;
   }
-  .checkbox > input:checked {
+  .checkbox > input:checked,
+  .checkbox-mixed > input {
     border-color: Highlight;
     background: Highlight;
   }
-  .checkbox > input:checked::after {
+  .checkbox > input:checked::after,
+  .checkbox-mixed > input::after {
     border-color: HighlightText;
+    background: transparent;
   }
   .empty > .steps > li::before {
     border: 1px solid CanvasText;
@@ -2940,4 +2934,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "7d2f13358d151c97";
+export const SITE_CSS_HASH = "2b4f083744154137";

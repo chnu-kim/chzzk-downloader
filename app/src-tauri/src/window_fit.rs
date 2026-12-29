@@ -484,7 +484,7 @@ mod tests {
     fn setup_fits_before_showing() {
         let src = include_str!("lib.rs");
         let fit = src.find("window_fit::fit_main(app.handle())").unwrap();
-        let bg = src.find("apply_background(app.handle());").unwrap();
+        let bg = src.find("apply_theme(app.handle());").unwrap();
         assert!(fit < bg);
     }
 }

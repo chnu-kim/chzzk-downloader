@@ -1,6 +1,6 @@
 <script lang="ts">
   // 앱 툴바(계약 30 가-1, components.md §2.28). 창 전체 폭이고 높이는 어느 화면에서나 같다.
-  //   홈·내 파일 : 마크 + 앱 이름 · 주소 칸 | [내 파일] · [계정 단추] · [⚙]
+  //   홈·내 파일 : 주소 칸(가운데) | [다운로드](목록에 작업이 있을 때) · [내 파일] · [계정 단추] · [⚙]
   //   설정       : [←] + h1 "설정"         | [계정 단추] · [⚙](aria-current="page", 눌러도 아무 일 없음, DC-06)
   //   로그인     : 마크 + 앱 이름          | (비어 있음)
   // 마크(DC-01)는 장식이라 접근 트리에 앱 이름은 한 번이다.
@@ -23,6 +23,7 @@
   import Button from '../ui/Button.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import Toolbar from '../ui/Toolbar.svelte';
+  import DownloadButton from '../jobs/DownloadButton.svelte';
   import AccountSlot from './AccountSlot.svelte';
   import UrlStatus from './UrlStatus.svelte';
 
@@ -64,8 +65,8 @@
       <!-- 뷰가 바뀌어 누르던 버튼이 사라지면 App이 이 제목으로 포커스를 옮긴다 -->
       <h1 class="toolbar-title" tabindex="-1" data-focus-container data-view-heading>{t('header.settings')}</h1>
     {:else}
-      <AppMark />
-      <!-- 좁은 창에서는 주소 칸에 자리를 내준다. 접근 트리에는 남는다 -->
+      <!-- 창 제목 줄에 같은 마크와 이름이 있어 로그인 화면에서만 그린다. 이름은 접근 트리에 늘 남는다 -->
+      {#if locked}<AppMark />{/if}
       <span class={['app-name', !locked && 'topbar-name']}>{t('app.title')}</span>
       {#if !locked}
         <div class="topbar-url">
@@ -78,6 +79,7 @@
   {#snippet end()}
     {#if !locked}
       {#if view !== 'settings'}
+        <DownloadButton />
         <Button
           class="topbar-nav"
           variant="ghost"

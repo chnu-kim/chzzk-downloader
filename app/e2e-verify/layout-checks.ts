@@ -2681,6 +2681,7 @@ export function installHelpers2(): void {
       if (row.getAttribute('data-playback') === 'live' && st === 'running') {
         nr++;
         const stop = [...row.querySelectorAll('[data-action="stop"]')].find((b) => shown(b));
+        // [취소]는 [⋯] 안에 있다(ADR-0812): 행에 함께 보이는 구현만 순서를 잰다
         const cancel = row.querySelector('[data-action="cancel"]');
         if (!stop || stop.closest('[role="menu"]')) push('row', 'live-stop-order', row, '녹화 중 생방송 행에 보이는 [녹화 마치기]가 없음(⋯ 밖이어야)', '—');
         else if (cancel) {
@@ -2710,7 +2711,6 @@ export function installHelpers2(): void {
           ['클립보드 제안', '.clip-suggest'],
           ['카드', '.card-slot'],
           ['가져오기 알림', '.legacy-notice'],
-          ['목록 제목', '.list-title'],
         ] as const
       )
         .map(([k, s]): [string, Element | null] => [k, home.querySelector(s)])

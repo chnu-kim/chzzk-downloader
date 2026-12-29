@@ -445,18 +445,22 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     const op = await page.evaluate(() => (window as unknown as { __op: { t: number; o: number }[] }).__op);
     const ev = await page.evaluate(() => (window as unknown as { __ev: { t: number; type: string }[] }).__ev);
     const after = (t: number, type: string) => ev.find((x) => x.t >= t && x.type === type)!.t;
-    const frame = 1000 / 60 + 2;
+    // 전환은 프레임에 맞춰 시작하고 끝난다. 바쁜 기계에서는 프레임이 늦게 오므로 그 구간에서 가장 벌어진 프레임 사이를 더한다
+    const slack = (from: number, to: number) => {
+      const ts = op.filter((x) => x.t >= from - 50 && x.t <= to).map((x) => x.t);
+      return 2 * Math.max(1000 / 60, ...ts.slice(1).map((t, i) => t - ts[i])) + 2;
+    };
     const entered = after(t0, 'dragenter');
     const firstFull = op.find((x) => x.t > entered && x.o === 1);
-    expect(firstFull!.t - entered).toBeLessThanOrEqual(100 + frame + 50);
+    expect(firstFull!.t - entered).toBeLessThanOrEqual(100 + slack(entered, firstFull!.t));
     // 넘나드는 동안 보임 변화 0
     expect(op.filter((x) => x.t > t1 && x.t < t2).every((x) => x.o === 1)).toBe(true);
     const left = after(t2, 'dragleave');
     const gone = op.find((x) => x.t > left && x.o <= 0);
-    expect(gone!.t - left).toBeLessThanOrEqual(100 + frame + 50);
+    expect(gone!.t - left).toBeLessThanOrEqual(100 + slack(left, gone!.t));
     expect(op.filter((x) => x.t > t3 && x.t < t4).some((x) => x.o > 0)).toBe(true);
     // 놓은 다음 프레임부터 덮개 없음
-    expect(op.filter((x) => x.t > t4 + frame).every((x) => x.o === -1)).toBe(true);
+    expect(op.filter((x) => x.t > t4 + slack(t4, t4 + 100)).every((x) => x.o === -1)).toBe(true);
   });
 }
 
@@ -476,26 +480,35 @@ test('설정 › 정보 절 머리 행: 720×520에서 마크·이름·동작 �
   }
 });
 
-test('위 막대 앱 이름: 창 폭 800 이하·아주 크게면 그리지 않고(접근 트리에는 남음), 넓으면 잘리지 않게 그린다(M5 리뷰 10, app.md 구현 중 변경 991)', async ({ app }) => {
+test('위 막대: 마크는 없고 앱 이름은 읽어 주기만 하며, 주소 칸은 창 가운데다(app.md 구현 중 변경 997)', async ({ app }) => {
   const { page } = app;
-  const state = () =>
-    page.evaluate(() => {
-      const el = document.querySelector('header.toolbar .app-name') as HTMLElement;
-      const fs = parseFloat(getComputedStyle(el).fontSize);
-      return { hidden: getComputedStyle(el).clipPath !== 'none', width: el.getBoundingClientRect().width, fs, text: el.textContent };
-    });
-  await page.setViewportSize({ width: 320, height: 640 });
-  await app.open({ auth: { ...base, channelName: '아주 긴 채널 이름이 들어가는 계정' } });
-  await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
+  await app.open({ auth: base });
   await expect(accountBtn(page)).toBeVisible();
-  let s = await state();
-  // 보이면 말줄임표와 글자 둘이 들어갈 폭이 있다. 아니면 숨는다
-  expect(s.hidden || s.width >= 2.5 * s.fs).toBe(true);
-  expect(s.hidden).toBe(true);
-  await expect(page.getByRole('banner')).toContainText(s.text!);
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await page.evaluate(() => (document.documentElement.dataset.textScale = 'default'));
-  await expect.poll(async () => (await state()).hidden).toBe(false);
-  s = await state();
-  expect(s.width).toBeGreaterThan(3 * s.fs);
+  await expect(page.locator('header.toolbar [data-app-mark]')).toHaveCount(0);
+  for (const width of [900, 960, 1366, 1920]) {
+    await page.setViewportSize({ width, height: 700 });
+    const at = await page.evaluate(() => {
+      const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      const url = box('.topbar-url');
+      return { off: Math.abs((url.left + url.right) / 2 - innerWidth / 2), gap: box('.toolbar-end').left - url.right, over: document.documentElement.scrollWidth - innerWidth };
+    });
+    expect(at.off, `${width}: 가운데서 벗어난 거리`).toBeLessThanOrEqual(1);
+    expect(at.gap).toBeGreaterThanOrEqual(8);
+    expect(at.over).toBeLessThanOrEqual(0);
+  }
+  // 채널 이름이 길어 오른쪽이 넓으면 가운데를 양보하고 겹치지 않는다
+  await app.open({ auth: { ...base, channelName: '아주 긴 채널 이름이 들어가는 계정입니다 정말로' } });
+  for (const [width, scale] of [[960, 'default'], [720, 'default'], [600, 'default'], [320, 'x-large']] as const) {
+    await page.setViewportSize({ width, height: 640 });
+    await page.evaluate((x) => (document.documentElement.dataset.textScale = x), scale);
+    const clash = await page.evaluate(() => {
+      const a = document.querySelector('.topbar-url')!.getBoundingClientRect();
+      const b = document.querySelector('.toolbar-end')!.getBoundingClientRect();
+      return a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1;
+    });
+    expect(clash, `${width} ${scale}`).toBe(false);
+    const name = page.locator('header.toolbar .app-name');
+    expect(await name.evaluate((el) => getComputedStyle(el).clipPath)).not.toBe('none');
+    await expect(page.getByRole('banner')).toContainText((await name.textContent())!);
+  }
 });

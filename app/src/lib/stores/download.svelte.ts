@@ -147,7 +147,7 @@ export class DownloadStore {
     if (!to) return;
     if (to.job !== undefined) return jobs.reveal(to.job);
     if (to.opener) {
-      for (const el of [to.opener, document.querySelector<HTMLElement>('.download-bar [aria-controls="download-panel"]')]) {
+      for (const el of [to.opener, document.querySelector<HTMLElement>('[aria-controls="download-panel"]')]) {
         // body는 연 자리를 모른다는 뜻이다: 초점을 준 것처럼 보이지만 아무 데도 없다
         if (!el || el === document.body) continue;
         el.focus();

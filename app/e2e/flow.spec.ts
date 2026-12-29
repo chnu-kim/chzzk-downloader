@@ -4,7 +4,7 @@
 import { resolved } from '../src/test/fixtures';
 import { job, prog } from '../src/test/jobFixtures';
 import { t, tRegex } from './copy';
-import { expect, openDownload, openJobs, openWithJobs, test } from './fixtures';
+import { expect, openDownload, openJobs, openWithJobs, pickMenu, removeAll, test } from './fixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { expectBlocked, expectName, expectReady, folderOf, goOf, nameAreaOf, nameRowOf, pickRow, qualityOf, whenOf, windowOf } from './window';
 
@@ -79,15 +79,15 @@ test('주소를 불러와 받고, 멈췄다 이어받아 끝까지 받는다', a
     { cmd: 'resume_job', args: { id: 1, restart: false } },
   ]);
 
-  // 끝까지 → 홈에서는 완료 토스트 없이 행 상태만 → 완료 항목 지우기
+  // 끝까지 → 홈에서는 목록이 열려 있으니 완료 토스트 없이 행 상태만 → 골라서 지우기
   await app.ctl((c, gb) => c.progress(1, 3 * gb, 4 * gb), GB);
   await app.ctl((c, gb) => c.complete(1, 4 * gb), GB);
   await expect(item).toContainText(tRegex('job.completed'));
   await expect(page.locator('.notice-toast').getByText(t('toast.completed', { title: r.meta.title }))).toHaveCount(0);
   await app.axe('완료');
 
-  // [완료 항목 지우기]는 숨기고 되돌리기 토스트를 준다. 지금 지우지 않는다(clear_finished도 부르지 않는다)
-  await page.getByRole('button', { name: t('list.clearFinished') }).click();
+  // 고른 것을 지우면 숨기고 되돌리기 토스트를 준다. 지금 지우지 않는다(clear_finished도 부르지 않는다)
+  await removeAll(page);
   await expect(item).toBeHidden();
   const toast = page.locator('.notice-toast').filter({ hasText: t('toast.removedMany', { n: 1 }) });
   await expect(toast).toBeVisible();
@@ -115,7 +115,7 @@ test('지운 항목은 [되돌리기]로 돌아오고 그때는 remove_job을 �
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await expect(item).toContainText(tRegex('job.completed'));
 
-  await page.getByRole('button', { name: t('list.clearFinished') }).click();
+  await removeAll(page);
   await expect(item).toBeHidden();
   const toast = page.locator('.notice-toast').filter({ hasText: t('toast.removedMany', { n: 1 }) });
   await toast.getByRole('button', { name: t('action.undo') }).click();
@@ -151,7 +151,7 @@ test('받는 중인 작업을 취소하면 확인(D2)을 거쳐 목록에서 지
   await app.ctl((c, gb) => c.progress(1, 1 * gb, 4 * gb), GB);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   // 받은 부분(.part)이 있으면 크기와 무관하게 danger [취소]가 확인을 연다
-  await item.getByRole('button', { name: t('a11y.cancelJob', { title: r.meta.title }), exact: true }).click();
+  await pickMenu(item, t('common.cancel'));
   const dialog = page.getByRole('alertdialog', { name: t('dialog.cancel.title', { title: r.meta.title }) });
   await expect(dialog).toBeVisible();
   // 받는 중이라 안전한 쪽([계속 받기])이 오른쪽 끝·첫 포커스다

@@ -419,7 +419,7 @@ for (const size of [...SIZES, { width: 320, height: 231 }]) {
       for (let x = 1; x < innerWidth; x += Math.max(8, Math.floor(innerWidth / 40)))
         for (let y = 1; y < innerHeight; y += Math.max(8, Math.floor(innerHeight / 30))) {
           const e = document.elementFromPoint(x, y);
-          if (e?.closest('header, main, .download-bar, [data-app-home]')) leaks.push(`${x},${y}:${e.tagName}`);
+          if (e?.closest('header, main, .download-panel, [data-app-home]')) leaks.push(`${x},${y}:${e.tagName}`);
         }
       return { inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, leaks: leaks.slice(0, 5) };
     });

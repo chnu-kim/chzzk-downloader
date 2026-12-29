@@ -1,4 +1,4 @@
-// 설정(S2), 글자 크기·모양, 비활성 창, 닫기 가드(D1).
+// 설정(S2), 글자 크기·테마, 비활성 창, 닫기 가드(D1).
 import type { Locator } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
 import { resolved } from '../src/test/fixtures';
@@ -162,7 +162,7 @@ test('저장된 글자 크기는 시작하자마자 적용한다(로그인 전 �
   await expect(page.locator('html')).toHaveAttribute('data-text-scale', 'x-large');
 });
 
-for (const os of ['macos', 'windows', 'linux'] as const) test(`${os}: 모양을 고르면 바로 바뀌고, 시스템으로 되돌리면 OS를 따른다`, async ({ app }) => {
+for (const os of ['macos', 'windows', 'linux'] as const) test(`${os}: 테마를 고르면 바로 바뀌고, 시스템으로 되돌리면 OS를 따른다`, async ({ app }) => {
   const { page } = app;
   await app.open({ platform: os });
   await page.getByRole('button', { name: t('header.settings') }).click();
@@ -179,7 +179,7 @@ for (const os of ['macos', 'windows', 'linux'] as const) test(`${os}: 모양을 
 });
 
 for (const os of ['macos', 'windows'] as const) {
-  test(`${os}: 모양 행이 있고, 폴더 보기 버튼 글자가 OS 표기다`, async ({ app }) => {
+  test(`${os}: 테마 행이 있고, 폴더 보기 버튼 글자가 OS 표기다`, async ({ app }) => {
     const { page } = app;
     await app.open({ platform: os });
     await page.getByRole('button', { name: t('header.settings') }).click();
@@ -188,7 +188,7 @@ for (const os of ['macos', 'windows'] as const) {
     await openPane(page, 'view');
     await expect(page.getByText(t('settings.textScale'), { exact: true })).toBeVisible();
     await expect(page.getByText(t('settings.theme'), { exact: true })).toBeVisible();
-    await app.axe(`설정 보기 ${os}`);
+    await app.axe(`설정 디스플레이 ${os}`);
   });
 }
 
@@ -599,17 +599,20 @@ test('왼쪽 목록: 고른 묶음만 보이고, 화살표로 바뀌며, 홈에 
   expect(await shown()).toEqual(['download']);
 });
 
-for (const [width, height, textScale] of [[960, 700, 'default'], [720, 520, 'default'], [960, 700, 'x-large']] as const)
-  test(`왼쪽 목록: 첫 이름의 윗선이 상자 윗선과 같다(${width}×${height} ${textScale})`, async ({ app }) => {
+for (const [width, height, textScale] of [[960, 700, 'default'], [720, 520, 'default'], [960, 700, 'x-large'], [720, 520, 'x-large']] as const)
+  test(`왼쪽 목록: 첫 이름의 윗선이 상자 윗선과 같고 이름은 한 줄이다(${width}×${height} ${textScale})`, async ({ app }) => {
     const { page } = app;
     await page.setViewportSize({ width, height });
     await app.open({ auth: signedIn, settings: { textScale } });
     await page.getByRole('button', { name: t('header.settings') }).click();
     const top = async (l: Locator) => (await l.boundingBox())!.y;
+    const lineHeight = (await paneTab(page, 'notifications').boundingBox())!.height;
     for (const pane of ['download', 'notifications', 'view', 'account', 'about'] as const) {
       await openPane(page, pane);
       const box = page.locator(`[data-settings-pane="${pane}"] .surface-group`).first();
       expect(Math.abs((await top(paneTab(page, 'download'))) - (await top(box)))).toBeLessThanOrEqual(1);
+      // 고른 이름은 굵어 가장 넓다: 그때도 꺾이지 않는다
+      expect((await paneTab(page, pane).boundingBox())!.height).toBe(lineHeight);
     }
   });
 

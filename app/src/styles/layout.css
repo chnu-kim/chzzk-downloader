@@ -463,8 +463,8 @@
 /* 화면 파일의 규칙과 우선순위가 같으면 빌드가 묶는 순서에 따라 진다: [data-settings-root]로 한 단계 높인다 */
 @media (max-width: 800px) {
   .settings[data-settings-root] > .settings-body {
-    /* 136 */
-    grid-template-columns: 8.5rem minmax(0, 1fr);
+    /* 136. 아주 크게에서는 가장 긴 이름(디스플레이)이 두 줄로 꺾이지 않게 글자를 따라 넓어진다 */
+    grid-template-columns: max(8.5rem, calc(var(--text-body) * 6.2)) minmax(0, 1fr);
     gap: var(--space-20);
   }
 }

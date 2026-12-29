@@ -414,7 +414,7 @@ describe('설정: 즉시 저장', () => {
   });
 });
 
-describe('설정: 보기·계정·정보', () => {
+describe('설정: 디스플레이·계정·정보', () => {
   it.each(['linux', 'macos', 'windows'] as const)('%s: 글자 크기와 모양 행이 있다', (os: Os) => {
     platform.set(os);
     render(SettingsView);

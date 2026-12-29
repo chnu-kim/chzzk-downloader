@@ -666,7 +666,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 규칙 | 값 | 근거 | 강제 |
 |---|---|---|---|
 | 기본 | OS를 따른다. `:root { color-scheme: light dark }` + `@media (prefers-color-scheme: dark)` | HIG "앱별 외관 설정 금지"(`E-APPLE-12`) | `design-tokens` |
-| Linux만 선택 | 설정 › 보기 › 모양(시스템/밝게/어둡게, RadioGroup 3개) → `:root:where([data-theme="light"])`·`:root:where([data-theme="dark"])`가 `@media`를 이긴다(소스 순서). macOS·Windows에는 행이 없다 | `G-A11Y-OS10`(3 OS 선택)은 D7이 뒤집음. GTK3 다크 감지는 테마 이름 휴리스틱(`E-A11Y-A53`) | `frontend`(플랫폼별 행 노출 테스트) |
+| Linux만 선택 | 설정 › 디스플레이 › 테마(시스템/밝게/어둡게, RadioGroup 3개) → `:root:where([data-theme="light"])`·`:root:where([data-theme="dark"])`가 `@media`를 이긴다(소스 순서). macOS·Windows에는 행이 없다 | `G-A11Y-OS10`(3 OS 선택)은 D7이 뒤집음. GTK3 다크 감지는 테마 이름 휴리스틱(`E-A11Y-A53`) | `frontend`(플랫폼별 행 노출 테스트) |
 | 다크 정의 한 곳 | sys 다크 블록은 `@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) }`와 `:root:where([data-theme="dark"])` 두 selector에 **생성기가** 같은 내용을 쓴다. 손으로 두 번 쓰지 않는다. 모든 테마·상태 블록은 `:root:where(…)`로 특이도 (0,1,0)이고 소스 순서(라이트 → 다크 → 비활성 창 → reading → text-scale → 대비 증가 → coarse → reduce)가 결정한다 | brief §6.1-2, §2.5 특이도 | `design-tokens` DT10(두 블록 동일)·DT16(계산값) |
 | Worker | OS만 따른다(JS 없음, D52). `<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3F3F3">` + dark `#1F1F1F`, `<meta name="color-scheme" content="light dark">` | B 후보 골격(judgment §2.2-6), brief §6.13-2 | `worker` gate(meta 존재 테스트) |
 | 첫 페인트 | 창·웹뷰 `backgroundColor`를 테마별 `--bg` 값으로, 첫 CSS에 `color-scheme`과 배경. `visible:false` → 첫 그림 뒤 show | g-launch 3겹(brief §6.8-9) | `tauri` 테스트 |

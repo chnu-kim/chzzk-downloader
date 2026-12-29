@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gitEnv } from '../ci/test-git.mjs';
 import { message, parse } from './commit.mjs';
-import { checkTable, KINDS } from './table.mjs';
+import { ASPECTS, checkAspects, checkTable, draftProblems, KINDS } from './table.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const SKILLS = fileURLToPath(new URL('../../.claude/skills/', import.meta.url));
@@ -75,6 +75,26 @@ test('table: 빈칸, 출처 없는 근거, 추론뿐인 조사를 거른다', ()
   assert.match(checkTable('research', table('research', ok.with(4, '어느 글')))[0], /출처/);
   assert.match(checkTable('research', table('research', guess))[0], /절반/);
   assert.match(checkTable('research', '글만 있다')[0], /표가 없다/);
+});
+
+test('table: 통째로 빠진 측면을 잡고, 조사하지 않은 것은 밝힐 목록으로 돌려준다', () => {
+  const found = table('research', ['묶음의 순서', '가', '나', '공식 지침', 'https://example.com/a', '맞다', '없음']);
+  const aspects = (list) => ['| 측면 | 이 화면에서 정하는 것 | 조사한 줄 |', '|---|---|---|', ...list.map((r) => `| ${r.join(' | ')} |`)].join('\n');
+  const all = ASPECTS.map((a) => [a, '무엇', '묶음의 순서']);
+  const doc = (list) => `${found}\n\n${aspects(list)}`;
+  assert.deepEqual(checkAspects(doc(all)), { bad: [], told: [] });
+  assert.match(checkAspects(found).bad[0], /측면 표가 없다/);
+  assert.match(checkAspects(doc(all.filter(([a]) => a !== '순서'))).bad[0], /'순서'/);
+  assert.match(checkAspects(doc(all.with(1, ['순서', '무엇', '없는 줄']))).bad[0], /'없는 줄'/);
+  assert.match(checkAspects(doc(all.with(1, ['순서', '무엇', '조사 안 함:']))).bad[0], /조사 표에/);
+  const told = checkAspects(doc(all.with(1, ['순서', '옛 차례 그대로', '조사 안 함: 물려받음'])));
+  assert.deepEqual(told.bad, []);
+  assert.match(told.told[0], /순서: 옛 차례 그대로/);
+  // 화면을 덧그리는 장면은 조사 없이 찍지 않는다
+  assert.deepEqual(draftProblems('await p.click()', null).bad, []);
+  assert.match(draftProblems("document.createElement('style')", null).bad[0], /research/);
+  assert.match(draftProblems("document.createElement('style')", found).bad[0], /측면 표/);
+  assert.deepEqual(draftProblems("document.createElement('style')", doc(all)).bad, []);
 });
 
 test('table: 직접 확인했다는 말에는 증거가 있어야 한다', () => {

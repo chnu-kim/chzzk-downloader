@@ -286,6 +286,7 @@ export const ICON_LABELS: Record<(typeof ICON_BUTTON_ICONS)[number], string> = {
 /** 탭·칩·떠오르는 면·찾기 칸·줄 단추 견본 */
 export const CHOICES = {
   tabs: '탭',
+  tabsSide: '왼쪽 목록',
   tabList: [
     { id: 'live', label: '첫째 탭' },
     { id: 'videos', label: '둘째 탭' },

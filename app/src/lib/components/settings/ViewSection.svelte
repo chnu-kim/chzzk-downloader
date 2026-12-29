@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 보기: 글자 크기와 모양(ADR-0813). 세그먼트 없이 RadioGroup이다(patterns.md §6.3, platform.md §11).
+  // 디스플레이: 글자 크기와 테마(ADR-0813). 세그먼트 없이 RadioGroup이다(patterns.md §6.3, platform.md §11).
   // OS를 모르는 동안은 모양 행을 그리지 않는다(DC-24 24-3·DC-77: 처음 값 linux로 그렸다가 Windows·macOS에서 사라지지 않게).
   // 값을 바꾸면 `settings.patch`가 저장하고 `<html data-text-scale>`·`data-theme`은 settings store가 붙인다.
   import type { SettingsPatch, TextScale, Theme } from '../../bindings';

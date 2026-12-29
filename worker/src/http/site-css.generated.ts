@@ -1719,7 +1719,7 @@ body:has(.auth-card) {
 @media (min-width: 960px) {
   .tile-wide {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) calc(var(--space-96) * 7 + var(--space-48));
+    grid-template-columns: minmax(0, 1fr) calc(var(--space-96) * 6 + var(--space-16));
     align-items: center;
   }
   .tile-wide > .shot {
@@ -2934,4 +2934,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "2b4f083744154137";
+export const SITE_CSS_HASH = "57cf2f206e921fb4";

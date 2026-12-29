@@ -422,8 +422,8 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 1000 KiB 이하(ADR-
   // 휴대폰 판은 넓은 판의 짝이고, 문서 원천이 직접 부를 수 없다
   for (const k of Object.keys(SHOTS).filter(isNarrow)) assert.ok(k.replace(/-narrow$/, '') in SHOTS, k);
   // 문서 그림은 앱 최소 창(720)에서 찍은 704 폭 이하다(1024 문서 본문 열 712 안에서 1배, 6회차 desktop-figure-text-too-small).
-  // 랜딩 기능 줄은 카드 안쪽 680 잘라 보기다(2026-12-17). 히어로 넓은 판(960)은 없앴다
-  const want = { 'shot-range-card': 412, 'shot-jobs-active': 412, 'shot-editors': 680, 'shot-login-narrow': 316, 'shot-quality-narrow': 316, 'shot-range-card-narrow': 300, 'shot-editors-narrow': 300 };
+  // 편집자 목록은 960 창의 설정 상자 폭 552다(2026-12-29). 히어로 넓은 판(960)은 없앴다
+  const want = { 'shot-range-card': 412, 'shot-jobs-active': 412, 'shot-editors': 552, 'shot-login-narrow': 316, 'shot-quality-narrow': 316, 'shot-range-card-narrow': 300, 'shot-editors-narrow': 300 };
   for (const [k, [w]] of Object.entries(SHOTS)) assert.equal(w, want[k] ?? 704, k);
   assert.equal('shot-jobs-wide' in SHOTS, false);
 });

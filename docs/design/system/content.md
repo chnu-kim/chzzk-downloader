@@ -263,7 +263,7 @@
 | 라벨: 값 | 값 앞 | `: `(콜론 + 공백) 둘 다 있거나 둘 다 없다(`채널: {name} · 채널 ID: {id}`) | a-copy §4.4(wk:58 비대칭) |
 | 쉼표 | 문장 안 | ASCII `,` + 공백. **문자열 `join(', ')`에 쓰지 않는다** | a-copy §4.5(`jobs.ts:158`) |
 | 괄호 | 풀이·보충 | **앞말에 붙인다**: `메모(선택)`, `macOS(Apple Silicon)`, `Windows 설치 프로그램(권장)`. 값·단위를 괄호에 넣지 않는다(`있어요 ({size})` → 조각이나 본문으로) | 한글 맞춤법 소괄호는 앞말에 붙인다. a-copy §4.5(공백 유무 혼재) |
-| 메뉴·설정 경로 | 단계 사이 | ` › `(U+203A, 양쪽 공백): 설정 › 보기 › 글자 크기. 스크린 리더용 읽기 글자 "다음"을 숨겨 둔다 | g-help §(메뉴 경로), D45. `>`·`→` 금지 |
+| 메뉴·설정 경로 | 단계 사이 | ` › `(U+203A, 양쪽 공백): 설정 › 디스플레이 › 글자 크기. 스크린 리더용 읽기 글자 "다음"을 숨겨 둔다 | g-help §(메뉴 경로), D45. `>`·`→` 금지 |
 | 단계 순서 | — | 화살표가 아니라 `ol` | brief §6.10-7 |
 | 슬래시 | 진행 "받은 양 / 전체" | ` / `(양쪽 공백) | g-units §5 예시 |
 | 백분율·단위 | §7 | 붙임 | D48 |
@@ -400,7 +400,7 @@
 도움말(`help/<id>.md`, 앱 짧은 판 + `/help` 전체 판, D51)은 §3의 어미 위에 다음을 더한다(brief §6.10-10, g-help §4). 강제 `design-copy`(도움말 원천도 검사 대상), `worker`(`/help` 골격), `R8`.
 
 1. 동사 고정: 단추는 **누르다**, 목록은 **고르다**, 창·폴더는 **열다**, 글자는 **넣다**(입력하다 아님). "클릭"·"탭"·"선택하다"는 쓰지 않는다.
-2. 위치를 먼저 말한다: "설정 › 보기에서 ‘글자 크기’를 골라 주세요."
+2. 위치를 먼저 말한다: "설정 › 디스플레이에서 ‘글자 크기’를 골라 주세요."
 3. OS·메뉴 이름은 Apple·MS 공식 한국어다(`platform.md` 표).
 4. 한 절은 단계 7개 이하, 한 단계에 한 동작, `ol`.
 5. 다른 프로그램·OS의 버튼은 ‘ ’로 감싼다: "‘추가 정보’를 누른 뒤 ‘실행’을 눌러 주세요." 우리 앱의 버튼은 라벨 그대로 쓰고 꾸밈을 더하지 않는다.
@@ -613,6 +613,7 @@
 | `settings.cookie.use` | 로그인 정보 사용 | **네이버 로그인 정보 사용** | `G-PRIVACY-R22` |
 | `settings.cookie.clear` | 지우기 | **값 지우기** | §5.1 |
 | `settings.cookie.howto.steps` | 1. … 2. … 3. … 4. … | `ol`: `settings.cookie.howto.step1` **브라우저에서 chzzk.naver.com에 로그인해 주세요** / `settings.cookie.howto.step2` **개발자 도구를 열어 주세요: {devtools}**(`{devtools}`는 `platform.md` §20: macOS ⌥⌘I / 그 외 F12) / `settings.cookie.howto.step3` **‘애플리케이션(Application)’ › ‘쿠키’에서 https://chzzk.naver.com 항목을 열어 주세요** / `settings.cookie.howto.step4` **{cookieA}와 {cookieB}의 값을 각각 복사해 붙여넣어 주세요** | §2 ol, §3.1-1, §6.5 ›, 검토 U-29 |
+| `settings.legacy.title` | 예전 설정 | **예전 설정 가져오기** | §4 |
 | `settings.legacy.body` | …설정과 최근 VOD를 가져와요. | **예전 명령줄 버전의 설정을 가져와요.** | §4 |
 | `settings.legacy.pick` | 폴더 선택해서 가져오기 | **폴더 고르기…** | §5.1·§5.2 |
 | `settings.about.version` | 버전 {app} (코어 {core}) | **버전 {app}** | D57 |
@@ -647,7 +648,7 @@
 | (신설, 단계 (f)) `engine.old.title`·`engine.old.body` | — | `engine.old.title` **이 컴퓨터의 웹 구성요소가 오래됐어요** / `engine.old.body` **{fix} 앱은 그대로 쓸 수 있지만 화면 일부가 다르게 보일 수 있어요.**(웹뷰 엔진 프로브가 하나라도 false일 때의 경고 배너, 앱을 막지 않는다) | `platform.md` §5, `G-ENGINE-R10` |
 | (신설, 단계 (f)) `platform.mac.engineFix`·`platform.windows.engineFix`·`platform.linux.engineFix` | — | **macOS를 최신 버전으로 업데이트해 주세요.** / **Windows 업데이트에서 Microsoft Edge WebView2를 업데이트해 주세요.** / **터미널에서 sudo apt upgrade를 실행해 주세요.**(`engine.old.body`의 `{fix}`, `engineFixText(os)`) | `platform.md` §5·§20, DC9 |
 | (신설, 단계 (c)) `action.undo`·`action.showTitle` | — | **되돌리기**(지연 삭제 토스트) / **제목 전체 보기**(작업 행 [⋯] 메뉴) | `patterns.md` §4·§3.2 |
-| (신설, 단계 (c)) `settings.view`·`settings.textScale`·`settings.theme`·`settings.account`·~~`settings.advanced`~~ | — | **보기** / **글자 크기** / **모양** / **계정** / ~~**고급**~~(UI 개편 DC-74로 삭제, ADR-0091) | `patterns.md` §14.4 |
+| (신설, 단계 (c)) `settings.view`·`settings.textScale`·`settings.theme`·`settings.account`·~~`settings.advanced`~~ | — | **디스플레이** / **글자 크기** / **테마** / **계정** / ~~**고급**~~(UI 개편 DC-74로 삭제, ADR-0091) | `patterns.md` §14.4 |
 | (신설, 단계 (c)) `settings.textScale.default`·`settings.textScale.large`·`settings.textScale.xLarge` | — | **기본** / **크게** / **아주 크게** | ADR-0019 |
 | (신설, 단계 (c)) `settings.theme.system`·`settings.theme.light`·`settings.theme.dark` | — | **시스템** / **밝게** / **어둡게** | `platform.md` §11 |
 | (신설, ①-5) 편집자 위임 | — | `editors.title` **편집자** / `editors.empty` **영상 다운로드를 맡긴 사람이 없어요.** / `editors.help` **맡긴 사람은 내 채널의 영상과 클립을 다운로드할 수 있어요.** / `editors.pending` **보낸 초대 주소 있음 · {date}까지**(상태 조각, §3.1-2. 옛 「보낸 초대 주소가 있어요 · …」는 문장과 조각을 섞었다, 검증 v2 copy-1) / `editors.pending.replaceNote` **새로 만들면 앞서 보낸 초대 주소는 쓸 수 없게 돼요.**(보낸 초대가 있고 화면에 주소가 없을 때 머리 행 도움말의 **둘째 줄** 문장. ` · `로 잇지 않는다: 상태 조각에 문장을 섞지 않는다 §3.1-2·§6.5, UI 개편 DC-78 ③ (가)·C-78-1, 검증 v2 copy-1) / `editors.limit` **편집자는 {n}명까지 맡길 수 있어요.** / `editors.offline` **로그인 서버에 연결되면 초대 주소를 만들 수 있어요.** / `editors.loadFailed` **편집자 목록을 불러오지 못했어요.**(목록 자리 오류 알림, 할 일은 [다시 시도] 단추가 말한다: C-35-2, DC-35) / `editors.notReady` **로그인 서버가 아직 이 기능을 준비하지 못했어요. 잠시 뒤 다시 시도해 주세요.** / `editors.since` **{date}부터** / `editors.waiting` **관리자 허가 기다리는 중 · 초대 연 날 {date}**(상태 줄에 문장을 섞지 않는다, 기다리는 대상은 이 서비스 관리자의 허가: UI 개편 C-78-3) / `editors.invite.make` **초대 주소 만들기** / `editors.invite.label` **초대 주소** / `editors.invite.help` **편집자에게 보내 주세요. 주소를 연 사람이 편집자가 되니 다른 사람에게는 보내지 마세요. 한 번만 쓸 수 있고 {days}일 뒤 사라져요.** / `editors.invite.once` **이 화면을 닫으면 주소를 다시 볼 수 없어요.**(주소가 보이는 동안 초대 주소 도움말의 둘째 줄, UI 개편 DC-78 ③ (나)·C-78-2) / `editors.invite.made` **초대 주소를 만들었어요** / `editors.invite.failed` **초대 주소를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.** / `editors.remove` **편집자 빼기** / `editors.remove.failed` **편집자를 빼지 못했어요. 잠시 뒤 다시 시도해 주세요.** / `delegated.title` **맡은 채널** / `delegated.help` **맡은 채널의 영상과 클립도 다운로드할 수 있어요.** / `delegated.leave` **편집자 그만두기** / `delegated.leave.failed` **편집자를 그만두지 못했어요. 잠시 뒤 다시 시도해 주세요.** / `toast.editorRemoved` **‘{name}’ 편집자를 뺐어요** / `toast.editorRemovedMany` **편집자 {n}명을 뺐어요**(둘 이상 잇달아 뺀 뒤 합친 토스트, DC-61, UI 개편 M9b) / `toast.delegationLeft` **‘{name}’ 채널의 편집자를 그만뒀어요** / `a11y.removeEditor` **‘{name}’ 편집자 빼기** / `a11y.leaveDelegation` **‘{name}’ 채널의 편집자 그만두기** / `receive.recheck.offline` **로그인 서버에 연결하지 못했어요. 연결되면 다시 불러와 주세요.** / `list.empty.scopeDelegated` **내 채널과 맡은 채널의 영상과 클립을 다운로드할 수 있어요** / `auth.denied.editorHint` **초대 주소를 열었다면 관리자가 허가할 때 편집자가 돼요.** | delegation.md §4·§5·§7, ADR-0026 |

@@ -109,9 +109,9 @@
     // 행 안을 누른 직후(WebKit: 단추 클릭에 포커스가 가지 않아 relatedTarget이 null)
     if (pointer?.inRow) return;
     const mine = ++blurSeq;
-    const stale = () => destroyed || ui.view !== 'settings' || mine !== blurSeq || draft !== value || composing;
+    const stale = () => destroyed || ui.view !== 'settings' || ui.settingsPane !== 'download' || mine !== blurSeq || draft !== value || composing;
     const check = async () => {
-      // 보기 전환(Esc·[←])으로 생긴 blur는 사라질 화면이라 알리지 않는다
+      // 보기 전환(Esc·[←])이나 다른 묶음으로 옮겨 생긴 blur는 사라질 화면이라 알리지 않는다
       if (stale()) return;
       try {
         const p = await api.previewFileNameTemplate(value);

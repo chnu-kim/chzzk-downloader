@@ -144,7 +144,7 @@
 | D25 커서 | **앱은 `default`**(선택 가능한 글자·입력칸만 `text`, 진짜 URL만 `pointer`, 비활성도 `default`). **웹은 링크·버튼 `pointer`** | HIG pointing-devices(손가락 = URL 링크, `E-DESK-N07`), MS(클릭 가능 요소에도 화살표), Raycast | `design-lint`(앱 CSS `cursor: pointer` 금지) |
 | D26 타이틀바 | **네이티브 유지.** 본문 툴바 44에 왼쪽 [마크 + "VOD 클립 다운로더"(마크 전까지 이름만, 13px 600)], 오른쪽 [계정 ▾]·[설정] **→ UI 개편 DC-01·DC-03: 마크가 나왔다(ADR-0065), 오른쪽은 [계정 단추]·[⚙](메뉴 아님, ADR-0066)** | HIG "커스텀 창 UI 금지"(`E-APPLE-15`), Windows Snap Layout 보존(`G-SHELL-H10`). 이름을 그리는 이유: Linux 일부 창 관리자·전체 화면에서 타이틀바가 숨으면 앱 이름이 어디에도 없다(`J-Q2`, 사용자 결정) | `tauri`(decorations), `frontend`(툴바 이름) |
 | D27 스크롤바 | **OS 기본** + Windows `scrollBarStyle: fluentOverlay`. `scrollbar-gutter` 못 쓰므로 여백 예약 없음(열 좌우 여백이 흡수) | `E-DESK-R24`(WebView2 125+), N-12·N-13 | `tauri`, `design-lint`(`::-webkit-scrollbar` 금지) |
-| D28 줌·글자 크기 | **웹뷰 줌 끔**(`zoomHotkeysEnabled: false`) + 설정 › 보기 › 글자 크기(기본/크게/아주 크게 = ×1/×1.3/×2.0, `data-text-scale`)[잠정]. 컨트롤은 `min-height`라 따라 늘어난다 **→ UI 개편 M1(2026-12-17): 글자를 품은 컨트롤·아이콘·라디오·스위치·배지·퍼센트 칸 크기 토큰도 배율을 따르고(터치와 겹치면 큰 값), 큰 글자에서 카드 제목 줄 제한을 푼다(ADR-0701, ADR-0702).** | WCAG 1.4.4·HIG 200%(`E-APPLE-08`), macOS에 Dynamic Type 없음, `G-SHELL-H3`(Ctrl+±는 실수로 화면이 깨진다), g-input | `tauri`, `design-tokens`(블록), `design-gallery`(x-large) |
+| D28 줌·글자 크기 | **웹뷰 줌 끔**(`zoomHotkeysEnabled: false`) + 설정 › 디스플레이 › 글자 크기(기본/크게/아주 크게 = ×1/×1.3/×2.0, `data-text-scale`)[잠정]. 컨트롤은 `min-height`라 따라 늘어난다 **→ UI 개편 M1(2026-12-17): 글자를 품은 컨트롤·아이콘·라디오·스위치·배지·퍼센트 칸 크기 토큰도 배율을 따르고(터치와 겹치면 큰 값), 큰 글자에서 카드 제목 줄 제한을 푼다(ADR-0701, ADR-0702).** | WCAG 1.4.4·HIG 200%(`E-APPLE-08`), macOS에 Dynamic Type 없음, `G-SHELL-H3`(Ctrl+±는 실수로 화면이 깨진다), g-input | `tauri`, `design-tokens`(블록), `design-gallery`(x-large) |
 | D29 Dock·작업 표시줄 진행 | **켬.** 집계 규칙 g-shell §5.2, 초당 1회 이하, 고대비에서 숨김, 배지는 v1에서 끔. Windows 상태 PAUSED(노랑) ≠ ERROR | Transmission 선례(users §4), `E-DESK-N31`(상태 우선순위 confirmed). "OS의 일부"라면 OS의 진행 자리를 쓴다(P1). ADR-0022 | `tauri`(집계 테스트) |
 | D30 창 상태 복원 | **window-state 플러그인 + `visible: false`** → 첫 그림 뒤 show(안전장치) | HIG launching(이전 상태 복원), `E-DESK-R40`(복원 뒤 보이기), g-launch 흰 번쩍임 3겹 | `tauri` |
 
@@ -423,6 +423,7 @@
 | 0811 | 처음 안내는 한 번 뜨는 카드와 직접 해 보는 네 단계뿐이다 | D36, D79, ADR-0095, patterns §11 |
 | 0812 | 다운로드 목록은 위 막대의 단추가 연다: 고리·점, 확인란, 하루 보관 | D39, D70, D77, ADR-0809 |
 | 0813 | 모양 설정(시스템·밝게·어둡게)을 모든 OS에 둔다 | D7, ADR-0092 |
+| 0814 | 설정을 왼쪽 목록에서 하나씩 연다: 묶음은 다섯 | ADR-0091, components §2.37, patterns §14.4 |
 | 0901 | 로그인 전 화면: 개인정보 안내를 빼고 처리방침 링크만 둔다. 바닥글 고지와 로그인 경고도 줄인다 | C7, D34, web §5.3, patterns §13 |
 
 그 뒤 D33(앱 마크)·D58·D59·D60(사람 결정)·D55(실기 결과)·§6-1(Windows 실기)이 각각 ADR을 받는다(§6-1은 실기 결과가 나온 뒤).

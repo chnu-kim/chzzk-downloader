@@ -177,19 +177,19 @@ describe('접근성', () => {
     named();
   });
 
-  it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 첫 조작 요소(DC-07 ②), 돌아온 홈은 [설정]', async () => {
+  it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 왼쪽 목록에서 고른 묶음(DC-07 ②, ADR-0814), 돌아온 홈은 [설정]', async () => {
     const user = userEvent.setup();
     render(App);
     await user.click(await screen.findByRole('button', { name: '설정' }));
-    const firstControl = () => document.querySelector('[data-settings-root]')?.querySelector('a[href], button, input:not([type="hidden"]), select, textarea');
-    await waitFor(() => expect(firstControl()).toHaveFocus());
+    const settingsTab = () => document.querySelector('[data-settings-root] [role="tab"][aria-selected="true"]');
+    await waitFor(() => expect(settingsTab()).toHaveFocus());
     // [⚙]은 설정 화면에도 남아 현재 쪽임을 알린다
     expect(screen.getByRole('button', { name: '설정' })).toHaveAttribute('aria-current', 'page');
     await user.click(screen.getByRole('button', { name: '뒤로' }));
     await waitFor(() => expect(screen.getByRole('button', { name: '설정' })).toHaveFocus());
     // Esc로 돌아와도
     await user.click(screen.getByRole('button', { name: '설정' }));
-    await waitFor(() => expect(firstControl()).toHaveFocus());
+    await waitFor(() => expect(settingsTab()).toHaveFocus());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.getByRole('button', { name: '설정' })).toHaveFocus());
   });

@@ -24,12 +24,12 @@ export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly
   "shot-quality": { w: 704, h: 584 },
   "shot-range": { w: 704, h: 584 },
   "shot-jobs": { w: 704, h: 520 },
-  "shot-settings": { w: 704, h: 900 },
+  "shot-settings": { w: 704, h: 1000 },
   "shot-login": { w: 704, h: 424 },
   "shot-account": { w: 704, h: 204 },
   "shot-range-card": { w: 412, h: 258 },
   "shot-jobs-active": { w: 412, h: 258 },
-  "shot-editors": { w: 680, h: 158 },
+  "shot-editors": { w: 552, h: 158 },
   "shot-login-narrow": { w: 316, h: 504 },
   "shot-quality-narrow": { w: 316, h: 566 },
   "shot-range-card-narrow": { w: 300, h: 190 },
@@ -85,8 +85,8 @@ export type ShotFrame = "stage" | "soft";
 
 /** 본문이 누르라는 단추가 오른쪽에 있는 문서 그림(계정 메뉴, [초대 주소 만들기]). 좁은 화면에서 오른쪽부터 보인다 */
 const END_FIRST: ReadonlySet<FigureShotName> = new Set(["shot-account", "shot-editors"]);
-/** 폭 412 그림. 휴대폰 판보다 넓은 화면(600 이상)의 본문 열에는 늘 통째로 들어가 ‘옆으로 밀면’ 안내가 필요 없다(site.css .shot-small) */
-const SMALL: ReadonlySet<FigureShotName> = new Set(["shot-range-card"]);
+/** 폭 412와 552 그림. 휴대폰 판보다 넓은 화면(600 이상)의 본문 열에는 늘 통째로 들어가 ‘옆으로 밀면’ 안내가 필요 없다(site.css .shot-small) */
+const SMALL: ReadonlySet<FigureShotName> = new Set(["shot-range-card", "shot-editors"]);
 
 export function shotFigure(name: FigureShotName, o: { readonly alt: string; readonly caption: SafeHtml | string; readonly frame?: ShotFrame }): SafeHtml {
   const stage = o.frame === "stage";

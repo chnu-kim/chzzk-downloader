@@ -5,6 +5,7 @@ import { channelClips, channelVideos } from '../src/test/channelFixtures';
 import { libraryRecord, resolved } from '../src/test/fixtures';
 import { err, MY_CHANNEL_ID, OTHER_CHANNEL_ID, signedInAs } from '../src/test/jobFixtures';
 import { t, type CopyKey } from './copy';
+import { openPane } from './settings-nav';
 import { expect, openDownload, test, type App } from './fixtures';
 import type { Scenario } from './mock/backend';
 
@@ -542,6 +543,7 @@ test.describe('설정에서 다시 보기', () => {
     await tab(page, 'kind.clip').click();
     for (let i = 0; i < 2; i++) {
       await nav(page, 'settings').click();
+      await openPane(page, 'about');
       await button(page, 'guide.start').click();
       await at(page, 'guide.video.title');
       await expect(callout(page)).toBeFocused();
@@ -557,6 +559,7 @@ test.describe('설정에서 다시 보기', () => {
     const { page } = app;
     await app.open({ ...none, guide: 'done', guideTipSeen: true });
     await nav(page, 'settings').click();
+    await openPane(page, 'about');
     const start = button(page, 'guide.start');
     await expect(start).toHaveAttribute('aria-disabled', 'true');
     await expect(start).toHaveAccessibleDescription(`${t('guide.settings.title')} ${t('guide.settings.blocked.help')}`);

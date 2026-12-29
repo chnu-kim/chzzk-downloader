@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import type { AuthStatusDto, UpdateInfoDto } from '../src/lib/bindings';
 import { job } from '../src/test/jobFixtures';
 import { t, tRegex } from './copy';
+import { openPane } from './settings-nav';
 import { expect, test } from './fixtures';
 
 const signedIn: AuthStatusDto = {
@@ -42,15 +43,18 @@ test('T04.3·T04.5·T04.6·T04.7: 오프라인 배너 하나(툴바 글자 0), �
   await expect(offlineText(page)).toHaveCount(1);
   // 설정: 배너가 보이는 동안 계정 행은 풀이 글(보이는 유예 시각은 하나)
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'account');
   await expect(offlineText(page)).toHaveCount(1);
   await expect(page.getByText(t('account.offline.help'))).toBeVisible();
   // [업데이트 확인]은 오프라인에서도 눌리고 결과 줄이 나온다(T04.7). 글은 실패와 같고(서버 이름 없음, decisions 개정 28 ②) 오프라인은 위 배너·계정 행이 말한다
+  await openPane(page, 'about');
   const check = page.getByRole('button', { name: t('settings.about.checkUpdate') });
   await expect(check).toBeEnabled();
   await expect(check).not.toHaveAttribute('aria-disabled', 'true');
   await check.click();
   await expect(page.getByText(t('settings.about.checkFailed'))).toBeVisible();
   // ✕ → 배너 0, 계정 행이 유예 끝 시각 1회
+  await openPane(page, 'account');
   await banner.getByRole('button', { name: t('common.close') }).click();
   await expect(slot(page)).toHaveCount(0);
   await expect(offlineText(page)).toHaveCount(1);
@@ -131,6 +135,7 @@ test('T64.12: 설정 결과 줄 [지금 업데이트] → 진행 → 설치, 배
   const { page } = app;
   await app.open({ auth: signedIn, update: { check: { result: 'available', info: available } } });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await page.getByRole('button', { name: t('settings.about.checkUpdate') }).click();
   const line = page.locator('[data-about-update]');
   await line.getByRole('button', { name: t('update.install') }).click();
@@ -176,6 +181,7 @@ test('T65.4: 설치 실패 뒤 설정 확인이 최신이면 실패 배너가 �
   await page.getByRole('button', { name: t('update.install') }).click();
   await expect(page.getByRole('region', { name: t('update.failed') })).toBeVisible();
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await page.getByRole('button', { name: t('settings.about.checkUpdate') }).click();
   await expect(page.getByText(t('settings.about.upToDate'))).toBeVisible();
   await expect(slot(page)).toHaveCount(0);

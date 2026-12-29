@@ -1,11 +1,11 @@
 <script lang="ts">
-  // 설정(patterns.md §14.4): 저장 위치 · 받기 · 알림 · 보기 · 계정 · 이전 버전 · 정보(UI 개편 DC-74: 한 칼럼, 절마다 h2 + 그 h2로
-  // aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 없음. 네이버 로그인 정보는 계정 절의 마지막 펼침 행이다).
-  // 알림(f4)은 받기와 보기 사이, f6·f7이 새 절을 만들면 받기와 알림 사이에 둔다.
+  // 설정(patterns.md §14.4): 묶음 다섯 = 다운로드(저장 위치 + 다운로드) · 알림 · 디스플레이 · 계정 · 정보(정보 + 예전 설정 가져오기). 절마다 h2 + 그 h2로
+  // aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 없음(DC-74). 네이버 로그인 정보는 계정 절의 마지막 펼침 행이다).
+  // 왼쪽 목록에서 고른 묶음 하나만 보인다(ADR-0814). 나머지 묶음도 붙인 채 숨긴다: 치던 글·펼침·저장 실패 안내가 묶음을 옮겨도 남는다.
   // 열(폭·좌우 여백)은 App의 PageContainer가 소유한다. 이 뷰는 구역을 세로로 쌓기만 한다.
   // 즉시 저장 방식이다. 컨트롤은 저장된 값(`settings.dto`)을 읽기만 하고 바꾸면 패치를 보낸다. 저장이 실패하면
   // `settings.revision`이 올라 `{#key}`가 컨트롤을 저장된 값으로 되돌린다.
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, type Snippet } from 'svelte';
   import * as api from '../api';
   import type { AppError, SettingsPatch } from '../bindings';
   import AboutSection from '../components/settings/AboutSection.svelte';
@@ -23,8 +23,9 @@
   import SettingsRow from '../components/ui/SettingsRow.svelte';
   import Skeleton from '../components/ui/Skeleton.svelte';
   import Switch from '../components/ui/Switch.svelte';
+  import Tabs from '../components/ui/Tabs.svelte';
   import { errorCopy } from '../copy/errors';
-  import { t } from '../copy/ko';
+  import { t, type CopyKey } from '../copy/ko';
   import { sizeBaseOf } from '../format/bytes';
   import { revealLabel } from '../platform';
   import { rateLimitFromStored, rateLimitOptions, rateLimitToStored } from '../rateLimit';
@@ -34,6 +35,7 @@
   import { localOffsetMin } from '../when';
   import { platform } from '../stores/platform.svelte';
   import { settings } from '../stores/settings.svelte';
+  import { SETTINGS_PANES, ui, type SettingsPane } from '../stores/ui.svelte';
   import { useDelayedLoading } from '../useDelayedLoading.svelte';
 
   const PARALLEL = [1, 2, 3].map((n) => ({ value: n, label: String(n) }));
@@ -41,7 +43,9 @@
 
   /** 이 화면의 저장 오류(설정 파일 문제는 그 행 아래 SaveFailedNotice가 띄운다, DC-87) */
   let error = $state<AppError | null>(null);
-  const errCopy = $derived(error && error.code !== 'settings' ? errorCopy(error, { place: 'other' }) : null);
+  /** 저장 결과를 기다리는 사이 다른 묶음으로 옮겨, 행 아래 안내가 안 보이는 쪽에 뜬 실패. 이때만 맨 위에도 알린다(ADR-0814) */
+  let unseen = $state(false);
+  const errCopy = $derived(error && (unseen || error.code !== 'settings') ? errorCopy(error, { place: 'other' }) : null);
 
   const dto = $derived(settings.dto);
   // 속도 프리셋은 OS 진법의 MB다(Windows 1024, 그 밖 1000). 저장된 값이 프리셋에 없으면 그 값을 한 칸 더해 보인다.
@@ -63,6 +67,26 @@
   const busy = $derived(pending);
   /** 알림 절 두 스위치가 함께 쓰는 도움말 줄의 id(DC-F4.6) */
   const uid = $props.id();
+
+  // 이름은 그 묶음에 있는 같은 이름의 절 제목과 같은 글이다
+  const PANE_TITLE = {
+    download: 'card.download',
+    notifications: 'settings.notifications',
+    view: 'settings.view',
+    account: 'settings.account',
+    about: 'settings.about.title',
+  } as const satisfies Record<SettingsPane, CopyKey>;
+  const panes = SETTINGS_PANES.map((id) => ({ id, label: t(PANE_TITLE[id]) }));
+  const panelId = `${uid}-panel`;
+  let rootEl: HTMLElement | null = $state(null);
+
+  /** 묶음을 고르면 그 묶음의 맨 위부터 보인다 */
+  function choosePane(id: string) {
+    ui.settingsPane = id as SettingsPane;
+    const main = rootEl?.closest('.main');
+    if (main) main.scrollTop = 0;
+  }
+
   const notifyHelpId = `${uid}-notify-help`;
 
   // 앞선 읽기가 실패했거나 OS를 모르면 들어올 때마다 다시 묻는다(M4 리뷰 D5·D6)
@@ -76,7 +100,8 @@
    */
   async function save(row: string, p: SettingsPatch) {
     const err = await settings.patch(p, { row });
-    error = err && err.code !== 'settings' ? err : null;
+    unseen = !!err && !!rootEl?.querySelector(`[data-save-row="${CSS.escape(row)}"]`)?.closest('.pane-off');
+    error = err && (unseen || err.code !== 'settings') ? err : null;
     if (err) await refocusRow(row);
   }
 
@@ -135,13 +160,32 @@
   {/if}
 {/snippet}
 
-<div class="settings" data-settings-root>
+{#snippet pane(id: SettingsPane, body: Snippet)}
+  <div class={['pane', ui.settingsPane !== id && 'pane-off']} data-settings-pane={id}>{@render body()}</div>
+{/snippet}
+
+<div class="settings" data-settings-root bind:this={rootEl}>
   {#if errCopy}
     <Notice tone="danger" title={errCopy.title} details={errCopy.detail ? errorDetails : undefined}>
       {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
     </Notice>
   {/if}
 
+  <div class="settings-body">
+    <div class="settings-nav">
+      <Tabs variant="side" label={t('header.settings')} tabs={panes} value={ui.settingsPane} onchange={choosePane} controls={panelId} />
+    </div>
+    <div class="settings-panel" id={panelId} role="tabpanel" aria-labelledby="{panelId}-tab-{ui.settingsPane}">
+      {@render pane('download', download)}
+      {@render pane('notifications', notifications)}
+      {@render pane('view', viewPane)}
+      {@render pane('account', account)}
+      {@render pane('about', about)}
+    </div>
+  </div>
+</div>
+
+{#snippet download()}
   <SettingsSection title={t('settings.storage')} {busy}>
     <SettingsRow data-save-row="defaultFolder" label={t('settings.defaultFolder')}>
       {#snippet control({ labelId })}
@@ -355,8 +399,11 @@
     {/if}
   </SettingsSection>
 
+{/snippet}
+
   <!-- 알림(f4 DC-F4.6): 스위치 둘(완료·문제), 기본 켬, 즉시 저장. 도움말은 두 행이 함께 쓰는 한 줄(그룹 끝)이고
        두 스위치 모두 그 줄을 aria-describedby로 갖는다. 전체 끄기·주의 요청·제목 토글 행은 없다(DC-F4.2·F4.4·F4.5) -->
+{#snippet notifications()}
   <SettingsSection title={t('settings.notifications')} {busy}>
     {#key settings.revision}
       <SettingsRow data-save-row="notifyCompleted" label={t('settings.notifyCompleted')}>
@@ -395,14 +442,14 @@
     </div>
   </SettingsSection>
 
-  <ViewSection {save} {busy} />
+{/snippet}
 
-  <AccountSection />
-
-  <LegacySection />
-
+{#snippet viewPane()}<ViewSection {save} {busy} />{/snippet}
+{#snippet account()}<AccountSection />{/snippet}
+{#snippet about()}
   <AboutSection onerror={(e) => (error = e)} />
-</div>
+  <LegacySection />
+{/snippet}
 
 {#snippet errorDetails()}<ErrorDetails detail={errCopy?.detail ?? ''} />{/snippet}
 
@@ -411,6 +458,38 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-24);
+  }
+  /* 왼쪽 목록 + 고른 묶음. 목록은 긴 묶음을 내려도 보인다 */
+  .settings-body {
+    display: grid;
+    /* 176 */
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: var(--space-32);
+    align-items: start;
+  }
+  .settings-nav {
+    position: sticky;
+    top: var(--space-16);
+    /* 첫 이름의 윗선 = 오른쪽 첫 그룹 상자의 윗선(제목 한 줄 + 제목 아래 여백만큼 내린다) */
+    margin-top: calc(var(--leading-title) + var(--space-8));
+  }
+  .settings-panel {
+    min-width: 0;
+  }
+  /* 한 묶음에 절이 둘일 수 있다(저장 위치 + 다운로드, 정보 + 예전 설정 가져오기) */
+  .pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-24);
+  }
+  .pane-off {
+    display: none;
+  }
+  /* 목록이 창보다 길면 아래 이름에 닿을 수 있게 함께 올라간다 */
+  @media (max-height: 360px) {
+    .settings-nav {
+      position: static;
+    }
   }
   /* 경로 글자 자리: 길이를 모르니 짧은 막대 하나(높이 = 글자 줄) */
   .pending-path {

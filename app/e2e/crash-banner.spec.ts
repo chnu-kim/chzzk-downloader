@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test';
 import type { AppError, AuthStatusDto, CrashNoticeDto } from '../src/lib/bindings';
 import { job } from '../src/test/jobFixtures';
 import { COPIED_LABEL_MS, errorCopy, t, tRegex } from './copy';
+import { openPane } from './settings-nav';
 import { expect, test } from './fixtures';
 
 const signedIn: AuthStatusDto = {
@@ -96,6 +97,7 @@ test('AC-F1-12: B6 → 복사(빌더 출력·토스트 0·라벨 2초) → [×] 
 
   // 확인한 뒤에도 설정 › 정보 흔적 줄은 남는다(7일, 확인과 무관)
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await expect(page.getByText(tRegex('crash.trace'))).toBeVisible();
   await app.axe('정보 절 흔적 줄');
 });
@@ -235,6 +237,7 @@ test('D10 [보내기] + 확인란 → 이 건과 앞으로 자동(스위치 켜�
   await expect(banner(page).getByText(t('crash.banner.body.auto'))).toBeVisible();
   await expect(review(page)).toHaveCount(0);
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true');
 });
 
@@ -273,6 +276,7 @@ test('AC-F2-16: 스위치 켬 → D10 자동 판(확인란 없음) → [보내�
   const { page } = app;
   await app.open({ auth: signedIn });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   const sw = autoSwitch(page);
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await sw.click();
@@ -306,6 +310,7 @@ test('스위치 끔 쓰기 실패 → 오류 토스트·스위치 켜진 채 / D
   const { page } = app;
   await app.open({ auth: signedIn, info: { crashReportAuto: true, crashNotice: PANIC } });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   const sw = autoSwitch(page);
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   await app.ctl((c, e) => c.failNext('resolve_crash_report', e), appError('io'));
@@ -400,6 +405,7 @@ test('M-4: 기록 + 자동 켬 → 설정 › 정보 흔적 줄 아래 ‘보내
   const { page } = app;
   await app.open({ auth: signedIn, info: { crashNotice: { ...PANIC, acknowledged: true }, crashReportAuto: true } });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   const row = page.locator('[data-crash-auto-preview]');
   const summary = row.locator('summary');
   await expect(summary).toHaveText(t('crash.preview.autoTitle'));
@@ -421,6 +427,7 @@ test('AC-F2-18: Worker 없는 빌드는 [관리자에게 보내기…]·스위�
   await expect(title(page)).toBeVisible();
   await expect(review(page)).toHaveCount(0);
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await expect(page.getByRole('heading', { name: t('settings.about.title') })).toBeVisible();
   await expect(autoSwitch(page)).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -432,6 +439,7 @@ test('이 OS에서 보낼 수 없으면(features.crashReport 거짓, app.md 구�
   await expect(title(page)).toBeVisible();
   await expect(review(page)).toHaveCount(0);
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await expect(page.getByRole('heading', { name: t('settings.about.title') })).toBeVisible();
   // 흔적 줄은 그대로(기록은 남는다), 보내기 쪽 요소만 없다
   await expect(page.locator('.crash-trace')).toHaveCount(1);

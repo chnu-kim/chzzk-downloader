@@ -24,8 +24,12 @@
 
 <Section name="choices" heading={TITLE.choices}>
   <Row label={CHOICES.tabs} stack>
-    <Tabs label={CHOICES.tabs} tabs={CHOICES.tabList} value={tab} onchange={(id) => (tab = id)} controls="{uid}-panel" />
+    <div data-vocab="TABS_VARIANT:line"><Tabs label={CHOICES.tabs} tabs={CHOICES.tabList} value={tab} onchange={(id) => (tab = id)} controls="{uid}-panel" /></div>
     <div id="{uid}-panel" role="tabpanel" aria-labelledby="{uid}-panel-tab-{tab}" class="g-note">{CHOICES.panel}</div>
+  </Row>
+  <Row label={CHOICES.tabsSide} stack>
+    <div data-vocab="TABS_VARIANT:side"><Tabs variant="side" label={CHOICES.tabsSide} tabs={CHOICES.tabList} value={tab} onchange={(id) => (tab = id)} controls="{uid}-side" /></div>
+    <div id="{uid}-side" role="tabpanel" aria-labelledby="{uid}-side-tab-{tab}" class="g-note">{CHOICES.panel}</div>
   </Row>
   <Row label={CHOICES.chips} stack>
     <Chips label={CHOICES.chips} options={CHOICES.chipList} value={chip} onchange={(id) => (chip = id)} />

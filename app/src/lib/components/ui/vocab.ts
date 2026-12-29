@@ -19,6 +19,8 @@ export const RADIO_GROUP_VARIANT = ['list', 'inline'] as const;
 export const CHECKBOX_VARIANT = ['line', 'bare'] as const;
 export const EMPTY_STATE_VARIANT = ['inline', 'panel'] as const;
 export const SKELETON_VARIANT = ['line', 'title', 'control', 'row', 'select', 'switch'] as const;
+/** line = 아래 줄 탭(홈), side = 왼쪽 세로 목록(설정, ADR-0814) */
+export const TABS_VARIANT = ['line', 'side'] as const;
 export const PAGE_CONTAINER_VARIANT = ['content', 'reading'] as const;
 /** Menu 트리거 모양(prop 이름은 trigger). 글자 트리거('text')는 툴바 계정 메뉴가 쓴다(DC-03 되돌림) */
 export const MENU_TRIGGER = ['icon', 'text'] as const;
@@ -69,6 +71,7 @@ export type RadioGroupVariant = (typeof RADIO_GROUP_VARIANT)[number];
 export type CheckboxVariant = (typeof CHECKBOX_VARIANT)[number];
 export type EmptyStateVariant = (typeof EMPTY_STATE_VARIANT)[number];
 export type SkeletonVariant = (typeof SKELETON_VARIANT)[number];
+export type TabsVariant = (typeof TABS_VARIANT)[number];
 export type PageContainerVariant = (typeof PAGE_CONTAINER_VARIANT)[number];
 export type MenuTrigger = (typeof MENU_TRIGGER)[number];
 export type DialogOpener = (typeof DIALOG_OPENER)[number];

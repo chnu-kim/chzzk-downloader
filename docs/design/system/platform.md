@@ -271,7 +271,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 규칙 | 값 | 근거 | 강제 |
 |---|---|---|---|
 | 기본 | OS 추종. `:root { color-scheme: light dark }` + `@media (prefers-color-scheme: dark)`(foundations §10) | HIG "앱별 외관 설정 금지"(`E-APPLE-12`) | `design-tokens` |
-| 앱 안 선택 | 설정 › 보기 › 모양(시스템/밝게/어둡게) → `:root[data-theme]`과 창 배경, macOS·Windows는 제목 줄까지(ADR-0813) | GTK3 빌드의 `prefers-color-scheme`은 `gtk-application-prefer-dark-theme` 또는 테마 이름 `-dark` 휴리스틱(g-a11y §2.1 [소스]), Yaak 등 Tauri 앱의 같은 보고 | `frontend`·`tauri`(`show.rs`) |
+| 앱 안 선택 | 설정 › 디스플레이 › 테마(시스템/밝게/어둡게) → `:root[data-theme]`과 창 배경, macOS·Windows는 제목 줄까지(ADR-0813) | GTK3 빌드의 `prefers-color-scheme`은 `gtk-application-prefer-dark-theme` 또는 테마 이름 `-dark` 휴리스틱(g-a11y §2.1 [소스]), Yaak 등 Tauri 앱의 같은 보고 | `frontend`·`tauri`(`show.rs`) |
 | 첫 프레임 배경 | §2.1(고른 값 우선) | — | `tauri` |
 | 전달 신뢰도 | macOS·Windows(`PreferredColorScheme` AUTO)는 OS 추종이 문서로 확인됨. Linux는 [미확인] → §21 M14 기록 | g-a11y §2.1 | — |
 | 실행 중 바뀜(Windows·macOS) | OS 앱 모드를 바꾸면 **1초 안에** 앱 배경 토큰과 창 배경(셸이 정한 색)이 바뀌어야 한다. **Windows는 출시 조건**. 실기에서 실패하면 셸이 OS 테마 변경 이벤트를 받아 고친다. 모양이 시스템일 때의 규칙이다 | UI 개편 DC-77, ADR-0092, ADR-0813 | §21 M30(T77.3·T77.5) |

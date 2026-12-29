@@ -4,11 +4,13 @@
 import type { Page } from '@playwright/test';
 import { job } from '../src/test/jobFixtures';
 import { t } from './copy';
+import { openPane } from './settings-nav';
 import { expect, test } from './fixtures';
 
 async function openSettings(p: Page) {
   await p.getByRole('button', { name: t('header.settings') }).click();
   await expect(p.getByRole('heading', { name: t('header.settings'), level: 1 })).toBeVisible();
+  await openPane(p, 'notifications');
 }
 const goHome = (p: Page) => p.getByRole('button', { name: t('header.back') }).click();
 const done = (p: Page) => p.getByRole('switch', { name: t('settings.notifyCompleted') });

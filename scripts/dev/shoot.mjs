@@ -4,6 +4,7 @@
 // 저장소 루트에서 돌리고, 먼저 app/에서 pnpm build를 한다(갤러리도 볼 때는 CHZZK_GALLERY=1).
 // 장면 파일: export default [{ name, scenario, steps?: async (page, app) => {}, views?: ['960l','720l','960d'], xl?: true, mock?: 시안 그림 이름 }]
 //   app.ctl(fn, arg)는 app/e2e/fixtures.ts와 같다. xl이면 글자 '아주 크게'. 시안 그림은 <폴더>/<mock>.<크기>.png다.
+// 화면을 덧그리는 장면(시안)이면 `export const research = 'docs/research/….md'`가 있어야 하고 그 조사가 table.mjs research를 통과해야 찍는다.
 // 결과: target/shots/<이름>.<크기>.png와 .pair.png. 네이티브 창에서만 보이는 것(제목 줄·폴더 창)은 찍히지 않는다.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -12,13 +13,18 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { listenLoopback } from '../ci/loopback-port.mjs';
+import { draftProblems } from './table.mjs';
 
 const ROOT = process.cwd();
 const req = createRequire(path.join(ROOT, 'app/package.json'));
 const { chromium } = req('@playwright/test');
 const { values: opt, positionals: [file] } = parseArgs({ allowPositionals: true, options: { only: { type: 'string' }, mocks: { type: 'string' } } });
 if (!file) { console.error('장면 파일을 주세요'); process.exit(2); }
-const scenes = (await import(pathToFileURL(path.resolve(file)))).default.filter((s) => !opt.only || s.name.includes(opt.only));
+const mod = await import(pathToFileURL(path.resolve(file)));
+const draft = draftProblems(fs.readFileSync(file, 'utf8'), mod.research && fs.existsSync(mod.research) ? fs.readFileSync(mod.research, 'utf8') : null);
+for (const m of draft.told) console.log(`조사하지 않고 정한 것(시안에 밝힌다): ${m}`);
+if (draft.bad.length) { console.error(`조사가 끝나지 않은 시안은 찍지 않는다:\n${draft.bad.join('\n')}`); process.exit(2); }
+const scenes = mod.default.filter((s) => !opt.only || s.name.includes(opt.only));
 if (!scenes.length) { console.error('찍을 장면이 없다'); process.exit(2); }
 if (!fs.existsSync(path.join(ROOT, 'app/dist/index.html'))) { console.error('app/dist가 없다: app/에서 pnpm build를 먼저 한다'); process.exit(2); }
 const { build } = await import(pathToFileURL(path.join(ROOT, 'app/node_modules/vite/dist/node/index.js')));

@@ -10,6 +10,7 @@ import type { AppError, AuthStatusDto, CrashNoticeDto, EditorsDto, ErrorCode, Jo
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
 import { job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, prog } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
+import { openPane, type Pane } from '../e2e/settings-nav';
 import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
 import { downloadGo, downloadWindow, zoomEditor, type Env } from '../e2e/screens-data';
@@ -92,9 +93,10 @@ const editName = async (app: App): Promise<Locator> => {
   await field.waitFor();
   return field;
 };
-const openSettings = async (app: App) => {
+const openSettings = async (app: App, pane?: Pane) => {
   await btn(app.page, t('header.settings')).click();
   await app.page.getByRole('heading', { name: t('header.settings'), level: 1 }).waitFor();
+  if (pane) await openPane(app.page, pane);
 };
 const openMenu = async (app: App, title: string) => {
   await btn(app.page, t('a11y.more', { title })).click();
@@ -382,7 +384,7 @@ export const EXTRA_SCENES: VScene[] = [
       editors: { editors: [{ channelId: EDITOR_ID, channelName: '편집자 하나', since: now - 13 * 86400, status: 'active' }], delegatedChannels: [], pendingInviteUntil: null, editorsMax: 10, delegationsMax: 20 },
     }),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'account');
       await btn(app.page, t('a11y.removeEditor', { name: '편집자 하나' })).click();
     },
     ready: (p) => toast(p).first(),
@@ -394,7 +396,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DF-50',
     scenario: () => ({}),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'account');
       await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
       await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
       await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
@@ -408,7 +410,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DF-56',
     scenario: () => ({ settings: { naverCookiesSaved: true, useNaverCookies: false } }),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'account');
       await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
     },
     ready: (p) => p.getByRole('switch', { name: t('settings.cookie.use') }),
@@ -492,7 +494,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-87',
     scenario: () => ({}),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'account');
       await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
       await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
       await app.page.getByLabel('NID_SES', { exact: true }).fill('합성값');
@@ -509,7 +511,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-87',
     scenario: () => ({}),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'view');
       await app.ctl((c, e) => c.failNext('update_settings', e), appError('settings', { payload: { type: 'path', path: '/합성/설정/settings.json' } }));
       // 저장값(선택된 라디오)에서 화살표로 다른 값을 고른다: 실패하면 포커스는 저장값 라디오로 돌아온다(87-2)
       const row = app.page.locator('[data-save-row="textScale"]');
@@ -524,7 +526,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-87·DC-48',
     scenario: () => ({}),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'account');
       await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
       await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
       await app.page.getByLabel('NID_SES', { exact: true }).fill('합성값');
@@ -541,7 +543,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-87',
     scenario: () => ({ settings: { naverCookiesSaved: true, useNaverCookies: false } }),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'account');
       await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
       await app.ctl((c, e) => c.failNext('update_settings', e), appError('io', { payload: { type: 'path', path: '/합성/설정/credentials.json' } }));
       const sw = app.page.getByRole('switch', { name: t('settings.cookie.use') });
@@ -558,7 +560,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-76',
     hook: { hold: ['get_settings'] },
     scenario: () => ({ auth: SIGNED_IN, settings: { fileNameTemplate: '{title} [{no}]' } }),
-    drive: openSettings,
+    drive: (app) => openSettings(app),
     ready: (p) => p.locator('.skeleton-select'),
     release: ['get_settings'],
   },
@@ -683,7 +685,7 @@ export const EXTRA_SCENES: VScene[] = [
     slug: 'x-settings-editors-loadfail',
     ref: 'DF-43',
     scenario: () => ({ auth: SIGNED_IN, fail: { editors_list: appError('network') } }),
-    drive: openSettings,
+    drive: (app) => openSettings(app, 'account'),
     ready: (p) => p.getByText(t('editors.loadFailed'), { exact: true }),
   },
   // ── DF-X13(다크에서 카드 위 토스트 경계)·UI 개편 M9 DC-60(동시 표시) ──
@@ -791,7 +793,7 @@ export const EXTRA_SCENES: VScene[] = [
       editors: { editors: [], delegatedChannels: [{ channelId: EDITOR_ID, channelName: '맡긴 채널', since: now - 13 * 86400 }], pendingInviteUntil: null, editorsMax: 10, delegationsMax: 20 },
     }),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'account');
       await btn(app.page, t('a11y.leaveDelegation', { name: '맡긴 채널' })).click();
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.leave.title') }),
@@ -960,7 +962,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-04',
     scenario: (_env, now) => ({ auth: { ...SIGNED_IN, offline: { since: now - 60, graceUntil: now + 86400 } } }),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'account');
     },
     ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
   },
@@ -971,7 +973,7 @@ export const EXTRA_SCENES: VScene[] = [
     scenario: (_env, now) => ({ auth: { ...SIGNED_IN, offline: { since: now - 60, graceUntil: now + 86400 } } }),
     drive: async (app) => {
       await app.page.locator('[data-banner-slot]').getByRole('button', { name: t('common.close') }).click();
-      await openSettings(app);
+      await openSettings(app, 'account');
     },
     ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
   },
@@ -1020,7 +1022,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-64',
     scenario: () => ({ auth: SIGNED_IN, update: { check: { result: 'available', info: AVAILABLE } } }),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'about');
       const b = btn(app.page, t('settings.about.checkUpdate'));
       await b.scrollIntoViewIfNeeded();
       await b.click();
@@ -1309,7 +1311,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-F2.4·F2.5',
     scenario: () => ({ auth: SIGNED_IN }),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'about');
       await app.page.getByRole('switch', { name: t('settings.crashReportAuto') }).click();
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('crash.consent.titleAuto') }),
@@ -1342,7 +1344,7 @@ export const EXTRA_SCENES: VScene[] = [
       info: { crashReportAuto: true, crashNotice: { crash: { exit: 'unknown', detectedAt: now - 7200 }, acknowledged: true, send: 'sent', autoEligible: false } },
     }),
     drive: async (app) => {
-      await openSettings(app);
+      await openSettings(app, 'about');
       await app.page.getByRole('switch', { name: t('settings.crashReportAuto') }).scrollIntoViewIfNeeded();
     },
     ready: (p) => p.getByRole('switch', { name: t('settings.crashReportAuto'), checked: true }),

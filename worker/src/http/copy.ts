@@ -310,7 +310,6 @@ export const COPY = {
   // /download(ADR-0045): h1 아래 버전 줄, OS 카드 배지, 운영체제별 표·파일 확인·설치 방법 절
   latestLine: (v: string, d: string | null): string => (d === null ? `최신 버전 ${v}` : `최신 버전 ${v} · ${d}`),
   minOsLine: (minOs: string): string => `${minOs} 이상`,
-  thisComputer: "이 컴퓨터",
   // 받기 버튼 글자에 파일 종류를 넣는다(WCAG 2.4.6). 종류 이름은 코드 상수다(DMG·EXE·MSI·AppImage·deb. deb는 본문 표기와 같은 소문자)
   getFile: (kind: string): string => `${kind} 다운로드`,
   sumsUnavailable: "SHA-256 값을 불러오지 못했습니다. 다운로드는 그대로 할 수 있습니다. 잠시 뒤 다시 시도하세요.",

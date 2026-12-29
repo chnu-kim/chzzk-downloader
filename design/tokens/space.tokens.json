@@ -118,18 +118,6 @@
       "$type": "dimension",
       "$value": "{space.space-6}",
       "$description": "라벨-컨트롤 사이(AppKit 6)"
-    },
-    "section-gap": {
-      "$type": "dimension",
-      "$value": "{space.space-96}",
-      "$description": "띠 위아래 간격 (Worker 전용, ADR-0036)",
-      "$extensions": {
-        "io.github.chnu-kim.chzzk": {
-          "overrides": {
-            "reading-narrow": "{space.space-64}"
-          }
-        }
-      }
     }
   }
 }

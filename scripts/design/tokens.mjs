@@ -489,6 +489,8 @@ export const WORKER_UI_DROP = [
   'checkbox-bare', 'checkbox-mixed', 'layer-sticky', 'layer-drop', 'layer-menu',
   // M3(DC-16·DC-35): Notice 동작 뒤 결과 자리·상태 아이콘·복사 라벨 전환. Worker 페이지에는 동작 단추가 있는 Notice·복사 단추가 없다
   'notice-action-status', 'status-icon', 'label-swap',
+  // 앱 창의 글 칸 묶음·주소 줄·알림 띠·빈 화면(ADR-0816에서 실제 페이지마다 맞는 선택자를 재어 찾았다)
+  'menu-text', 'field-line', 'field-line-input', 'field-line-actions', 'urlbar', 'toast-band', 'toast-probe', 'app-name-box', 'empty',
 ];
 
 /** Worker 사이트 CSS 크기 상한(바이트, 렌더 차단 리소스). 늘리려면 이유를 커밋에 적는다 */

@@ -436,7 +436,7 @@ macOS 텍스트 스타일 표를 그대로 가져왔다(`E-APPLE-02`: 17/22, 15/
 | `--space-64` | 64px | 웹: 히어로 위 여백, 휴대폰 절 간격(Worker 전용) |
 | `--space-96` | 96px | 웹: 데스크톱 절 간격(Worker 전용) |
 
-허용 값은 이 열세 개뿐이다. 48·64·96은 웹(Worker) 띠 셸에서만 쓴다(ADR-0036. 앱 생성물에도 이름이 생기지만 앱 소스는 쓰지 않는다). 웹 별칭 `--section-gap`은 `--space-96`(폭 600 미만 읽기 척도에서 `--space-64`)이다. 광학 보정 토큰은 없다. 아이콘 글리프 보정은 에셋 안에서 하고(§9), 열·행 **끝자리**의 유령·아이콘 버튼은 자기 가로 패딩만큼 바깥 여백을 음수로 둬 글자·아이콘 상자 가장자리를 정렬선에 맞춘다(`components.md` §2.1·§2.2, `calc(0px - var(--space-6))`). 강제: `design-tokens` DT6(값 집합 고정) + `design-lint` DL2(컴포넌트의 px 리터럴 금지. 예외: `0`·`0px`, `1px`·`2px` 선 굵기, `50%`·`100%`).
+허용 값은 이 열세 개뿐이다. 48·64·96은 웹(Worker) 띠 셸에서만 쓴다(ADR-0036. 앱 생성물에도 이름이 생기지만 앱 소스는 쓰지 않는다). 광학 보정 토큰은 없다. 아이콘 글리프 보정은 에셋 안에서 하고(§9), 열·행 **끝자리**의 유령·아이콘 버튼은 자기 가로 패딩만큼 바깥 여백을 음수로 둬 글자·아이콘 상자 가장자리를 정렬선에 맞춘다(`components.md` §2.1·§2.2, `calc(0px - var(--space-6))`). 강제: `design-tokens` DT6(값 집합 고정) + `design-lint` DL2(컴포넌트의 px 리터럴 금지. 예외: `0`·`0px`, `1px`·`2px` 선 굵기, `50%`·`100%`).
 
 **`calc()` 정책**(`design-lint` DL2): 피연산자가 전부 토큰·`0px`·`100%`·정수 계수인 `calc()`만 허용한다. 숫자 리터럴 피연산자(`calc(100% - 20px)`)는 금지다. 쓰는 곳: 스위치 손잡이 이동 `calc(var(--switch-w) - var(--switch-h))`, 대화상자 `max-width: calc(100% - 2 * var(--edge))`·`max-height`, 토스트 폭, 스크롤 영역 `scroll-padding`, 끝자리 보정 음수 여백.
 
@@ -600,7 +600,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 최소 창 | 720×520(변경 없음) | tauri.conf.json | `tauri` |
 | 520 높이 | 주소 입력줄은 툴바 아래 첫 요소. 카드 바닥 버튼 줄은 `position: sticky; bottom: 0`이라 카드가 길어도 늘 보인다(토큰 그대로 카드가 다 들어가는 조합은 제목 1줄·화질 3행뿐이다, `patterns.md` §15) | `A-FEAT-R1`·`R2` | `design-gallery` 720×520(최악 조합 고정 데이터에서 [받기] 뷰포트 안) |
 | Worker 읽기 열 `--reading-max` | 680px [취향] | §3.3 확인: D62 첫 시험 | — |
-| Worker 셸 폭(ADR-0037) | 틀(`.frame`)은 모든 셸에서 `--doc-shell-max` 1160 하나(사이트 개편 2회차, 옛 `--wide-max` 960은 지웠다), 문서 셸의 목록은 1200 이상, 열 `--docs-nav-w` 208·`--docs-toc-w` 192, 격자 최소 칸 `--feature-min` 400·`--card-min` 240. 둘째 폭 쿼리 `min-width: 1200px`는 `.doc-shell` 선택자 안에서만 | ADR-0036, ADR-0037 | `assets.test`(분기점 단언) |
+| Worker 셸 폭(ADR-0037) | 틀(`.frame`)은 모든 셸에서 `--doc-shell-max` 1160 하나(사이트 개편 2회차, 옛 `--wide-max` 960은 지웠다), 문서 셸의 목록은 1200 이상, 열 `--docs-nav-w` 208·`--docs-toc-w` 192, 격자 최소 칸 `--card-min` 240. 둘째 폭 쿼리 `min-width: 1200px`는 `.doc-shell` 선택자 안에서만 | ADR-0036, ADR-0037 | `assets.test`(분기점 단언) |
 
 ---
 
@@ -805,7 +805,6 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --space-16: 16px; --space-20: 20px; --space-24: 24px; --space-32: 32px; --space-40: 40px;
   --space-48: 48px; --space-64: 64px; --space-96: 96px;
   --edge: var(--space-20); --gap-sibling: var(--space-8); --gap-label: var(--space-6);
-  --section-gap: var(--space-96);
 
   /* 반경 */
   --radius-badge: 4px; --radius-control: 6px; --radius-group: 10px; --radius-overlay: 12px; --radius-pill: 999px;
@@ -820,7 +819,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
   /* 레이아웃 */
   --content-max: 800px; --reading-max: 680px; --doc-shell-max: 1160px;
-  --docs-nav-w: 208px; --docs-toc-w: 192px; --feature-min: 400px; --card-min: 240px; --dialog-w: 440px;
+  --docs-nav-w: 208px; --docs-toc-w: 192px; --card-min: 240px; --dialog-w: 440px;
   --download-h: 480px; --download-side-w: 320px; --download-side-sm-w: 288px; --time-field-w: 86px;
 
   /* 모션 */
@@ -874,7 +873,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
     --leading-body: 26px; --text-display: 20px; --leading-display: 28px; --text-hero: 32px; --leading-hero: 40px;
     --text-jumbo: 40px; --leading-jumbo: 48px;
     --text-section: 24px; --leading-section: 32px; --text-sub: 17px; --leading-sub: 24px;
-    --text-lead: 17px; --leading-lead: 28px; --section-gap: var(--space-64);
+    --text-lead: 17px; --leading-lead: 28px;
   }
 }
 
@@ -913,7 +912,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 }
 ```
 
-`--ref-black-a8: rgba(0, 0, 0, 0.08)`은 그림자 전용 ref이고 위 ref 알파 줄에 함께 생성된다(그림자 토큰이 리터럴 대신 ref를 참조하므로 `--ref-white-a8`도 쓰인다). 웹 전용 토큰(ADR-0036: `--text-section`·`--text-sub`·`--text-lead`·`--text-small`과 짝 행간, `--space-48`·`--space-64`·`--space-96`·`--section-gap`, 셸 폭 다섯, `--control-h-xl`·`--frame-edge`)은 두 생성물의 `:root`에 함께 생기지만 미사용 판정(DT3)은 Worker 소스만 센다(`check-tokens.mjs`의 Worker 전용 이름 목록). `--text-hero`·`--leading-hero`는 reading 블록에서만 정의된다(앱에서는 미정의 토큰이므로 앱 컴포넌트가 쓰면 `design-tokens`가 막는다). 생성기는 reading 블록을 Worker 생성물에만, `data-text-scale` 블록과 글자 크기 × 터치 블록(`text-scale-coarse`)을 앱 생성물에만 포함한다. 그 둘을 뺀 나머지는 두 생성물에서 바이트까지 같다. 단계 (a)의 `/* legacy */` 별칭 블록은 앱 생성물 끝에만 있고 검사에서 뺀다(§12-18).
+`--ref-black-a8: rgba(0, 0, 0, 0.08)`은 그림자 전용 ref이고 위 ref 알파 줄에 함께 생성된다(그림자 토큰이 리터럴 대신 ref를 참조하므로 `--ref-white-a8`도 쓰인다). 웹 전용 토큰(ADR-0036: `--text-section`·`--text-sub`·`--text-lead`·`--text-small`과 짝 행간, `--space-48`·`--space-64`·`--space-96`, 셸 폭 넷, `--control-h-xl`·`--frame-edge`)은 두 생성물의 `:root`에 함께 생기지만 미사용 판정(DT3)은 Worker 소스만 센다(`check-tokens.mjs`의 Worker 전용 이름 목록). `--text-hero`·`--leading-hero`는 reading 블록에서만 정의된다(앱에서는 미정의 토큰이므로 앱 컴포넌트가 쓰면 `design-tokens`가 막는다). 생성기는 reading 블록을 Worker 생성물에만, `data-text-scale` 블록과 글자 크기 × 터치 블록(`text-scale-coarse`)을 앱 생성물에만 포함한다. 그 둘을 뺀 나머지는 두 생성물에서 바이트까지 같다. 단계 (a)의 `/* legacy */` 별칭 블록은 앱 생성물 끝에만 있고 검사에서 뺀다(§12-18).
 
 ---
 

@@ -18,7 +18,7 @@ const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
 const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
 
 describe("/docs", () => {
-  it("200, 색인, 문서 셸(왼쪽 목록 없음: 카드가 목록이다), h1 문서, 묶음마다 h2와 모든 항목 카드, 문제 해결은 증상마다 카드, OG", async () => {
+  it("200, 색인, 문서 셸(왼쪽 목록 있음), h1 문서, 첫 영상 다운로드가 큰 판, 모든 항목이 설명 붙은 줄, 문제 해결은 증상마다 링크, OG", async () => {
     const res = await new Browser().get("/docs");
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBeNull();
@@ -27,16 +27,17 @@ describe("/docs", () => {
     expect(h1Of(t)).toBe(COPY.docsTitle);
     expect(t).toContain('<main id="main" class="doc-main" data-scale="reading">');
     expect(t).toContain('<body class="web doc-shell">');
-    expect(t).toContain("doc-solo");
-    expect(t).not.toContain('<nav class="docs-nav"');
-    // 시작하기 묶음은 그림 카드(장식 아이콘 aria-hidden), 나머지 묶음은 그림 없는 카드
-    expect(count(mainOf(t), /<ul class="grid-card doc-cards doc-cards-start">/g)).toBe(1);
-    expect(count(mainOf(t), /<span class="doc-card-art"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"/g)).toBe(DOCS_NAV[0]?.items.length ?? 0);
+    expect(t).not.toContain("doc-solo");
+    expect(t).toContain('<nav class="docs-nav"');
+    // 큰 판: 링크는 제목에만 있고 앱 그림은 장식(alt 빈 값)이다
+    expect(count(mainOf(t), /<h2 class="hero-panel-title"><a href="\/docs\/start">/g)).toBe(1);
+    expect(/<div class="hero-panel-shot">[\s\S]*?<img [^>]*>/.exec(mainOf(t))?.[0]).toContain('alt=""');
     for (const g of DOCS_NAV) {
-      expect(mainOf(t)).toContain(`<h2>${g.title}</h2>`);
-      for (const it of g.items) if (it.href !== "/help") expect(mainOf(t)).toContain(`<a href="${it.href}">${it.title}</a>`);
+      // 문서 하나뿐인 묶음은 앞 묶음에 붙어 제목이 없다
+      if (g.items.length > 1 || g.items[0]?.href === "/help") expect(mainOf(t)).toContain(`<h2 class="group-title">${g.title}</h2>`);
+      for (const it of g.items) if (it.href !== "/help") expect(mainOf(t)).toContain(`<h3 class="link-row-title"><a href="${it.href}">${it.title}</a></h3><p class="link-row-note">`);
     }
-    for (const h of HELP) expect(mainOf(t)).toContain(`<h3><a href="/help#${h.id}">${h.title}</a></h3>`);
+    for (const h of HELP) expect(mainOf(t)).toContain(`<li><a href="/help#${h.id}">${h.title}</a></li>`);
     expect(mainOf(t)).toContain(`${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`);
     expect(t).toContain('<meta property="og:url" content="http://localhost:8787/docs">');
     expect(t).toContain(`<a href="/docs" aria-current="page">${COPY.docsTitle}</a>`);

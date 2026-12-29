@@ -322,7 +322,7 @@
     {#if editors.editors.length > 0}
     <div class="row-list" role="list" aria-labelledby={edLabelId}>
     {#each editors.editors as ed (ed.channelId)}
-      {@const id = `${uid}-e-${ed.channelId}`}
+      {const id = $derived(`${uid}-e-${ed.channelId}`)}
       <div class="row" role="listitem" data-editor={ed.channelId}>
         <div class="row-main">
           <span class="row-label" id="{id}-l"><bdi>{name(ed.channelName)}</bdi></span>
@@ -363,7 +363,7 @@
       </div>
       <div class="row-list" role="list" aria-labelledby={dlLabelId}>
       {#each editors.delegated as ch (ch.channelId)}
-        {@const id = `${uid}-d-${ch.channelId}`}
+        {const id = $derived(`${uid}-d-${ch.channelId}`)}
         <div class="row" role="listitem" data-delegated={ch.channelId}>
           <div class="row-main">
             <span class="row-label" id="{id}-l"><bdi>{name(ch.channelName)}</bdi></span>

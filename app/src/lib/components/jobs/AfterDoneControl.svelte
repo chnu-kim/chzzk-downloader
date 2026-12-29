@@ -19,7 +19,7 @@
 <span class="after-done">
   <span id="{uid}-after-label" class="after-done-label">{t('afterDone.label')}</span>
   <!-- 이유 줄은 칸 바로 아래(JobList)라 낮은 창에서 창 밖으로 나갈 수 있다: 쉬는 자리·포커스 때 이유까지 보이게 스크롤 자리를 잡는다 -->
-  <span class="after-done-field" use:reasonInView>
+  <span class="after-done-field" {@attach reasonInView}>
     <Select
       labelledby="{uid}-after-label"
       value={dto.choice}

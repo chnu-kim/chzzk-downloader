@@ -146,8 +146,8 @@
             aria-keyshortcuts={a.shortcut?.aria}
             onclick={a.onclick}
             >{#if a.copied !== undefined}<span class="label-swap"
-                ><span class:off={a.copied} aria-hidden={a.copied ? 'true' : undefined}>{a.label}</span><span
-                  class:off={!a.copied}
+                ><span class={{ off: a.copied }} aria-hidden={a.copied ? 'true' : undefined}>{a.label}</span><span
+                  class={{ off: !a.copied }}
                   aria-hidden={a.copied ? undefined : 'true'}>{t('action.copied')}</span
                 ></span
               >{:else}{a.label}{/if}</Button

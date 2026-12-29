@@ -21,8 +21,8 @@ describe('clipTitle', () => {
     fit.dispatchEvent(new Event('pointerenter'));
     expect(cut).toHaveAttribute('title', '/Users/me/아주/긴/경로');
     expect(fit).not.toHaveAttribute('title');
-    a.destroy();
-    b.destroy();
+    a();
+    b();
   });
 
   it('창이 넓어져 더는 잘리지 않으면 다음에 올라올 때 title을 뗀다', () => {

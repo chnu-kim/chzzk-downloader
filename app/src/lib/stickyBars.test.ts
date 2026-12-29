@@ -303,7 +303,7 @@ describe('stickyBars: 포커스 라벨 줄 맞춤(settleFocusLines)', () => {
       scrollTop: () => top,
       flush,
       restore: () => {
-        action.destroy();
+        action();
         document.createRange = orig;
         vi.unstubAllGlobals();
         vi.restoreAllMocks();

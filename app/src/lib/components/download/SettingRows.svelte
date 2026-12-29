@@ -75,7 +75,7 @@
   <div class="setting">
     <RowButton label={t('dialog.legacy.item.folder')} icon="folder" aria-label={t('download.folder.a11y', { path: folder })} {disabled} onclick={onfolder}>
       <!-- 끝 폴더가 보이게 앞을 줄인다 -->
-      <span class="path" use:clipTitle><bdi>{folder}</bdi></span>
+      <span class="path" {@attach clipTitle}><bdi>{folder}</bdi></span>
     </RowButton>
   </div>
   {#if once}<p class="under">{t('card.askFolder.once')}</p>{/if}

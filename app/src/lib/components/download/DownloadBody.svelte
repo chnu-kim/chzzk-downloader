@@ -161,7 +161,7 @@
 
 {#snippet head()}
   <div class="head">
-    <h2 id={title ? titleId : undefined} class="video-title" tabindex="-1" data-focus-container data-keep="title" bind:this={titleEl} use:clipTitle>{#if title}<bdi>{title}</bdi>{/if}</h2>
+    <h2 id={title ? titleId : undefined} class="video-title" tabindex="-1" data-focus-container data-keep="title" bind:this={titleEl} {@attach clipTitle}>{#if title}<bdi>{title}</bdi>{/if}</h2>
     {#if meta}
       <p class="meta num">{#if adult}<Badge kind="adult" />{' '}{/if}{meta}</p>
     {/if}

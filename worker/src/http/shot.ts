@@ -85,8 +85,8 @@ export type ShotFrame = "stage" | "soft";
 
 /** 본문이 누르라는 단추가 오른쪽에 있는 문서 그림(계정 메뉴, [초대 주소 만들기]). 좁은 화면에서 오른쪽부터 보인다 */
 const END_FIRST: ReadonlySet<FigureShotName> = new Set(["shot-account", "shot-editors"]);
-/** 폭 412 그림. 휴대폰 판보다 넓은 화면(600 이상)의 본문 열에는 늘 통째로 들어가 ‘옆으로 밀면’ 안내가 필요 없다(site.css .shot-small) */
-const SMALL: ReadonlySet<FigureShotName> = new Set(["shot-range-card"]);
+/** 폭 412와 552 그림. 휴대폰 판보다 넓은 화면(600 이상)의 본문 열에는 늘 통째로 들어가 ‘옆으로 밀면’ 안내가 필요 없다(site.css .shot-small) */
+const SMALL: ReadonlySet<FigureShotName> = new Set(["shot-range-card", "shot-editors"]);
 
 export function shotFigure(name: FigureShotName, o: { readonly alt: string; readonly caption: SafeHtml | string; readonly frame?: ShotFrame }): SafeHtml {
   const stage = o.frame === "stage";

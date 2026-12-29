@@ -983,7 +983,7 @@ body:has(.auth-card) {
     margin-top: var(--space-4);
   }
 }
-/* 폭 412 그림(shot.ts SMALL): 600 이상에서는 늘 통째로 보인다 */
+/* 폭 412와 552 그림(shot.ts SMALL): 600 이상에서는 늘 통째로 보인다 */
 .shot-small .shot-hint {
   display: none;
 }

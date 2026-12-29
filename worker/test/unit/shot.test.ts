@@ -36,7 +36,7 @@ describe("shotPicture", () => {
       `<img src="${assetPath("shot-login-light.webp")}" alt="a" width="704" height="424" loading="lazy">`,
     ]);
     expect(renderHtml(shotFigure("shot-login", { alt: "a", caption: "c" }))).toContain('<figure class="shot shot-phone">');
-    expect(renderHtml(shotFigure("shot-editors", { alt: "a", caption: "c" }))).toContain('<figure class="shot shot-end shot-phone">');
+    expect(renderHtml(shotFigure("shot-editors", { alt: "a", caption: "c" }))).toContain('<figure class="shot shot-end shot-small shot-phone">');
     // 412 폭 그림은 문서 열에서 늘 통째로 보인다: ‘옆으로 밀면’ 안내가 704 그림 기준으로 뜨지 않게 표시한다
     expect(renderHtml(shotFigure("shot-range-card", { alt: "a", caption: "c" }))).toContain('<figure class="shot shot-small shot-phone">');
     // 랜딩 카드 틀은 옆으로 밀지 않아 안내가 없다

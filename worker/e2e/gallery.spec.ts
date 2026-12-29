@@ -257,7 +257,7 @@ const FIGURE_PAGES = [
   ...PAGES.filter((p) => p.name === "landing-anon" || p.name === "landing-phone"),
   ...DOCS.filter((d) => d.blocks.some((b) => b.t === "figure")).map((d) => ({ name: `docs-${d.slug}`, build: () => renderDoc(config, d) })),
 ];
-for (const width of [1280, 1024, 960, 390, 320]) {
+for (const width of [1280, 1024, 960, 600, 390, 320]) {
   test.describe(`${width} 앱 화면 그림 1배`, () => {
     test.use({ viewport: { width, height: 800 } });
     for (const p of FIGURE_PAGES) {

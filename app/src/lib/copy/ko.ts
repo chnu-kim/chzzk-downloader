@@ -476,7 +476,7 @@ const base = {
   'settings.cookie.howto.step3': '‘애플리케이션(Application)’ › ‘쿠키’에서 https://chzzk.naver.com 항목을 열어 주세요',
   'settings.cookie.howto.step4': '{cookieA}와 {cookieB}의 값을 각각 복사해 붙여넣어 주세요',
 
-  'settings.legacy.title': '예전 설정',
+  'settings.legacy.title': '예전 설정 가져오기',
   'settings.legacy.label': '예전 명령줄 버전의 설정',
   'settings.legacy.body': '예전 명령줄 버전의 설정을 가져와요.',
   'settings.legacy.pick': '폴더 고르기…',

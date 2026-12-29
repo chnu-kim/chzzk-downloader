@@ -613,6 +613,7 @@
 | `settings.cookie.use` | 로그인 정보 사용 | **네이버 로그인 정보 사용** | `G-PRIVACY-R22` |
 | `settings.cookie.clear` | 지우기 | **값 지우기** | §5.1 |
 | `settings.cookie.howto.steps` | 1. … 2. … 3. … 4. … | `ol`: `settings.cookie.howto.step1` **브라우저에서 chzzk.naver.com에 로그인해 주세요** / `settings.cookie.howto.step2` **개발자 도구를 열어 주세요: {devtools}**(`{devtools}`는 `platform.md` §20: macOS ⌥⌘I / 그 외 F12) / `settings.cookie.howto.step3` **‘애플리케이션(Application)’ › ‘쿠키’에서 https://chzzk.naver.com 항목을 열어 주세요** / `settings.cookie.howto.step4` **{cookieA}와 {cookieB}의 값을 각각 복사해 붙여넣어 주세요** | §2 ol, §3.1-1, §6.5 ›, 검토 U-29 |
+| `settings.legacy.title` | 예전 설정 | **예전 설정 가져오기** | §4 |
 | `settings.legacy.body` | …설정과 최근 VOD를 가져와요. | **예전 명령줄 버전의 설정을 가져와요.** | §4 |
 | `settings.legacy.pick` | 폴더 선택해서 가져오기 | **폴더 고르기…** | §5.1·§5.2 |
 | `settings.about.version` | 버전 {app} (코어 {core}) | **버전 {app}** | D57 |

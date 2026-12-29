@@ -900,7 +900,7 @@ describe('예전 설정 가져오기(설정)', () => {
   it('절 제목·행 라벨·설명 줄(DC-71 71.3·71.4)', () => {
     render(SettingsView);
     expect(screen.getByRole('heading', { name: t('settings.legacy.title') })).toBeInTheDocument();
-    expect(t('settings.legacy.title')).toBe('예전 설정');
+    expect(t('settings.legacy.title')).toBe('예전 설정 가져오기');
     for (const k of ['settings.legacy.title', 'settings.legacy.label', 'settings.legacy.body', 'dialog.legacy.title', 'legacy.notFound'] as const) {
       expect(t(k)).not.toContain('이전 버전');
     }

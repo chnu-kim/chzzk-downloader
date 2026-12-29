@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 이전 버전(patterns.md §14.4): 폴더를 골라 예전 명령줄 버전의 설정·최근 VOD를 가져온다. 경고(평문 쿠키 등)는
+  // 예전 설정 가져오기(patterns.md §14.4): 폴더를 골라 예전 명령줄 버전의 저장 폴더·로그인 정보·마지막 화질을 가져온다. 경고(평문 쿠키 등)는
   // 사용자가 행동해야 하는 내용이라 토스트가 아니라 여기 Notice로 남긴다(patterns.md §1.2).
   import { onDestroy } from 'svelte';
   import * as api from '../../api';

@@ -45,6 +45,9 @@ describe('OS 분기(platform.md §20)', () => {
       expect(shortcutTitle(os, 'submit', t('card.download'))).toBe(g.submitTitle);
       expect(shortcutTitle(os, 'undo', t('action.undo'))).toBe(g.undoTitle);
     }
+    expect([ariaShortcut('macos', 'refresh'), ariaShortcut('windows', 'refresh')]).toEqual(['Meta+R', 'Control+R']);
+    expect(shortcutTitle('macos', 'refresh', t('action.reresolve'))).toBe('다시 불러오기(⌘R)');
+    expect(shortcutTitle('windows', 'refresh', t('action.reresolve'))).toBe('다시 불러오기(Ctrl+R)');
     // 툴팁 꼴은 shortcut.hint.label 하나다
     expect(shortcutTitle('windows', 'settings', 'X')).toBe(t('shortcut.hint.label', { label: 'X', key: t('platform.other.settings') }));
   });

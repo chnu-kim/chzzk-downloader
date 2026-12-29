@@ -43,6 +43,8 @@ const base = {
   'platform.other.undo': 'Ctrl+Z',
   'platform.mac.settings': '⌘,',
   'platform.other.settings': 'Ctrl+,',
+  'platform.mac.refresh': '⌘R',
+  'platform.other.refresh': 'Ctrl+R',
   // 웹 구성요소(엔진)가 오래됐을 때 고치는 법(platform.md §5): OS마다 방법이 달라 이 문구만 세 갈래다(`lib/platform.ts` `engineFixText`)
   'platform.mac.engineFix': 'macOS를 최신 버전으로 업데이트해 주세요.',
   'platform.windows.engineFix': '앱을 다시 시작하고, 그래도 같으면 Microsoft Edge WebView2를 업데이트해 주세요.',

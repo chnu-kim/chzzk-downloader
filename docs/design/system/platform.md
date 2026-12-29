@@ -133,7 +133,7 @@
 | macOS 핀치·스와이프 | `allowsMagnification=false`·`allowsBackForwardNavigationGestures=false` 기본 유지. 핸들러를 달지 않는다 | g-input §7.1 실측, HIG "시스템 제스처 재정의 금지"(g-input §7.2) | `design-lint`(`gesturestart`·`wheel`·`webkitmouseforce*` 리스너 금지, 확장 요청 §22) |
 | Windows 정밀 터치패드 핀치 | `wheel`(`ctrlKey`)로 온다. `IsZoomControlEnabled=false`가 막는지 [잠정] 확인: §21 M5. 막히지 않으면 `guards.ts`에 `ctrlKey` wheel `preventDefault`(passive:false) 한 줄 | g-input §6.4 | — |
 | Linux 핀치 | GTK가 처리해 막을 수 없다. 허용으로 둔다 | `G-SHELL-H3`(Tauri 공식 해법 없음) | §21 M5 기록 |
-| 스와이프 뒤로 | 끔(wry 기본 false). SPA라 이력도 없다 | `G-SHELL-H7`, g-input §7.3 | `tauri` |
+| 스와이프 뒤로 | 끔(wry 기본 false). 웹뷰의 이력은 없고 뒤로·앞으로는 앱이 한다(patterns §8) | `G-SHELL-H7`, g-input §7.3 | `tauri` |
 
 ### 4.6 끌기·링크·개발자 도구
 
@@ -162,7 +162,7 @@
 
 ## 6. 키보드 단축키와 표기
 
-앱 단축키의 **동작**은 app.md §10 표가 소유한다(Mod+L·Mod+V·Enter·Mod+Enter·Esc·Mod+,·Mod+Z·목록 키). 이 절은 OS 매핑과 표기 규칙만 정한다.
+앱 단축키의 **동작**은 app.md §10 표가 소유한다(Mod+L·Mod+V·Enter·Mod+Enter·Esc·Mod+,·Mod+Z·Alt+←/→(macOS ⌘[ ⌘])·Mod+R·목록 키). 이 절은 OS 매핑과 표기 규칙만 정한다.
 
 | 규칙 | 값 | 근거 | 강제 |
 |---|---|---|---|

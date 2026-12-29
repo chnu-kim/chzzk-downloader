@@ -6,12 +6,14 @@
   import { cleanDisplayText } from '../../format/display';
   import { formatCount } from '../../format/duration';
   import { countCards, type Filter, type HomeSort } from '../../home/cards';
+  import { ariaShortcut, shortcutTitle } from '../../platform';
   import { auth } from '../../stores/auth.svelte';
   import { announcer } from '../../stores/announce.svelte';
   import { channels } from '../../stores/channels.svelte';
   import { home, type HomeTab } from '../../stores/home.svelte';
   import { library } from '../../stores/library.svelte';
   import { live } from '../../stores/live.svelte';
+  import { platform } from '../../stores/platform.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { SEARCH_SAY_MS } from '../../timing';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
@@ -114,6 +116,13 @@
   }
 
   const busy = $derived(channels.videosLoading || channels.clipsLoading);
+  $effect(() => {
+    const run = () => void refresh();
+    ui.refresh = run;
+    return () => {
+      if (ui.refresh === run) ui.refresh = null;
+    };
+  });
   async function refresh() {
     if (busy) return;
     if (library.error) void library.reload();
@@ -141,6 +150,8 @@
       icon="rotate-cw"
       class={busy ? 'spin' : ''}
       label={t('action.reresolve')}
+      hint={shortcutTitle(platform.os, 'refresh', t('action.reresolve'))}
+      aria-keyshortcuts={ariaShortcut(platform.os, 'refresh')}
       aria-describedby="{uid}-refresh"
       aria-disabled={busy ? 'true' : undefined}
       aria-busy={busy ? 'true' : undefined}

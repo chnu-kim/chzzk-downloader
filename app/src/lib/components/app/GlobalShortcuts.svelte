@@ -6,10 +6,42 @@
   import { t } from '../../copy/ko';
   import { announcer } from '../../stores/announce.svelte';
   import { auth } from '../../stores/auth.svelte';
+  import { nav } from '../../stores/nav.svelte';
   import { toasts } from '../../stores/toast.svelte';
-  import { modKey, ui } from '../../stores/ui.svelte';
+  import { isMac, modKey, ui } from '../../stores/ui.svelte';
   import { editable, isImeKey } from '../ui/focus';
   import { modalLayerDepth } from '../ui/modalLayer';
+
+  /** 뒤의 화면을 바꿔도 된다: 창이 떠 있으면 초안이 사라지고(RE15), 전체 화면은 푸는 것이 먼저다 */
+  const free = () => auth.unlocked && !ui.downloadOpen && modalLayerDepth() === 0 && !document.fullscreenElement;
+
+  function travel(to: 'back' | 'forward') {
+    if (free()) nav[to]();
+  }
+
+  /** 마우스 옆 단추(4번 뒤로, 5번 앞으로). 누르는 것도 막는다: 그 자리의 요소가 초점을 받지 않게 */
+  function onside(e: MouseEvent) {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    if (e.type === 'mouseup') travel(e.button === 3 ? 'back' : 'forward');
+  }
+
+  /** Alt+←/→(글 칸 밖), macOS는 ⌘[/⌘]. 옆 단추를 이 키로 바꿔 보내는 마우스 프로그램도 있다 */
+  function travelKey(e: KeyboardEvent): 'back' | 'forward' | null {
+    if (e.key === 'BrowserBack') return 'back';
+    if (e.key === 'BrowserForward') return 'forward';
+    if (e.shiftKey || e.ctrlKey) return null;
+    if (isMac()) return !e.metaKey || e.altKey ? null : e.key === '[' ? 'back' : e.key === ']' ? 'forward' : null;
+    if (!e.altKey || e.metaKey || editable(e.target)) return null;
+    return e.key === 'ArrowLeft' ? 'back' : e.key === 'ArrowRight' ? 'forward' : null;
+  }
+
+  /** F5와 Mod+R. 한글 자판에서는 key가 글자가 아니라 물리 키로 본다. Shift를 더한 것은 앱을 다시 띄우는 키라 받지 않는다 */
+  function refreshKey(e: KeyboardEvent): boolean {
+    if (e.shiftKey || e.altKey) return false;
+    if (e.key === 'F5') return !e.ctrlKey && !e.metaKey;
+    return modKey(e) && (e.key.toLowerCase() === 'r' || e.code === 'KeyR');
+  }
 
   async function onkeydown(e: KeyboardEvent) {
     if (isImeKey(e)) return;
@@ -23,6 +55,18 @@
       if (document.fullscreenElement) return;
       // 대화상자·메뉴는 스스로 받아 멈춘다(defaultPrevented)
       if (!e.defaultPrevented && ui.escape()) e.preventDefault();
+      return;
+    }
+    const to = travelKey(e);
+    if (to) {
+      e.preventDefault();
+      if (!e.repeat) travel(to);
+      return;
+    }
+    // 웹뷰의 새로고침은 어디서나 막고, 채널 화면에서만 새로고침 단추와 같은 일을 한다
+    if (refreshKey(e)) {
+      e.preventDefault();
+      if (!e.repeat && free()) ui.refresh?.();
       return;
     }
     // 로그인 화면 뒤에서는 설정·입력줄로 둘러 가지 못하게 한다(셸 게이트가 권위, 화면은 어긋나지 않게)
@@ -93,5 +137,5 @@
   }
 </script>
 
-<svelte:window {onkeydown} {ondragover} {ondrop} />
+<svelte:window {onkeydown} onmousedown={onside} onmouseup={onside} {ondragover} {ondrop} />
 <svelte:document {onpaste} />

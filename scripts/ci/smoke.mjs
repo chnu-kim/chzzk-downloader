@@ -666,7 +666,7 @@ export function migrationSmokeAllowed(env = process.env, platform = process.plat
   return platform === 'win32' && env.CI === 'true' && env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
 }
 
-// tasklist /fo csv /nh 출력에서 그 이미지의 pid
+// tasklist CSV 출력(머리줄 없음)에서 그 이미지의 pid
 export function pidsFromCsv(text, image) {
   return text
     .split(/\r?\n/)
@@ -674,7 +674,7 @@ export function pidsFromCsv(text, image) {
     .filter((m) => m && m[1].toLowerCase() === image.toLowerCase())
     .map((m) => Number(m[2]));
 }
-const imagePids = (image) => pidsFromCsv(spawnSync('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${image}`], { encoding: 'utf8', timeout: DIAG_TIMEOUT_MS }).stdout ?? '', image);
+const imagePids = (image) => pidsFromCsv(spawnSync('tasklist', ['/FO', 'CSV', '/NH', '/FI', `IMAGENAME eq ${image}`], { encoding: 'utf8', timeout: DIAG_TIMEOUT_MS }).stdout ?? '', image);
 
 export const MIGRATION_SEED = {
   'jobs.json': '{"v":1,"nextId":77,"jobs":[]}',

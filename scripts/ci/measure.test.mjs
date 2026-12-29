@@ -1,11 +1,13 @@
 // node --test scripts/ci/measure.test.mjs — 측정 출력 파서(docs/design/cicd.md §4.2)
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { test } from 'node:test';
 
+import { ROOT } from './gates.mjs';
+import { parseJobs } from './parity.mjs';
 import { allowEntryCount, countActive, countListed, gzipTotal, llvmLinesPct, MUTANTS_AS_LIMIT, MUTANTS_OK_CODES, missedList, mutantsEnv, parseShard, playwrightCount, shardSummary, sumShards, vitestCount, vitestLinesPct } from './measure.mjs';
 
 test('llvm-cov·vitest 커버리지 JSON', () => {
@@ -76,6 +78,13 @@ test('mutants: shard 표기, outcomes 요약, shard 합(빠지거나 겹치면 �
   assert.throws(() => sumShards([s0, { ...s1, cargo_mutants_version: '26.0.0' }]), /버전/);
   assert.throws(() => sumShards([]), /없다/);
   assert.deepEqual(MUTANTS_OK_CODES, [0, 2, 3]);
+});
+
+// 갈래를 늘리거나 줄일 때 하나를 빠뜨리면 집계가 세 시간 뒤에야 실패한다
+test('mutants: nightly.yml의 shard 목록이 0..n-1을 정확히 덮는다', () => {
+  const body = parseJobs(readFileSync(join(ROOT, '.github/workflows/nightly.yml'), 'utf8'))['mutants-shard'].body.join('\n');
+  const list = JSON.parse(/^\s*shard: (\[.*\])$/m.exec(body)[1]).map(parseShard);
+  assert.deepEqual(list, Array.from(list, (_, k) => ({ k, n: list.length })));
 });
 
 test('mutants: 테스트 바이너리 메모리 상한(Linux runner, cicd.md 구현 중 변경 125)', () => {

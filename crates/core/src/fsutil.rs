@@ -195,7 +195,12 @@ pub(crate) fn rename_with_retry_using(
 /// `ERROR_SHARING_VIOLATION`(32), `ERROR_LOCK_VIOLATION`(33)이 난다. Unix의 rename EACCES/EPERM은
 /// 권한 문제(읽기 전용 디렉토리 등)라 기다려도 풀리지 않으므로 바로 `Io`로 낸다.
 fn is_transient_lock(e: &io::Error) -> bool {
-    cfg!(windows)
+    is_transient_lock_on(cfg!(windows), e)
+}
+
+/// OS를 인자로 받는 판정. 한 호스트에서 두 쪽을 다 시험한다
+fn is_transient_lock_on(windows: bool, e: &io::Error) -> bool {
+    windows
         && (e.kind() == io::ErrorKind::PermissionDenied
             || matches!(e.raw_os_error(), Some(5 | 32 | 33)))
 }
@@ -258,6 +263,31 @@ pub fn map_io_error(op: &'static str, path: &Path, e: io::Error) -> Error {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn transient_lock_only_on_windows() {
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        let missing = io::Error::from(io::ErrorKind::NotFound);
+        assert!(is_transient_lock_on(true, &denied));
+        assert!(!is_transient_lock_on(true, &missing));
+        assert!(!is_transient_lock_on(false, &denied));
+        for code in [5, 32, 33] {
+            assert!(is_transient_lock_on(
+                true,
+                &io::Error::from_raw_os_error(code)
+            ));
+        }
+    }
+
+    #[test]
+    fn file_too_large_by_kind() {
+        assert!(is_file_too_large(&io::Error::from(
+            io::ErrorKind::FileTooLarge
+        )));
+        assert!(!is_file_too_large(&io::Error::from(
+            io::ErrorKind::NotFound
+        )));
+    }
 
     #[test]
     fn atomic_write_replaces() {

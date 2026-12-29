@@ -25,6 +25,8 @@ export class UiStore {
   urlTarget: UrlTarget | null = null;
   /** 지금 화면의 찾기 칸(Mod+F). 홈·내 파일의 칸이 붙을 때 등록하고 떨어질 때 지운다 */
   searchTarget: { focus(): void } | null = null;
+  /** 지금 화면의 새로고침(F5·Mod+R). 채널 화면만 넣는다 */
+  refresh: (() => void) | null = null;
   /** 설정의 쿠키 섹션을 펼쳐 열어 달라는 요청(오류 동작 `openCookieSettings`) */
   openCookieSection = $state(false);
   /** 쿠키 섹션을 연 뒤 포커스할 곳. 'switch'는 오류 동작 `enableCookies`(사용 스위치), 그 밖은 첫 입력칸. 쿠키 섹션이 한 번 읽고 'input'으로 되돌린다 */

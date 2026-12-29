@@ -771,6 +771,16 @@
   column-gap: var(--space-8);
   min-width: 0;
 }
+/* 다른 줄의 라벨을 높이 없이 겹쳐 칸 너비만 잡는다(RadioGroup alongside) */
+.choice-label[data-alongside] {
+  display: grid;
+}
+.choice-label[data-alongside]::after {
+  content: attr(data-alongside);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
 .choice-tail,
 .choice-description {
   color: var(--fg-muted);
@@ -1571,6 +1581,10 @@
      아주 크게 + 320에서 스위치 옆 글 칸이 140px까지 줄어 한 어절('다운로드에만')이 어절 안에서 꺾이던 것(F5-M2 화면 리뷰).
      보통·크게 글자에서는 이 하한에 닿지 않는다 */
   min-width: min(100%, calc(var(--text-body) * 8));
+}
+/* 라벨이 절반을 먼저 갖지 않는다: 칸을 맞춘 라디오 줄이 넓어져도 최소 폭만 남으면 한 줄에 선다 */
+.row:has(.radiogroup-inline) > .row-main {
+  flex-basis: 0;
 }
 .row-label {
   color: var(--fg);

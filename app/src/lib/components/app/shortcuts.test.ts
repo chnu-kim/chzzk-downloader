@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../../copy/ko';
 import { announcer } from '../../stores/announce.svelte';
 import { AUTH_DISABLED, auth } from '../../stores/auth.svelte';
+import { nav } from '../../stores/nav.svelte';
 import { platform } from '../../stores/platform.svelte';
 import { toasts } from '../../stores/toast.svelte';
 import { ui } from '../../stores/ui.svelte';
@@ -361,6 +362,114 @@ describe('Mod+Z: 가장 최근 되돌리기 토스트(ADR-0033)', () => {
   it('IME 조합 중에는 받지 않는다', async () => {
     render(GlobalShortcuts);
     await fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, isComposing: true });
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('뒤로·앞으로(마우스 옆 단추·Alt+←/→)', () => {
+  const calls = () => [vi.mocked(nav.back).mock.calls.length, vi.mocked(nav.forward).mock.calls.length];
+  beforeEach(() => {
+    auth.apply(AUTH_DISABLED);
+    vi.spyOn(nav, 'back').mockImplementation(() => {});
+    vi.spyOn(nav, 'forward').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.mocked(nav.back).mockRestore();
+    vi.mocked(nav.forward).mockRestore();
+    auth.reset();
+    platform.set('linux');
+  });
+
+  it('마우스 옆 단추는 뗄 때 옮기고 기본 동작을 막는다. 다른 단추는 그대로다', async () => {
+    render(GlobalShortcuts);
+    expect(await fireEvent.mouseDown(document.body, { button: 3 })).toBe(false);
+    expect(calls()).toEqual([0, 0]);
+    expect(await fireEvent.mouseUp(document.body, { button: 3 })).toBe(false);
+    expect(calls()).toEqual([1, 0]);
+    expect(await fireEvent.mouseUp(document.body, { button: 4 })).toBe(false);
+    expect(calls()).toEqual([1, 1]);
+    for (const button of [0, 1, 2]) expect(await fireEvent.mouseUp(document.body, { button }), String(button)).toBe(true);
+    expect(calls()).toEqual([1, 1]);
+  });
+
+  it('창이나 대화상자가 떠 있거나 잠겨 있으면 옮기지 않는다', async () => {
+    const { container } = render(GlobalShortcuts);
+    ui.downloadOpen = true;
+    expect(await fireEvent.mouseUp(document.body, { button: 3 })).toBe(false);
+    ui.downloadOpen = false;
+    const release = modalLayer(container.appendChild(document.createElement('div')));
+    await fireEvent.mouseUp(document.body, { button: 3 });
+    release();
+    auth.reset();
+    await fireEvent.mouseUp(document.body, { button: 4 });
+    expect(calls()).toEqual([0, 0]);
+  });
+
+  it('Alt+←/→는 글 칸 밖에서만, 길게 눌러도 한 번', async () => {
+    const { container } = render(GlobalShortcuts);
+    expect(await fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true })).toBe(false);
+    await fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true, repeat: true });
+    await fireEvent.keyDown(document.body, { key: 'ArrowRight', altKey: true });
+    expect(calls()).toEqual([1, 1]);
+    const input = container.appendChild(document.createElement('input'));
+    expect(await fireEvent.keyDown(input, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    await fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(calls()).toEqual([1, 1]);
+    await fireEvent.keyDown(document.body, { key: 'BrowserBack' });
+    expect(calls()).toEqual([2, 1]);
+  });
+
+  it('macOS는 ⌘[와 ⌘]이고 Alt+화살표는 건드리지 않는다', async () => {
+    platform.set('macos');
+    render(GlobalShortcuts);
+    await fireEvent.keyDown(document.body, { key: '[', metaKey: true });
+    await fireEvent.keyDown(document.body, { key: ']', metaKey: true });
+    expect(await fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(calls()).toEqual([1, 1]);
+  });
+});
+
+describe('새로고침(F5·Mod+R)', () => {
+  beforeEach(() => auth.apply(AUTH_DISABLED));
+  afterEach(() => {
+    ui.refresh = null;
+    ui.downloadOpen = false;
+    auth.reset();
+    platform.set('linux');
+  });
+
+  it('F5와 Ctrl+R은 화면의 새로고침을 한 번 부르고 웹뷰의 새로고침을 막는다', async () => {
+    render(GlobalShortcuts);
+    const run = vi.fn();
+    ui.refresh = run;
+    expect(await fireEvent.keyDown(document.body, { key: 'F5' })).toBe(false);
+    await fireEvent.keyDown(document.body, { key: 'F5', repeat: true });
+    expect(run).toHaveBeenCalledTimes(1);
+    await fireEvent.keyDown(document.body, { key: 'r', ctrlKey: true });
+    await fireEvent.keyDown(document.body, { key: 'ㄱ', code: 'KeyR', ctrlKey: true });
+    expect(run).toHaveBeenCalledTimes(3);
+    await fireEvent.keyDown(document.body, { key: 'R', ctrlKey: true, shiftKey: true });
+    await fireEvent.keyDown(document.body, { key: 'r' });
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it('macOS는 ⌘R이다', async () => {
+    platform.set('macos');
+    render(GlobalShortcuts);
+    const run = vi.fn();
+    ui.refresh = run;
+    await fireEvent.keyDown(document.body, { key: 'r', metaKey: true });
+    await fireEvent.keyDown(document.body, { key: 'r', ctrlKey: true });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('창이 떠 있거나 새로고침이 없는 화면이면 막기만 한다', async () => {
+    render(GlobalShortcuts);
+    expect(await fireEvent.keyDown(document.body, { key: 'F5' })).toBe(false);
+    const run = vi.fn();
+    ui.refresh = run;
+    ui.downloadOpen = true;
+    expect(await fireEvent.keyDown(document.body, { key: 'F5' })).toBe(false);
     expect(run).not.toHaveBeenCalled();
   });
 });

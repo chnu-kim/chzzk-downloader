@@ -446,7 +446,7 @@ export function shortcutTableErrors(page, patternsMd) {
   const keys = table.rows.map((r) => normalizeKeys(cellText(r[r.length - 1])));
   const errs = [];
   keys.forEach((k, i) => {
-    if (/⌘/.test(k) !== /Ctrl/.test(k)) errs.push(`${where}: ${i + 1}번째 행 키 "${k}"는 macOS(⌘)와 그 밖(Ctrl) 두 표기를 함께 적는다`);
+    if (/⌘/.test(k) !== /Ctrl|Alt/.test(k)) errs.push(`${where}: ${i + 1}번째 행 키 "${k}"는 macOS(⌘)와 그 밖(Ctrl·Alt) 두 표기를 함께 적는다`);
   });
   if (patternsMd === null) return errs;
   const want = patternShortcutKeys(patternsMd);

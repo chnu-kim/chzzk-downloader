@@ -662,6 +662,7 @@
 | (신설, UX 감사 §1.7) `toast.browserOpenFailed` | — | `toast.browserOpenFailed` **브라우저를 열지 못했어요** | `patterns.md` §13, §3.2(토스트 한 문장) |
 | (신설, D70) `a11y.jobProgress` | — | `a11y.jobProgress` **‘{title}’: {status}, {percent}퍼센트** | §10 |
 | (신설, D70) 알림 낭독 | — | `a11y.noticeAction` **{message}. ‘{action}’ 버튼이 있어요** / `a11y.noticeUndo` **{message}. {shortcut} 키로 되돌릴 수 있어요** / `a11y.undone` **되돌렸어요** | §10, ADR-0033 |
+| (신설, 2026-12-30) `platform.mac.refresh`·`platform.other.refresh` | — | **⌘R** / **Ctrl+R**([다시 불러오기] 툴팁) | DC9 |
 | (신설, D70) `platform.mac.undo`·`platform.other.undo` | — | **⌘Z** / **Ctrl+Z**(`a11y.noticeUndo`의 `{shortcut}`) | DC9 |
 | (신설, UI 개편 F1-M4) 비정상 종료 안내 B6·정보 절 흔적 줄 | — | `crash.banner.title` **지난번에 앱이 갑자기 꺼졌어요** / `crash.banner.body.local` **기록은 이 컴퓨터에만 있고 보내지 않았어요. 문제 보고용 정보를 복사해 관리자에게 보내 주세요.** / `crash.banner.body.auto` **자동 보내기가 켜져 있어 이 기록을 관리자에게 보내요.** / `crash.trace` **앱이 갑자기 꺼진 시각: {time}**(복사 단추는 `action.copyReport`, [×]는 `common.close` 재사용) | §3.2(B6 예외, AF-03), §6.5 `라벨: 값`, `app.md` 구현 중 변경 170 |
 | (신설, UI 개편 F2-M4 후속) 크래시 보고 보낼 내용 펼침·B6 셋째 본문 | — | `crash.preview.title` **보낼 내용** / `crash.preview.autoTitle` **보내는 내용** / `crash.preview.caption` **보내는 내용에는 채널 이름이나 네이버 로그인 정보가 들어가지 않아요.** / `crash.banner.body.sent` **이 기록을 관리자에게 보냈어요.** | 문구표 부록 E-11·E-12·E-13(초안, 개정 25 ②). 펼침 제목은 §6.2 명사구(`about.preview.title`과 같은 꼴), caption은 §11 신뢰 문장 한 문장. `crash.banner.body.sent`는 송신 상태 보냄 ∧ 자동 꺼짐일 때만(미정·실패는 `local`·`auto` 그대로), `app.md` 구현 중 변경 503 |

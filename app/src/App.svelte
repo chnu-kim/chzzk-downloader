@@ -31,6 +31,7 @@
   import { home } from './lib/stores/home.svelte';
   import { jobs } from './lib/stores/jobs.svelte';
   import { library } from './lib/stores/library.svelte';
+  import { nav } from './lib/stores/nav.svelte';
   import { platform } from './lib/stores/platform.svelte';
   import { power } from './lib/stores/power.svelte';
   import { resolver } from './lib/stores/resolve.svelte';
@@ -89,6 +90,13 @@
         if (mainEl && bar && getComputedStyle(bar).position === 'sticky') mainEl.scrollTop = scrolls[v];
       } else if (!target) settingsEntryTarget()?.focus();
     });
+  });
+
+  // 뒤로·앞으로 가기의 기록
+  $effect(() => {
+    const place = { view: ui.view, channelId: channels.current?.channelId ?? null };
+    if (auth.unlocked) nav.visit(place);
+    else nav.reset();
   });
 
   /** ① 그 화면의 칸 */

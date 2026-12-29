@@ -21,6 +21,7 @@ const SHORTCUT = {
   zoomMod: { mac: 'platform.mac.zoomMod', other: 'platform.other.zoomMod' },
   /** 설정 톱니 툴팁의 `{key}`, Mod+,(DC-08 ①) */
   settings: { mac: 'platform.mac.settings', other: 'platform.other.settings' },
+  refresh: { mac: 'platform.mac.refresh', other: 'platform.other.refresh' },
 } as const satisfies Record<string, Record<OsFamily, CopyKey>>;
 
 export type Shortcut = keyof typeof SHORTCUT;
@@ -57,7 +58,7 @@ export function shortcutText(os: Os, s: Shortcut): string {
  * 창 전체 Mod 단축키의 `aria-keyshortcuts` 값(ARIA 키 이름, DC-08 ①·R08-3). macOS는 `Meta`, 그 밖은 `Control`.
  * 보이는 표기(`shortcutText`)와 같은 키다. 주소 칸(Mod+L)은 툴팁 없이 이 값만 단다
  */
-const ARIA_MOD_KEY = { submit: 'Enter', settings: ',', undo: 'Z', focusUrl: 'L' } as const;
+const ARIA_MOD_KEY = { submit: 'Enter', settings: ',', undo: 'Z', focusUrl: 'L', refresh: 'R' } as const;
 export type ModShortcut = keyof typeof ARIA_MOD_KEY;
 
 export function ariaShortcut(os: Os, s: ModShortcut): string {

@@ -205,6 +205,35 @@ test.describe('채널 바꾸기', () => {
     await expect(account(page)).toBeFocused();
   });
 
+  test('Alt+←는 바꾸기 전 채널로, Alt+→는 다시 바꾼 채널로 간다', async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    await switchTo(page, new RegExp(OTHER_NAME));
+    await expect(cards(page)).toHaveCount(12);
+    await nav(page, 'settings').click();
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(OTHER_NAME);
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('내 채널');
+    await expect(cards(page)).toHaveCount(30);
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect(cards(page)).toHaveCount(12);
+  });
+
+  test('F5는 새로고침 단추처럼 지금 채널을 다시 부르고, 설정에서는 아무 일도 없다', async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    const count = async () => (await app.args('list_channel_videos')).length;
+    const before = await count();
+    await page.keyboard.press('F5');
+    await expect.poll(count).toBe(before + 1);
+    await expect(cards(page)).toHaveCount(30);
+    await nav(page, 'settings').click();
+    await page.keyboard.press('F5');
+    await expect(page.getByRole('heading', { name: t('header.settings'), level: 1 })).toBeVisible();
+    expect(await count()).toBe(before + 1);
+  });
+
   test('앞 채널의 늦은 답은 지금 채널에 그려지지 않는다', async ({ app }) => {
     const { page } = app;
     await app.open({ ...base, channelHold: [MY_CHANNEL_ID] });

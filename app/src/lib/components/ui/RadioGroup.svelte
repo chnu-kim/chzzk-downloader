@@ -15,6 +15,8 @@
     tail?: Snippet<[Option]>;
     trailing?: Snippet<[Option]>;
     disabled?: boolean;
+    /** 위아래로 붙은 다른 줄의 라벨(차례대로). 칸이 둘 가운데 긴 쪽 너비를 잡아 두 줄의 점이 나란히 선다(inline) */
+    alongside?: ReadonlyArray<string>;
   };
 
   let {
@@ -28,6 +30,7 @@
     label,
     labelledby,
     disabled = false,
+    alongside,
   }: Props = $props();
 
   /**
@@ -49,7 +52,7 @@
 </script>
 
 <fieldset class={['radiogroup', variant === 'inline' && 'radiogroup-inline']} role="radiogroup" aria-label={label} aria-labelledby={labelledby}>
-  {#each options as option (option.id)}
+  {#each options as option, i (option.id)}
     <label class="choice">
       <input
         type="radio"
@@ -62,7 +65,7 @@
       />
       <span class="radio" aria-hidden="true"></span>
       <span class="choice-main">
-        <span class="choice-label">{option.label}{#if tail}<span class="choice-tail">{@render tail(option)}</span>{/if}</span>
+        <span class="choice-label" data-alongside={alongside?.[i]}>{option.label}{#if tail}<span class="choice-tail">{@render tail(option)}</span>{/if}</span>
         {#if trailing}<span class="choice-trailing">{@render trailing(option)}</span>{/if}
       </span>
       {#if option.description}<span class="choice-description">{option.description}</span>{/if}

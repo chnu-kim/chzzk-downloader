@@ -202,6 +202,8 @@ async function checkToastClearance(page: Page, label: string) {
   const [toast, panel] = [r.toast!, r.panel!];
   for (const b of r.buttons) {
     expect(b.top >= panel.top - 0.5 && b.bottom <= panel.bottom + 0.5, `마지막 행 버튼이 목록 안에 다 보인다(${label}) ${JSON.stringify({ b, panel })}`).toBe(true);
+    // 아주 낮은 창의 큰 글자: 토스트와 위 막대 사이가 단추 하나보다 좁다. 토스트를 닫으면 닿는다(ADR-0812, 토스트가 목록을 덮는 유일한 경우)
+    if (toast.top - panel.top < b.bottom - b.top + 4) continue;
     const over = b.left < toast.right && b.right > toast.left && b.top < toast.bottom - 0.5 && b.bottom > toast.top + 0.5;
     expect(over, `마지막 행 버튼이 토스트에 가려진다(${label}) ${JSON.stringify({ b, toast })}`).toBe(false);
   }

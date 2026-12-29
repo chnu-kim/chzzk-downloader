@@ -6,6 +6,7 @@ import { NO_ACTION_EXCEPTIONS } from '../src/lib/copy/errors';
 import { resolved, vodResolved } from '../src/test/fixtures';
 import { job } from '../src/test/jobFixtures';
 import { actionLabel, errorCopy, helpLinkLabel, t } from './copy';
+import { openPane } from './settings-nav';
 import { blocked, choose, enabled, go, playStart, status } from './download-window';
 import { expect, openDownload, test, type App } from './fixtures';
 
@@ -196,6 +197,7 @@ test('편집자 목록 실패: 목록 자리에 danger 알림 + [다시 시도],
   const { page } = app;
   await app.open({ auth: me, fail: { editors_list: appError('network') } });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'account');
   const notice = page.locator('.notice.tone-danger').filter({ hasText: t('editors.loadFailed') });
   await expect(notice).toBeVisible();
   await expect(notice.locator('svg.icon')).toHaveCount(1);
@@ -229,6 +231,7 @@ test('업데이트 확인 결과 넷: 아이콘·아이콘 색·글자색 --fg',
   const { page } = app;
   await app.open({ auth: me });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   const fg = await varColor(page, '--fg');
   const cases: [UpdateCheckDto, string, string][] = [
     [{ result: 'upToDate' }, t('settings.about.upToDate'), '--fg-muted'],

@@ -1,6 +1,7 @@
 // 앱 업데이트(worker.md §11.6, Phase 3b A4): 배너 B4·확인 대화상자·설정의 [업데이트 확인].
 import type { AuthStatusDto, UpdateInfoDto } from '../src/lib/bindings';
 import { t } from './copy';
+import { openPane } from './settings-nav';
 import { expect, test } from './fixtures';
 
 const signedIn: AuthStatusDto = {
@@ -30,6 +31,7 @@ test('배너와 [×], 설정의 확인', async ({ app }) => {
   await expect(banner).toHaveCount(0);
 
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await page.getByRole('button', { name: t('settings.about.checkUpdate') }).click();
   await expect(page.getByText(t('settings.about.upToDate'))).toBeVisible();
   expect(await app.cmds()).toContain('update_check');

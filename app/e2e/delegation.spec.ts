@@ -2,6 +2,7 @@
 import type { AppError, AuthStatusDto, EditorsDto } from '../src/lib/bindings';
 import { liveResolved, resolved } from '../src/test/fixtures';
 import { COPIED_LABEL_MS, TOAST_MS, dayText, errorCopy, helpLinkLabel, t } from './copy';
+import { openPane } from './settings-nav';
 import { dialogOf } from './download-window';
 import { expect, openDownload, test } from './fixtures';
 
@@ -49,7 +50,10 @@ const notOwnCopy = (delegatedCount = 0) =>
   errorCopy({ code: 'notOwnContent', message: '', stage: null, resumable: false, payload: null }, { place: 'resolve', channelName: '맡긴 채널', myChannel: '내 채널', delegatedCount });
 
 
-const openSettings = (page: import('@playwright/test').Page) => page.getByRole('button', { name: t('header.settings') }).click();
+const openSettings = async (page: import('@playwright/test').Page) => {
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'account');
+};
 const cmdCount = async (app: { cmds(): Promise<string[]> }, cmd: string) => (await app.cmds()).filter((c) => c === cmd).length;
 
 test('D1 맡은 채널 영상은 경고 없이 메타 조각만 보이고 받는다', async ({ app }) => {

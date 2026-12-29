@@ -1,7 +1,9 @@
 // 설정(S2), 글자 크기·모양, 비활성 창, 닫기 가드(D1).
+import type { Locator } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
 import { resolved } from '../src/test/fixtures';
 import { actionLabel, errorCopy, revealLabel, t } from './copy';
+import { openPane, paneTab } from './settings-nav';
 import { expect, openDownload, test } from './fixtures';
 import { cancelOf, expectName, windowOf } from './window';
 import { pick } from './select';
@@ -36,6 +38,7 @@ test('설정: 값을 바꾸면 바로 저장하고, 쿠키는 저장 뒤 다시 
     { patch: { autoResumeInterrupted: true } },
   ]);
 
+  await openPane(page, 'account');
   // 계정 절의 네이버 로그인 정보 펼침 행(DC-74): 접힌 동안은 쿠키 입력이 DOM에 없다. 가짜 값이다(실제 쿠키 모양이 아니다)
   // 펼침 행은 네이티브 <details>라 머리줄이 <summary>다(role=button이 아니다)
   await expect(page.getByLabel('NID_AUT', { exact: true })).toHaveCount(0);
@@ -133,6 +136,7 @@ test('글자 크기를 바꾸면 바로 적용·저장하고, 다시 열어도 �
   const html = page.locator('html');
   await expect(html).not.toHaveAttribute('data-text-scale', /.+/);
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'view');
   const group = page.getByRole('radiogroup', { name: t('settings.textScale') });
   await expect(group.getByRole('radio', { name: t('settings.textScale.default') })).toBeChecked();
   await group.locator('label.choice').filter({ hasText: t('settings.textScale.xLarge') }).click();
@@ -162,6 +166,7 @@ for (const os of ['macos', 'windows', 'linux'] as const) test(`${os}: 모양을 
   const { page } = app;
   await app.open({ platform: os });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'view');
   const group = page.getByRole('radiogroup', { name: t('settings.theme') });
   await group.locator('label.choice').filter({ hasText: t('settings.theme.dark') }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -178,10 +183,12 @@ for (const os of ['macos', 'windows'] as const) {
     const { page } = app;
     await app.open({ platform: os });
     await page.getByRole('button', { name: t('header.settings') }).click();
-    await expect(page.getByText(t('settings.textScale'), { exact: true })).toBeVisible();
-    await expect(page.getByText(t('settings.theme'), { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: revealLabel(os), exact: true })).toBeVisible();
     await app.axe(`설정 ${os}`);
+    await openPane(page, 'view');
+    await expect(page.getByText(t('settings.textScale'), { exact: true })).toBeVisible();
+    await expect(page.getByText(t('settings.theme'), { exact: true })).toBeVisible();
+    await app.axe(`설정 보기 ${os}`);
   });
 }
 
@@ -189,9 +196,12 @@ test('로그인한 빌드의 설정: 계정 행의 [로그아웃…]은 확인(D
   const { page } = app;
   await app.open({ auth: signedIn });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'account');
   await expect(page.getByRole('region', { name: t('settings.account') }).getByText(signedIn.channelName!, { exact: true })).toBeVisible();
+  await openPane(page, 'about');
   await page.getByRole('link', { name: t('auth.privacy') }).click();
   await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'privacy' }]);
+  await openPane(page, 'account');
 
   await page.getByRole('main').getByRole('button', { name: t('account.logout') }).click();
   const dialog = page.getByRole('alertdialog', { name: t('dialog.logout.title') });
@@ -306,6 +316,7 @@ test('예전 설정 알림: 설정에서 폴더를 골라 가져오면 홈으로
   });
   await expect(page.locator('.legacy-notice')).toHaveCount(1);
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await page.getByRole('button', { name: t('settings.legacy.pick') }).click();
   await expect(page.locator('.notice-toast')).toContainText(t('legacy.done'));
   await expect.poll(() => app.args('import_legacy')).toEqual([{ dir: '/e2e/legacy-picked' }]);
@@ -375,6 +386,7 @@ test('정보 절 링크: Enter·클릭이 열기 command를 한 번씩 부르고
   const { page } = app;
   await app.open({ auth: signedIn });
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   const href = page.url();
   const licenses = page.getByRole('link', { name: t('settings.about.licenses') });
   await expect(licenses).toHaveAttribute('tabindex', '0');
@@ -395,6 +407,7 @@ test('로그인 기능이 없는 빌드에는 처리방침·라이선스 링크�
   const { page } = app;
   await app.open({});
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   await expect(page.getByRole('link', { name: t('common.openConfigFolder') })).toBeVisible();
   await expect(page.getByRole('link', { name: t('auth.privacy') })).toHaveCount(0);
   await expect(page.getByRole('link', { name: t('settings.about.licenses') })).toHaveCount(0);
@@ -408,6 +421,7 @@ test('아주 크게 320: 설정 행 조작 칸 단추는 그룹 상자 안에 �
   await app.open({ auth: signedIn });
   await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'about');
   const copy = page.getByRole('button', { name: t('action.copyReport') });
   await copy.scrollIntoViewIfNeeded();
   await page.evaluate(() => document.fonts.ready);
@@ -480,6 +494,7 @@ test('개정 17: 720×520에서 [저장]이 두 값을 모두 넣으라고 하�
   await page.setViewportSize({ width: 720, height: 520 });
   await app.open();
   await page.getByRole('button', { name: t('header.settings') }).click();
+  await openPane(page, 'account');
   const row = page.locator('details', { has: page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }) });
   await row.locator('> summary').click();
   await page.getByLabel('NID_AUT', { exact: true }).fill('e2e');
@@ -507,17 +522,21 @@ test('T48.5 저장 안 한 파일 이름 규칙·쿠키 입력은 설정을 떠�
   const row = page.locator('[data-template-row]');
   await settingsBtn.click();
   await template.fill('{date}_{channel}_{title}');
+  await openPane(page, 'account');
   await page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
   await page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
   for (let i = 0; i < 5; i++) {
     await page.getByRole('button', { name: t('header.back') }).click();
     await expect(page.getByLabel(t('url.label'))).toBeVisible();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    // 보던 묶음으로 돌아온다
     await settingsBtn.click();
+    await expect(page.getByLabel('NID_AUT', { exact: true })).toHaveValue('합성값');
+    await openPane(page, 'download');
     await expect(template).toHaveValue('{date}_{channel}_{title}');
     await expect(row.getByRole('button', { name: t('common.save'), exact: true })).toBeVisible();
     await expect(row.getByText(t('settings.unsaved'), { exact: true })).toBeVisible();
-    await expect(page.getByLabel('NID_AUT', { exact: true })).toHaveValue('합성값');
+    await openPane(page, 'account');
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
   }
   expect(await app.args('update_settings')).toEqual([]);
@@ -552,4 +571,60 @@ test('T87.11 받기 그룹 마지막 행의 저장 실패 Notice는 윗변이 �
   expect(y).toBeGreaterThanOrEqual(0);
   expect(y).toBeLessThan(768);
   await expect(page.getByRole('switch', { name: t('settings.embedMetadata') })).toBeFocused();
+});
+
+// ADR-0814: 왼쪽 목록
+test('왼쪽 목록: 고른 묶음만 보이고, 화살표로 바뀌며, 홈에 다녀와도 남고 새로고침하면 처음으로 돌아간다', async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: signedIn });
+  const shown = () => page.locator('[data-settings-pane]').evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).map((e) => e.getAttribute('data-settings-pane')));
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await expect(paneTab(page, 'download')).toBeFocused();
+  expect(await shown()).toEqual(['download']);
+  for (const pane of ['notifications', 'view', 'account', 'about'] as const) {
+    await page.keyboard.press('ArrowDown');
+    await expect(paneTab(page, pane)).toBeFocused();
+    expect(await shown()).toEqual([pane]);
+    await app.axe(`설정 ${pane}`);
+  }
+  await page.keyboard.press('ArrowUp');
+  expect(await shown()).toEqual(['account']);
+  await page.getByRole('button', { name: t('header.back') }).click();
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await expect(paneTab(page, 'account')).toBeFocused();
+  expect(await shown()).toEqual(['account']);
+  await page.reload();
+  await page.waitForFunction(() => window.__e2e?.subscribed() === true);
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  expect(await shown()).toEqual(['download']);
+});
+
+for (const [width, height, textScale] of [[960, 700, 'default'], [720, 520, 'default'], [960, 700, 'x-large']] as const)
+  test(`왼쪽 목록: 첫 이름의 윗선이 상자 윗선과 같다(${width}×${height} ${textScale})`, async ({ app }) => {
+    const { page } = app;
+    await page.setViewportSize({ width, height });
+    await app.open({ auth: signedIn, settings: { textScale } });
+    await page.getByRole('button', { name: t('header.settings') }).click();
+    const top = async (l: Locator) => (await l.boundingBox())!.y;
+    for (const pane of ['download', 'notifications', 'view', 'account', 'about'] as const) {
+      await openPane(page, pane);
+      const box = page.locator(`[data-settings-pane="${pane}"] .surface-group`).first();
+      expect(Math.abs((await top(paneTab(page, 'download'))) - (await top(box)))).toBeLessThanOrEqual(1);
+    }
+  });
+
+test('왼쪽 목록: 폭 720에서는 좁아지고, 640 이하에서는 목록이 위에 가로로 놓여 내용이 전체 폭을 쓴다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 720, height: 520 });
+  await app.open({ auth: signedIn });
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const list = page.locator('.settings-nav');
+  const group = page.locator('[data-settings-pane="download"] .surface-group').first();
+  expect((await box(list)).width).toBe(136);
+  await page.setViewportSize({ width: 480, height: 640 });
+  const [n, g] = [await box(list), await box(group)];
+  expect(n.y + n.height).toBeLessThanOrEqual(g.y);
+  expect(g.width).toBeGreaterThan(400);
+  expect((await box(paneTab(page, 'notifications'))).y).toBe((await box(paneTab(page, 'download'))).y);
 });

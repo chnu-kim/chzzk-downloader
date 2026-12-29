@@ -5,7 +5,7 @@ import { platform } from './platform.svelte';
 export type View = 'home' | 'files' | 'settings';
 
 /** 설정 화면의 묶음(왼쪽 목록 차례, ADR-0814) */
-export const SETTINGS_PANES = ['storage', 'download', 'notifications', 'view', 'account', 'legacy', 'about'] as const;
+export const SETTINGS_PANES = ['download', 'notifications', 'view', 'account', 'about'] as const;
 export type SettingsPane = (typeof SETTINGS_PANES)[number];
 
 /** URL 입력줄이 단축키에 내놓는 동작(Mod+L, 입력칸 밖 Mod+V). */
@@ -21,7 +21,7 @@ export type EscapeHandler = () => boolean;
 export class UiStore {
   view: View = $state('home');
   /** 설정에서 보고 있는 묶음. 설정을 나갔다 와도 남고 앱을 끄면 처음으로 돌아간다. 목표 절로 들어가면 그 절의 묶음이 된다 */
-  settingsPane: SettingsPane = $state('storage');
+  settingsPane: SettingsPane = $state('download');
   urlTarget: UrlTarget | null = null;
   /** 지금 화면의 찾기 칸(Mod+F). 홈·내 파일의 칸이 붙을 때 등록하고 떨어질 때 지운다 */
   searchTarget: { focus(): void } | null = null;

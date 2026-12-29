@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
 import { t } from './copy';
+import { openPane } from './settings-nav';
 import { expect, test } from './fixtures';
 
 const signedIn: AuthStatusDto = {
@@ -29,6 +30,7 @@ const block = (p: Page) => p.locator('pre.report-block');
 async function openSettings(p: Page) {
   await p.getByRole('button', { name: t('header.settings') }).click();
   await expect(p.getByRole('heading', { name: t('header.settings'), level: 1 })).toBeVisible();
+  await openPane(p, 'about');
 }
 
 test('복사할 내용: 펼침 → 복사 → 홈 왕복 → 새로고침 → 접힘, 펼침에 command 0, 저장 계열 command 0', async ({ app }) => {

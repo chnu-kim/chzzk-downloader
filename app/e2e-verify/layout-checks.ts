@@ -2758,7 +2758,9 @@ export function installHelpers2(): void {
     let n = 0;
     const titles: string[] = [];
     let accountGroup: Element | null = null;
-    for (const sec of root.children) {
+    // 절은 왼쪽 목록의 묶음(ADR-0814) 바로 아래에 있다
+    const inPanes = root.querySelectorAll('[data-settings-pane] > *');
+    for (const sec of inPanes.length ? inPanes : root.children) {
       // 화면 머리의 저장 오류 Notice는 절이 아니다
       if (sec.matches('.notice')) continue;
       n++;

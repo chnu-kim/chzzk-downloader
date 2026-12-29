@@ -460,8 +460,9 @@
 }
 
 /* ---------- 설정: 왼쪽 목록 + 고른 묶음(ADR-0814) ---------- */
+/* 화면 파일의 규칙과 우선순위가 같으면 빌드가 묶는 순서에 따라 진다: [data-settings-root]로 한 단계 높인다 */
 @media (max-width: 800px) {
-  .settings > .settings-body {
+  .settings[data-settings-root] > .settings-body {
     /* 136 */
     grid-template-columns: 8.5rem minmax(0, 1fr);
     gap: var(--space-20);
@@ -469,13 +470,14 @@
 }
 /* 좁은 창: 목록을 위에 가로로 감는다 */
 @media (max-width: 640px) {
-  .settings > .settings-body {
+  .settings[data-settings-root] > .settings-body {
     grid-template-columns: minmax(0, 1fr);
   }
-  .settings > .settings-body > .settings-nav {
+  .settings[data-settings-root] > .settings-body > .settings-nav {
     position: static;
+    margin-top: 0;
   }
-  .tabs.tabs-side {
+  .settings[data-settings-root] .tabs.tabs-side {
     flex-flow: row wrap;
   }
 }

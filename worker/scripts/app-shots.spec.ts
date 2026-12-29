@@ -205,6 +205,7 @@ const EDITORS: Screen = {
   },
   drive: async (app) => {
     await app.page.getByRole('button', { name: '설정', exact: true }).click();
+    await app.page.getByRole('tab', { name: '계정', exact: true }).click();
     // 편집자 묶음의 첫 행이 창 위쪽(고정 머리줄 아래)에 오게 한다
     await app.page.getByRole('button', { name: '초대 주소 만들기' }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
   },

@@ -74,12 +74,13 @@
     border-block-end-color: var(--accent);
     color: var(--fg);
   }
-  /* 왼쪽 목록: 고른 것은 옅은 파란 면(Chips와 같은 색 짝) */
+  /* 왼쪽 목록: 고른 것은 옅은 파란 면(Chips와 같은 색 짝) + 왼쪽 막대(색만으로 알리지 않는다, WCAG 1.4.1. 가로 탭의 아래 줄과 같은 뜻) */
   .tabs-side {
     flex-flow: column nowrap;
     gap: var(--space-2);
   }
   .tabs-side .tab {
+    position: relative;
     min-height: var(--control-h);
     padding: 0 var(--space-12);
     border: 1px solid transparent;
@@ -102,7 +103,17 @@
     color: var(--accent-ink);
     font-weight: var(--weight-strong);
   }
+  .tabs-side .tab[aria-selected='true']::before {
+    content: '';
+    position: absolute;
+    inset-block: var(--space-6);
+    inset-inline-start: 0;
+    border-inline-start: 2px solid var(--accent);
+  }
   @media (forced-colors: active) {
+    .tabs-side .tab[aria-selected='true']::before {
+      border-color: Highlight;
+    }
     .tabs-side .tab[aria-selected='true'] {
       border-color: Highlight;
       outline: 1px solid Highlight;

@@ -7,6 +7,7 @@ import { channelClips, channelVideo, channelVideos } from '../src/test/channelFi
 import { finishedSet, job, jobStateSet, liveProg, MY_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { formatClock } from '../src/lib/format/duration';
 import { CHECK_DEBOUNCE_MS, revealLabel, t, tRegex, type CopyKey } from './copy';
+import { openPane } from './settings-nav';
 import { expect, openDownload, openJobs, pickMenu, type App } from './fixtures';
 import type { ChannelScenario, Scenario } from './mock/backend';
 import { jobRowName } from '../src/test/jobRow';
@@ -770,6 +771,18 @@ export const SCREENS: Screen[] = [
       only: ['라이트 720', '다크 960'],
     }),
   ),
+  ...(['view', 'notifications'] as const).map(
+    (pane): Screen => ({
+      id: `설정(${pane})`,
+      slug: `settings-${pane}`,
+      scenario: () => ({ auth: SIGNED_IN }),
+      drive: async (app) => {
+        await open(app.page, t('header.settings')).click();
+        await openPane(app.page, pane);
+      },
+      ready: (p) => p.locator(`[data-settings-pane="${pane}"]`),
+    }),
+  ),
   {
     id: '설정(편집자)',
     slug: 'settings-editors',
@@ -788,6 +801,7 @@ export const SCREENS: Screen[] = [
     }),
     drive: async (app) => {
       await open(app.page, t('header.settings')).click();
+      await openPane(app.page, 'account');
       await open(app.page, t('editors.invite.make')).click();
     },
     ready: (p) => p.getByRole('textbox', { name: t('editors.invite.label') }),
@@ -816,6 +830,7 @@ export const SCREENS: Screen[] = [
     scenario: (_env, now) => ({}),
     drive: async (app) => {
       await open(app.page, t('header.settings')).click();
+      await openPane(app.page, 'account');
       await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
     },
     ready: (p) => p.getByLabel('NID_AUT', { exact: true }),
@@ -828,6 +843,7 @@ export const SCREENS: Screen[] = [
     scenario: (_env, now) => ({ auth: SIGNED_IN }),
     drive: async (app) => {
       await open(app.page, t('header.settings')).click();
+      await openPane(app.page, 'about');
     },
     ready: (p) => p.locator('summary', { hasText: t('about.preview.title') }),
     settle: settleAbout,
@@ -838,6 +854,7 @@ export const SCREENS: Screen[] = [
     scenario: (_env, now) => ({ auth: SIGNED_IN }),
     drive: async (app) => {
       await open(app.page, t('header.settings')).click();
+      await openPane(app.page, 'about');
       await app.page.locator('summary', { hasText: t('about.preview.title') }).click();
     },
     ready: (p) => p.locator('pre.report-block'),

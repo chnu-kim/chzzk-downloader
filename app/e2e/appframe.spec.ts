@@ -30,7 +30,8 @@ const accountBtn = (p: Page) => p.locator('header [data-account-button]');
 const gear = (p: Page) => p.getByRole('banner').getByRole('button', { name: t('header.settings') });
 const settingsH1 = (p: Page) => p.getByRole('heading', { name: t('header.settings'), level: 1 });
 /** 설정 뷰 첫 조작 요소(목표 절 없는 진입의 포커스 대상, DC-07 ②) */
-const firstSettingsControl = (p: Page) => p.locator('[data-settings-root]').getByRole('button', { name: t('folder.change') });
+/** 설정에 들어왔을 때 초점이 가는 곳: 왼쪽 목록에서 고른 이름(ADR-0814) */
+const firstSettingsControl = (p: Page) => p.locator('[data-settings-root]').getByRole('tab', { selected: true });
 
 test('왕복: 홈 → 계정 메뉴 열기·Esc로 닫기(설정으로 가지 않음) → 새로고침 뒤에도 계정 단추(app.md 구현 중 변경 960)', async ({ app }) => {
   const { page } = app;
@@ -117,14 +118,14 @@ test('목표 절 없는 설정 진입(⚙ 클릭·⚙ Enter·Mod+,·macOS 설정
   await expect(firstSettingsControl(page)).toBeFocused();
 });
 
-test('설정을 아직 못 읽어 첫 조작 요소가 꺼져 있으면 툴바 h1, 뒤에 켜져도 2초 동안 옮기지 않는다(T07.1)', async ({ app }) => {
+test('설정을 아직 못 읽었어도 초점은 고른 묶음 이름에 있고, 읽은 뒤 2초 동안 옮기지 않는다(T07.1)', async ({ app }) => {
   const { page } = app;
   await installHook(page, { hold: ['get_settings'] });
   await app.open({ auth: base });
   await gear(page).click();
-  await expect(settingsH1(page)).toBeFocused();
+  await expect(firstSettingsControl(page)).toBeFocused();
   await page.evaluate(() => (window as unknown as { __cap: { release(x: string): void } }).__cap.release('get_settings'));
-  await expect(firstSettingsControl(page)).toBeEnabled();
+  await expect(page.locator('[data-settings-root]').getByRole('button', { name: t('folder.change') })).toBeEnabled();
   const seen = await page.evaluate(
     () =>
       new Promise<string[]>((done) => {
@@ -132,14 +133,14 @@ test('설정을 아직 못 읽어 첫 조작 요소가 꺼져 있으면 툴바 h
         const t0 = performance.now();
         const step = () => {
           const a = document.activeElement;
-          out.add(a?.tagName === 'H1' ? 'h1' : (a?.tagName ?? 'none'));
+          out.add(a?.getAttribute('role') ?? a?.tagName ?? 'none');
           if (performance.now() - t0 < 2000) requestAnimationFrame(step);
           else done([...out]);
         };
         requestAnimationFrame(step);
       }),
   );
-  expect(seen).toEqual(['h1']);
+  expect(seen).toEqual(['tab']);
 });
 
 test('목표 절 진입: …에 관하여 → 정보 절 h2, 쿠키가 필요한 실패 → 쿠키 절. 둘 다 [변경…]으로 가지 않는다(T07.2)', async ({ app }) => {

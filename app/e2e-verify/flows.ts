@@ -88,12 +88,12 @@ const restore: Flow = {
       const bar = document.querySelector('.urlbar');
       return !!bar && getComputedStyle(bar).position === 'sticky';
     });
-    // 설정 열기(⚙): 맨 위, 포커스 = 첫 조작 요소(꺼져 있으면 툴바 h1)
+    // 설정 열기(⚙): 맨 위, 포커스 = 고른 묶음 이름(꺼져 있으면 툴바 h1)
     const n1 = await lostFrames(page, () => gear(page).click());
     out.push(...lost('⚙ → 설정', n1));
     const want = await page.evaluate(() => {
       const root = document.querySelector('[data-settings-root]');
-      const first = root?.querySelector<HTMLElement>('a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])');
+      const first = root?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
       const el = first && !first.matches(':disabled') ? first : document.querySelector('[data-view-heading]');
       return el ? window.__vf.sel(el) : null;
     });

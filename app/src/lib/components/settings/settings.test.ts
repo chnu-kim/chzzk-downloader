@@ -113,7 +113,7 @@ beforeEach(() => {
   ui.openCookieSection = false;
   ui.cookieFocus = 'input';
   ui.logoutConfirm = false;
-  ui.settingsPane = 'storage';
+  ui.settingsPane = 'download';
   auth.reset();
   platform.set('macos');
   document.documentElement.removeAttribute('data-text-scale');
@@ -455,6 +455,7 @@ describe('설정: 보기·계정·정보', () => {
     settings.dto = { ...base, ...saved };
     vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings', { payload: { type: 'path', path: '/c/settings.json' } }));
     const user = userEvent.setup();
+    ui.settingsPane = 'view';
     render(SettingsView);
     await user.click(screen.getByRole('radio', { name: t(pick) }));
     await screen.findByRole('alert');
@@ -1674,14 +1675,17 @@ describe('왼쪽 목록(ADR-0814)', () => {
   const tab = (name: string) => screen.getByRole('tab', { name });
   const shown = () => [...document.querySelectorAll<HTMLElement>('[data-settings-pane]:not(.pane-off)')].map((e) => e.dataset.settingsPane);
 
-  it('일곱 묶음이 제목과 같은 이름으로 놓이고 고른 하나만 보인다', async () => {
+  it('다섯 묶음이 차례대로 놓이고 고른 하나만 보인다. 저장 위치는 다운로드에, 예전 설정은 정보에 있다', async () => {
     const user = userEvent.setup();
     render(SettingsView);
     const list = screen.getByRole('tablist', { name: t('header.settings') });
     expect(list).toHaveAttribute('aria-orientation', 'vertical');
     const names = within(list).getAllByRole('tab').map((e) => e.textContent?.trim());
-    expect(names).toEqual([...document.querySelectorAll('[data-settings-pane] h2')].map((e) => e.textContent?.trim()));
-    expect(shown()).toEqual(['storage']);
+    expect(names).toEqual([t('card.download'), t('settings.notifications'), t('settings.view'), t('settings.account'), t('settings.about.title')]);
+    const heads = (id: string) => [...document.querySelectorAll(`[data-settings-pane="${id}"] h2`)].map((e) => e.textContent?.trim());
+    expect(heads('download')).toEqual([t('settings.storage'), t('card.download')]);
+    expect(heads('about')).toEqual([t('settings.about.title'), t('settings.legacy.title')]);
+    expect(shown()).toEqual(['download']);
     await user.click(tab(t('settings.view')));
     expect(shown()).toEqual(['view']);
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tab(t('settings.view')).id);
@@ -1726,14 +1730,36 @@ describe('왼쪽 목록(ADR-0814)', () => {
     await user.click(tab(t('card.download')));
     expect(screen.getByRole('textbox', { name: t('settings.fileNameTemplate') })).toHaveValue('{foo}');
   });
+
+  it('저장이 끝나기 전에 다른 묶음으로 옮긴 뒤 실패하면 맨 위에도 알린다. 보고 있던 묶음이면 행 아래 하나뿐이다', async () => {
+    const user = userEvent.setup();
+    ui.view = 'settings';
+    render(SettingsView);
+    const above = () => screen.queryAllByRole('alert').filter((e) => !e.closest('[data-settings-pane]'));
+    let fail: (e: unknown) => void = () => {};
+    vi.mocked(api.updateSettings).mockImplementationOnce(() => new Promise((_, no) => (fail = no)));
+    await user.click(screen.getByRole('switch', { name: t('settings.keepAwake') }));
+    await user.click(tab(t('settings.view')));
+    fail({ code: 'settings', message: '합성 실패' });
+    await waitFor(() => expect(above()).toHaveLength(1));
+    // 다음 저장이 되면 사라진다
+    await user.click(tab(t('card.download')));
+    await user.click(screen.getByRole('switch', { name: t('settings.keepAwake') }));
+    await waitFor(() => expect(above()).toHaveLength(0));
+    vi.mocked(api.updateSettings).mockRejectedValueOnce({ code: 'settings', message: '합성 실패' });
+    await user.click(screen.getByRole('switch', { name: t('settings.keepAwake') }));
+    await waitFor(() => expect(settings.rowFailure?.row).toBe('keepAwake'));
+    expect(above()).toHaveLength(0);
+  });
 });
 
 describe('설정 구조(DC-74)', () => {
-  const ORDER = () => [t('settings.storage'), t('card.download'), t('settings.notifications'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')];
+  const ORDER = () => [t('settings.storage'), t('card.download'), t('settings.notifications'), t('settings.view'), t('settings.account'), t('settings.about.title'), t('settings.legacy.title')];
 
   function shape() {
     const root = document.querySelector('[data-settings-root]')!;
-    const sections = [...root.querySelectorAll('[data-settings-pane]')];
+    const sections = [...root.querySelectorAll('[data-settings-pane] > .settings-section')];
+    expect(root.querySelectorAll('.settings-section')).toHaveLength(sections.length);
     const titles = sections.map((sec) => {
       const h2s = sec.querySelectorAll('h2');
       expect(h2s, sec.outerHTML.slice(0, 120)).toHaveLength(1);
@@ -1752,7 +1778,7 @@ describe('설정 구조(DC-74)', () => {
 
   const DISABLED: AuthStatusDto = { ...signedIn, state: 'disabled', channelId: null, channelName: null, verifiedAt: null };
 
-  it('disabled(로그인 기능 꺼짐): 절 여섯이 순서대로, 계정 절은 h2 + 네이버 로그인 정보 행 하나', () => {
+  it('disabled(로그인 기능 꺼짐): 절이 모두 순서대로, 계정 절은 h2 + 네이버 로그인 정보 행 하나', () => {
     auth.apply(DISABLED);
     expect(auth.signedIn).toBe(false);
     render(SettingsView);

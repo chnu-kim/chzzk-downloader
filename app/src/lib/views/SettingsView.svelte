@@ -1,7 +1,6 @@
 <script lang="ts">
-  // 설정(patterns.md §14.4): 저장 위치 · 받기 · 알림 · 보기 · 계정 · 이전 버전 · 정보(UI 개편 DC-74: 한 칼럼, 절마다 h2 + 그 h2로
-  // aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 없음. 네이버 로그인 정보는 계정 절의 마지막 펼침 행이다).
-  // 알림(f4)은 받기와 보기 사이, f6·f7이 새 절을 만들면 받기와 알림 사이에 둔다.
+  // 설정(patterns.md §14.4): 묶음 다섯 = 다운로드(저장 위치 + 다운로드) · 알림 · 보기 · 계정 · 정보(정보 + 예전 설정). 절마다 h2 + 그 h2로
+  // aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 없음(DC-74). 네이버 로그인 정보는 계정 절의 마지막 펼침 행이다).
   // 왼쪽 목록에서 고른 묶음 하나만 보인다(ADR-0814). 나머지 묶음도 붙인 채 숨긴다: 치던 글·펼침·저장 실패 안내가 묶음을 옮겨도 남는다.
   // 열(폭·좌우 여백)은 App의 PageContainer가 소유한다. 이 뷰는 구역을 세로로 쌓기만 한다.
   // 즉시 저장 방식이다. 컨트롤은 저장된 값(`settings.dto`)을 읽기만 하고 바꾸면 패치를 보낸다. 저장이 실패하면
@@ -44,7 +43,9 @@
 
   /** 이 화면의 저장 오류(설정 파일 문제는 그 행 아래 SaveFailedNotice가 띄운다, DC-87) */
   let error = $state<AppError | null>(null);
-  const errCopy = $derived(error && error.code !== 'settings' ? errorCopy(error, { place: 'other' }) : null);
+  /** 저장 결과를 기다리는 사이 다른 묶음으로 옮겨, 행 아래 안내가 안 보이는 쪽에 뜬 실패. 이때만 맨 위에도 알린다(ADR-0814) */
+  let unseen = $state(false);
+  const errCopy = $derived(error && (unseen || error.code !== 'settings') ? errorCopy(error, { place: 'other' }) : null);
 
   const dto = $derived(settings.dto);
   // 속도 프리셋은 OS 진법의 MB다(Windows 1024, 그 밖 1000). 저장된 값이 프리셋에 없으면 그 값을 한 칸 더해 보인다.
@@ -67,14 +68,12 @@
   /** 알림 절 두 스위치가 함께 쓰는 도움말 줄의 id(DC-F4.6) */
   const uid = $props.id();
 
-  // 이름은 각 묶음의 제목과 같은 글이다
+  // 이름은 그 묶음에 있는 같은 이름의 절 제목과 같은 글이다
   const PANE_TITLE = {
-    storage: 'settings.storage',
     download: 'card.download',
     notifications: 'settings.notifications',
     view: 'settings.view',
     account: 'settings.account',
-    legacy: 'settings.legacy.title',
     about: 'settings.about.title',
   } as const satisfies Record<SettingsPane, CopyKey>;
   const panes = SETTINGS_PANES.map((id) => ({ id, label: t(PANE_TITLE[id]) }));
@@ -101,7 +100,8 @@
    */
   async function save(row: string, p: SettingsPatch) {
     const err = await settings.patch(p, { row });
-    error = err && err.code !== 'settings' ? err : null;
+    unseen = !!err && !!rootEl?.querySelector(`[data-save-row="${CSS.escape(row)}"]`)?.closest('.pane-off');
+    error = err && (unseen || err.code !== 'settings') ? err : null;
     if (err) await refocusRow(row);
   }
 
@@ -176,18 +176,16 @@
       <Tabs variant="side" label={t('header.settings')} tabs={panes} value={ui.settingsPane} onchange={choosePane} controls={panelId} />
     </div>
     <div class="settings-panel" id={panelId} role="tabpanel" aria-labelledby="{panelId}-tab-{ui.settingsPane}">
-      {@render pane('storage', storage)}
       {@render pane('download', download)}
       {@render pane('notifications', notifications)}
       {@render pane('view', viewPane)}
       {@render pane('account', account)}
-      {@render pane('legacy', legacy)}
       {@render pane('about', about)}
     </div>
   </div>
 </div>
 
-{#snippet storage()}
+{#snippet download()}
   <SettingsSection title={t('settings.storage')} {busy}>
     <SettingsRow data-save-row="defaultFolder" label={t('settings.defaultFolder')}>
       {#snippet control({ labelId })}
@@ -227,9 +225,6 @@
     {/key}
   </SettingsSection>
 
-{/snippet}
-
-{#snippet download()}
   <SettingsSection title={t('card.download')} {busy}>
     {#key settings.revision}
       <SettingsRow data-save-row="parallel" label={t('settings.parallel')} help={t('settings.parallel.help')}>
@@ -451,8 +446,10 @@
 
 {#snippet viewPane()}<ViewSection {save} {busy} />{/snippet}
 {#snippet account()}<AccountSection />{/snippet}
-{#snippet legacy()}<LegacySection />{/snippet}
-{#snippet about()}<AboutSection onerror={(e) => (error = e)} />{/snippet}
+{#snippet about()}
+  <AboutSection onerror={(e) => (error = e)} />
+  <LegacySection />
+{/snippet}
 
 {#snippet errorDetails()}<ErrorDetails detail={errCopy?.detail ?? ''} />{/snippet}
 
@@ -473,9 +470,17 @@
   .settings-nav {
     position: sticky;
     top: var(--space-16);
+    /* 첫 이름의 윗선 = 오른쪽 첫 그룹 상자의 윗선(제목 한 줄 + 제목 아래 여백만큼 내린다) */
+    margin-top: calc(var(--leading-title) + var(--space-8));
   }
   .settings-panel {
     min-width: 0;
+  }
+  /* 한 묶음에 절이 둘일 수 있다(저장 위치 + 다운로드, 정보 + 예전 설정) */
+  .pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-24);
   }
   .pane-off {
     display: none;

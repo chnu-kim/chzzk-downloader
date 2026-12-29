@@ -770,12 +770,13 @@ Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(
 
 ### 2.37 Tabs (`ui/Tabs.svelte`, ADR-0805)
 
-`label`(묶음 이름) · `tabs: { id, label }[]` · `value` · `onchange(id)` · `controls`(탭 판의 id).
+`label`(묶음 이름) · `tabs: { id, label }[]` · `value` · `onchange(id)` · `controls`(탭 판의 id) · `variant: 'line' | 'side'`(기본 `line`).
 
 - W3C 탭: `tablist` > `tab`, 고른 탭만 Tab 순서에 있고 ←→·Home·End가 옮기면서 고른다(판이 이미 준비돼 있다). 탭의 id는 `{controls}-tab-{id}`이고 판이 `role="tabpanel" aria-labelledby`로 잇는다.
 - 고른 탭: 굵기 + 아래 줄(`--accent`) + `aria-selected`. 글자만 쓴다(아이콘 없음). forced: 줄이 Highlight.
 - 글자 키는 단축키가 아니다. IME 조합 중인 키는 보지 않는다(`isImeKey`).
 - 위에 붙은 줄 안에서 화살표로 옮길 때는 초점이 목록을 스크롤하지 않는다(`roving.ts`의 `focusStop`, Chips도 같다): 탭마다 보던 자리를 지킨다.
+- `side`(설정의 왼쪽 목록, ADR-0814): 이름을 세로로 쌓고 ↑↓로 옮긴다(`aria-orientation="vertical"`). 고른 이름은 옅은 파란 면 + 왼쪽 막대(`--accent`) + 굵기. forced: 막대가 Highlight. 아이콘은 없다.
 
 Worker: 없음(페이지는 링크로 나눈다).
 

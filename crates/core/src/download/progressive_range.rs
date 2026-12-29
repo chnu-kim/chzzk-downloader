@@ -445,6 +445,22 @@ mod tests {
         );
     }
 
+    /// 색인이 파일의 끝이어도 되고, 본문이 빈 상자(크기 8)는 건너뛴다.
+    #[test]
+    fn locate_accepts_edges() {
+        let all = [bx(b"ftyp", b"isom"), bx(b"free", b""), bx(b"moov", b"abc")].concat();
+        let len = all.len() as u64;
+        assert_eq!(locate(&all[..28], len).unwrap(), Located::Need(len));
+        assert!(rejected(&all[..28], len - 1));
+        assert_eq!(
+            locate(&all, len).unwrap(),
+            Located::Found {
+                ftyp: 0..12,
+                moov: 28..31
+            }
+        );
+    }
+
     /// 64비트 크기 상자도 읽는다.
     #[test]
     fn locate_reads_large_size() {
@@ -470,8 +486,9 @@ mod tests {
         let f = bx(b"ftyp", b"isom");
         let with = |b: Vec<u8>| [f.clone(), b].concat();
         let huge = |n: u32| [&f[..], &n.to_be_bytes(), b"moov"].concat();
-        // 색인이 뒤에 있다
-        assert!(rejected(&with(bx(b"mdat", b"x")), 1000));
+        // 색인이 뒤에 있다. 까닭을 모르는 상자와 가려 적는다
+        let e = locate(&with(bx(b"mdat", b"x")), 1000).unwrap_err();
+        assert!(format!("{e:?}").contains("색인이 파일 앞에 없다"), "{e:?}");
         assert!(rejected(&with(bx(b"moof", b"x")), 1000));
         assert!(rejected(&bx(b"moov", b"x"), 1000));
         assert!(rejected(b"<html><body>", 1000));

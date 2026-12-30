@@ -3,6 +3,7 @@
 //! `resolve`는 목록 조회와 다운로드 직전 재조회에 같은 함수를 쓴다(서명 URL이 만료되므로).
 //! `download`는 `download/mod.rs`에 있다.
 
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 use ::url::Url;
@@ -35,6 +36,10 @@ impl Default for Endpoints {
     }
 }
 
+/// PD mp4 조각 크기. 미디어 서버는 요청 하나가 약 15 MiB를 지나면 속도를 10분의 1 아래로 낮춘다(2026-12-30 실측,
+/// core.md 구현 중 변경 95). 그보다 넉넉히 작게 잡는다
+pub const DEFAULT_MEDIA_PIECE: NonZeroU64 = NonZeroU64::new(10 << 20).unwrap();
+
 /// 클라이언트 설정.
 #[derive(Clone, Debug)]
 pub struct ClientConfig {
@@ -45,6 +50,8 @@ pub struct ClientConfig {
     pub cookies_on_media: bool,
     /// 미디어 요청 재시도 정책
     pub retry: RetryPolicy,
+    /// 일반 영상·클립(PD mp4)을 한 번에 요청하는 크기. 기본 `DEFAULT_MEDIA_PIECE`
+    pub media_piece: NonZeroU64,
     /// 진행률 콜백 최소 간격. 기본 200ms, 테스트 0
     pub progress_interval: Duration,
     /// 기본 10초
@@ -75,6 +82,7 @@ impl Default for ClientConfig {
             cookies: None,
             cookies_on_media: false,
             retry: RetryPolicy::default(),
+            media_piece: DEFAULT_MEDIA_PIECE,
             progress_interval: Duration::from_millis(200),
             connect_timeout: Duration::from_secs(10),
             read_timeout: Duration::from_secs(30),

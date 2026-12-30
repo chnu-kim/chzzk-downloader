@@ -7,7 +7,24 @@ exclude = ["fuzz", "app/src-tauri/windows/nsis-cui"]
 
 [workspace.package]
 # 앱 버전의 단일 원천(Rust 쪽). app/src-tauri/tauri.conf.json·app/package.json과 같아야 한다(scripts/ci/version-check.mjs)
-version = "0.28.0"
+version = "0.28.1"
 edition = "2024"
 rust-version = "1.94"
 publish = false
+
+# 배포본 크기를 줄인다. 받기·변환을 하는 우리 코드와 바이트를 많이 다루는 크레이트는 속도 우선(3)으로 남긴다
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+
+[profile.release.package]
+chzzk-core = { opt-level = 3 }
+chzzk-shell = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+memchr = { opt-level = 3 }
+bytes = { opt-level = 3 }
+ring = { opt-level = 3 }
+rustls = { opt-level = 3 }
+aws-lc-rs = { opt-level = 3 }
+aws-lc-sys = { opt-level = 3 }

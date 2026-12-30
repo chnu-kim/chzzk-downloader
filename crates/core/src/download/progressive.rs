@@ -1,9 +1,12 @@
-//! PD mp4 단일 GET + Range 이어받기(설계 §5.3).
+//! PD mp4를 Range 조각으로 차례로 받는다(설계 §5.3, core.md 구현 중 변경 95).
+//!
+//! 미디어 서버는 요청 하나가 앞부분(실측 약 15 MiB)을 지나면 속도를 크게 낮춘다. 그래서 `ClientConfig.media_piece`만큼씩
+//! 끊어 한 번에 하나씩 요청한다(동시 요청은 늘리지 않는다).
 //!
 //! 응답 분기:
 //! - `206`: `Content-Range: bytes {start}-*/{total}`. `start != offset`이거나 total이 sidecar와 다르면
 //!   `SourceChanged`.
-//! - `200`, `offset == 0`: 정상. total = `Content-Length`(없으면 모름).
+//! - `200`, `offset == 0`: 서버가 Range를 무시했다. 본문이 파일 전체라 이 요청 하나로 끝낸다. total = `Content-Length`(없으면 모름).
 //! - `200`, `offset > 0`: 서버가 Range를 무시했다. truncate(0) 후 처음부터(`resumed_from = 0`).
 //! - `416`: `offset == total`이면 이미 다 받았다. 아니면 `SourceChanged`.
 //! - `403`: 서명 만료. 재조회 후 같은 `quality_id`의 새 주소로 같은 offset부터.
@@ -55,13 +58,33 @@ pub(crate) async fn run(
     loop {
         let before = part.as_ref().map_or(0, PartFile::written);
         let started = TokioInstant::now();
-        let Err(f) = attempt(job, &mut conn, part, &mut resumed_from).await else {
-            break;
+        let f = match attempt(job, &mut conn, part, &mut resumed_from).await {
+            Ok(Step::Done) => break,
+            Ok(Step::More) => {
+                conn.piece_done();
+                continue;
+            }
+            Err(f) => f,
         };
         let progressed = part.as_ref().map_or(0, PartFile::written) > before;
         conn.recover(job, f, progressed, started).await?;
     }
     finish(job, part, resumed_from).await
+}
+
+/// 요청 하나가 끝난 뒤 할 일.
+pub(super) enum Step {
+    /// 끝까지 받았다
+    Done,
+    /// 다음 조각을 요청한다
+    More,
+}
+
+/// 마지막 checkpoint 뒤로 지난 시간과 바이트. 조각을 넘어 이어서 센다(조각마다 새로 세면 짧은 조각에서는 checkpoint가
+/// 한 번도 오지 않는다).
+pub(super) struct Pace {
+    last: Instant,
+    since: u64,
 }
 
 /// 미디어 주소와 재시도 장부. 전체 받기와 구간 받기(`progressive_range`)가 함께 쓴다.
@@ -73,6 +96,7 @@ pub(super) struct Conn {
     pub(super) just_refreshed: bool,
     /// 빠른 재시도를 다 쓴 연결 계열 실패의 인내 장부(core.md 구현 중 변경 56)
     patience: Patience,
+    pub(super) pace: Pace,
 }
 
 impl Conn {
@@ -82,7 +106,17 @@ impl Conn {
             attempts: 0,
             just_refreshed: false,
             patience: Patience::default(),
+            pace: Pace {
+                last: Instant::now(),
+                since: 0,
+            },
         }
+    }
+
+    /// 조각 하나를 끝까지 받았다: 빠른 재시도와 인내 시계를 처음부터 센다.
+    pub(super) fn piece_done(&mut self) {
+        self.attempts = 0;
+        self.patience.reset();
     }
 
     /// 요청 하나의 실패를 처리한다. `Ok`면 다시 요청하고, `Err`면 끝낸다. `progressed`는 그 요청이 바이트를 받았는가다.
@@ -116,8 +150,7 @@ impl Conn {
         };
         if progressed {
             // 진전이 있었다: 빠른 재시도와 인내 시계를 모두 처음부터 센다.
-            self.attempts = 0;
-            self.patience.reset();
+            self.piece_done();
         }
         self.attempts += 1;
         let policy = job.chzzk.config().retry;
@@ -132,18 +165,19 @@ impl Conn {
     }
 }
 
-/// 요청 한 번. 끝까지 받았으면 `Ok`.
+/// 조각 요청 한 번.
 async fn attempt(
     job: &mut Job<'_>,
     conn: &mut Conn,
     part: &mut Option<PartFile>,
     resumed_from: &mut u64,
-) -> Result<(), Failure> {
+) -> Result<Step, Failure> {
     let offset = part.as_ref().map_or(0, PartFile::written);
-    let mut rb = job.chzzk.media_get(&conn.url);
-    if offset > 0 {
-        rb = rb.header(RANGE, format!("bytes={offset}-"));
-    }
+    let piece_end = offset.saturating_add(job.chzzk.config().media_piece.get());
+    let rb = job
+        .chzzk
+        .media_get(&conn.url)
+        .header(RANGE, format!("bytes={offset}-{}", piece_end - 1));
     let resp = match job.cancellable(rb.send()).await.map_err(Failure::Fatal)? {
         Ok(r) => r,
         Err(e) => return Err(classify_failure(None, Some(e))),
@@ -153,7 +187,8 @@ async fn attempt(
         .as_ref()
         .and_then(|p| p.staged().progressive)
         .and_then(|s| s.total_len);
-    let total = match status {
+    // `until`: 이 응답을 다 받았을 때 `.part`의 크기
+    let (total, until) = match status {
         StatusCode::PARTIAL_CONTENT => {
             let (start, total) = content_range(&resp).ok_or_else(|| {
                 source_changed("206 응답에 Content-Range가 없거나 형식이 다릅니다".into())
@@ -168,7 +203,11 @@ async fn attempt(
             {
                 return Err(source_changed(format!("전체 크기 {a} → {b}")));
             }
-            total.or(known_total)
+            let until = content_range_end(&resp)
+                .filter(|end| *end > offset)
+                .ok_or_else(|| source_changed("206 응답의 끝 위치가 잘못됐습니다".into()))?;
+            let total = total.or(known_total);
+            (total, Some(total.map_or(until, |t| until.min(t))))
         }
         StatusCode::OK => {
             let total = resp.content_length();
@@ -182,13 +221,13 @@ async fn attempt(
                         .map_err(Failure::Fatal)?;
                 }
             }
-            total
+            (total, total)
         }
         StatusCode::RANGE_NOT_SATISFIABLE => {
             let total = content_range(&resp).and_then(|(_, t)| t).or(known_total);
             if offset > 0 && total == Some(offset) && known_total.is_none_or(|k| k == offset) {
                 conn.just_refreshed = false;
-                return Ok(());
+                return Ok(Step::Done);
             }
             return Err(source_changed(format!(
                 "416: 받은 크기 {offset}, 전체 {total:?}"
@@ -227,18 +266,24 @@ async fn attempt(
         r.total_bytes = total;
     });
 
-    pull(job, resp, p, total).await
+    pull(job, resp, p, until, &mut conn.pace).await?;
+    let done = status == StatusCode::OK
+        || match total {
+            Some(t) => p.written() >= t,
+            // 전체 크기를 모르면 조각이 요청보다 짧게 온 것이 파일의 끝이다
+            None => p.written() < piece_end,
+        };
+    Ok(if done { Step::Done } else { Step::More })
 }
 
-/// 응답 본문을 `.part`에 쓴다. `total`은 다 받았을 때 `.part`의 크기다.
+/// 응답 본문을 `.part`에 쓴다. `until`은 이 응답을 다 받았을 때 `.part`의 크기다.
 pub(super) async fn pull(
     job: &mut Job<'_>,
     mut resp: reqwest::Response,
     p: &mut PartFile,
-    total: Option<u64>,
+    until: Option<u64>,
+    pace: &mut Pace,
 ) -> Result<(), Failure> {
-    let mut last_cp = Instant::now();
-    let mut since_cp = 0u64;
     loop {
         let chunk = match job
             .cancellable(resp.chunk())
@@ -250,9 +295,9 @@ pub(super) async fn pull(
             Err(e) => return Err(classify_failure(None, Some(e))),
         };
         p.write(&chunk).map_err(Failure::Fatal)?;
-        since_cp += chunk.len() as u64;
+        pace.since += chunk.len() as u64;
         let written = p.written();
-        if let Some(t) = total
+        if let Some(t) = until
             && written > t
         {
             return Err(Failure::Fatal(Error::LengthMismatch {
@@ -263,10 +308,10 @@ pub(super) async fn pull(
         // 바이트가 들어오기 시작하면 연결 대기가 끝난 것이다.
         job.resume_downloading();
         job.report.update(|r| r.bytes = written);
-        if since_cp >= CHECKPOINT_BYTES || last_cp.elapsed() >= CHECKPOINT_EVERY {
+        if pace.since >= CHECKPOINT_BYTES || pace.last.elapsed() >= CHECKPOINT_EVERY {
             p.checkpoint(|_| {}).await.map_err(Failure::Fatal)?;
-            since_cp = 0;
-            last_cp = Instant::now();
+            pace.since = 0;
+            pace.last = Instant::now();
         }
         // 속도 제한(rate-limit.md §3.4): 받은 뒤에 치르고 다음 `chunk()`를 늦춘다. 취소는 대기를 곧바로 끊는다.
         job.cancellable(job.req.throttle.consume(chunk.len() as u64))
@@ -274,13 +319,13 @@ pub(super) async fn pull(
             .map_err(Failure::Fatal)?;
     }
     let written = p.written();
-    match total {
+    match until {
         // 조기 EOF: 재시도해서 Range로 이어 받는다. 쓴 바이트는 모두 Content-Range로 위치를 확인한
         // 것이라 틀린 바이트가 아니다. 그래서 재시도를 다 써도 `.part`를 지우는 `LengthMismatch`가
         // 아니라 이어받을 수 있는 `Parse`로 끝낸다(구현 중 변경 36). 초과 수신만 `LengthMismatch`다.
         Some(t) if written < t => Err(Failure::Retry(Error::Parse {
             what: "media",
-            detail: format!("본문이 일찍 끝났습니다: 전체 {t}바이트 중 {written}바이트"),
+            detail: format!("본문이 일찍 끝났습니다: {t}바이트 중 {written}바이트"),
         })),
         _ => Ok(()),
     }
@@ -295,6 +340,22 @@ pub(super) fn source_changed(detail: String) -> Failure {
 pub(super) fn content_range(resp: &reqwest::Response) -> Option<(u64, Option<u64>)> {
     let v = resp.headers().get(CONTENT_RANGE)?.to_str().ok()?;
     parse_content_range(v)
+}
+
+/// `Content-Range: bytes {start}-{end}/…`의 끝 다음 위치(`end + 1`).
+pub(super) fn content_range_end(resp: &reqwest::Response) -> Option<u64> {
+    parse_content_range_end(resp.headers().get(CONTENT_RANGE)?.to_str().ok()?)
+}
+
+fn parse_content_range_end(v: &str) -> Option<u64> {
+    let (range, _) = v.trim().strip_prefix("bytes")?.trim().split_once('/')?;
+    range
+        .split_once('-')?
+        .1
+        .trim()
+        .parse::<u64>()
+        .ok()?
+        .checked_add(1)
 }
 
 fn parse_content_range(v: &str) -> Option<(u64, Option<u64>)> {

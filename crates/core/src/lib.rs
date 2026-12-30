@@ -31,7 +31,7 @@ pub mod watch;
 mod testutil;
 
 pub use channel::{ChannelClip, ChannelVideo, ChannelVideos, ClipPager, LiveNow, Thumbnail};
-pub use client::{Chzzk, ClientConfig, Endpoints};
+pub use client::{Chzzk, ClientConfig, DEFAULT_MEDIA_PIECE, Endpoints};
 pub use credentials::CredentialStore;
 pub use download::{
     Discarded, DownloadOutcome, DownloadRequest, DuplicatePolicy, LiveEnd, LiveEndReason,

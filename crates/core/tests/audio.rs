@@ -12,7 +12,9 @@ use chzzk_core::{
     CancellationToken, Chzzk, ClientConfig, ContentRef, DownloadOutcome, DownloadRequest,
     DuplicatePolicy, Error, Phase, PlaybackKind, Unsupported,
 };
-use common::{Events, RangeBody, VOD_NO, VOD_VIDEO_ID, config, fixture, part_files, pd_mpd};
+use common::{
+    Events, RangeBody, VOD_NO, VOD_VIDEO_ID, config, fixture, part_files, pd_mpd, piece_from,
+};
 use std::path::{Path, PathBuf};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -311,7 +313,7 @@ async fn resume_with_range_gives_same_result() {
     assert_eq!(media.len(), 1);
     assert_eq!(
         media[0].headers.get("range").map(|v| v.to_str().unwrap()),
-        Some("bytes=1500-")
+        Some(&*piece_from(1500))
     );
     assert_no_partial(&out);
 }
@@ -355,7 +357,7 @@ async fn expired_403_reresolves_to_new_audio_url() {
     assert_eq!(m2.len(), 1);
     assert_eq!(
         m2[0].headers.get("range").map(|v| v.to_str().unwrap()),
-        Some("bytes=1000-")
+        Some(&*piece_from(1000))
     );
 }
 

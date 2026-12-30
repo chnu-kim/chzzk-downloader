@@ -11,8 +11,8 @@ use chzzk_core::{
     DuplicatePolicy, Error, NaverCookies, Phase, PlaybackKind, RequestKind, RetryPolicy,
 };
 use common::{
-    Events, RangeBody, VOD_NO, VOD_VIDEO_ID, config, fixture, part_files, pd_mpd, test_bytes,
-    truncating_server,
+    Events, RangeBody, VOD_NO, VOD_VIDEO_ID, config, fixture, part_files, pd_mpd, piece_from,
+    test_bytes, truncating_server,
 };
 use std::path::{Path, PathBuf};
 use wiremock::matchers::{method, path};
@@ -167,6 +167,160 @@ async fn byte_identity() {
     assert!(ev.iter().any(|p| p.phase == Phase::Downloading));
 }
 
+/// 작은 조각(`piece`)으로 받는 설정.
+fn piece_config(server: &MockServer, piece: u64) -> ClientConfig {
+    ClientConfig {
+        media_piece: std::num::NonZeroU64::new(piece).unwrap(),
+        ..config(server)
+    }
+}
+
+/// 요청한 `[시작, 끝]` 목록(온 순서).
+async fn asked_ranges(server: &MockServer) -> Vec<(usize, usize)> {
+    media_requests(server, MEDIA_PATH)
+        .await
+        .iter()
+        .map(|r| {
+            let v = header(r, "range").unwrap().strip_prefix("bytes=").unwrap();
+            let (a, b) = v.split_once('-').unwrap();
+            (a.parse().unwrap(), b.parse().unwrap())
+        })
+        .collect()
+}
+
+/// 조각으로 나눠 차례로 받고, 겹침·빈틈 없이 이어 붙인다(core.md 구현 중 변경 95). 크기가 조각의 배수여도 빈 요청이 없다.
+#[tokio::test]
+async fn pieces_are_sequential_and_byte_identical() {
+    for (size, count) in [(100_000, 3), (120_000, 3), (120_001, 4), (39_999, 1)] {
+        let server = MockServer::start().await;
+        setup(&server).await;
+        let body = test_bytes(size, 7);
+        Mock::given(method("GET"))
+            .and(path(MEDIA_PATH))
+            .respond_with(RangeBody(body.clone()))
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let out = out_path(&dir);
+        download(piece_config(&server, 40_000), &out, &Events::default())
+            .await
+            .unwrap();
+        assert!(std::fs::read(&out).unwrap() == body, "{size}");
+        let want: Vec<_> = (0..count)
+            .map(|i| (i * 40_000, i * 40_000 + 39_999))
+            .collect();
+        assert_eq!(asked_ranges(&server).await, want, "{size}");
+        assert_no_partial(&out);
+    }
+}
+
+/// 서버가 전체 크기를 알려 주지 않아도(`/*`) 짧은 조각이나 416에서 끝난다.
+#[tokio::test]
+async fn pieces_without_known_total_finish() {
+    for size in [100_000usize, 80_000] {
+        let server = MockServer::start().await;
+        setup(&server).await;
+        let body = test_bytes(size, 8);
+        let b = body.clone();
+        Mock::given(method("GET"))
+            .and(path(MEDIA_PATH))
+            .respond_with(move |r: &Request| {
+                let v = header(r, "range").unwrap().strip_prefix("bytes=").unwrap();
+                let (a, z) = v.split_once('-').unwrap();
+                let (a, z): (usize, usize) = (a.parse().unwrap(), z.parse().unwrap());
+                if a >= b.len() {
+                    return ResponseTemplate::new(416)
+                        .insert_header("content-range", format!("bytes */{}", b.len()));
+                }
+                let end = (z + 1).min(b.len());
+                ResponseTemplate::new(206)
+                    .insert_header("content-range", format!("bytes {a}-{}/*", end - 1))
+                    .set_body_bytes(b[a..end].to_vec())
+            })
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let out = out_path(&dir);
+        download(piece_config(&server, 40_000), &out, &Events::default())
+            .await
+            .unwrap();
+        assert!(std::fs::read(&out).unwrap() == body, "{size}");
+    }
+}
+
+/// 조각 사이에 서명이 만료되면 재조회해 새 주소로 이어 받는다. 원본 크기가 바뀌면 멈춘다.
+#[tokio::test]
+async fn between_pieces_expiry_reresolves_and_size_change_stops() {
+    for changed in [false, true] {
+        let server = MockServer::start().await;
+        setup(&server).await;
+        let body = test_bytes(100_000, 9);
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let b = body.clone();
+        Mock::given(method("GET"))
+            .and(path(MEDIA_PATH))
+            .respond_with(move |r: &Request| {
+                let n = n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if n == 1 && !changed {
+                    return ResponseTemplate::new(403);
+                }
+                let mut b = b.clone();
+                if n == 1 {
+                    b.push(0);
+                }
+                wiremock::Respond::respond(&RangeBody(b), r)
+            })
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let out = out_path(&dir);
+        let r = download(piece_config(&server, 40_000), &out, &Events::default()).await;
+        if changed {
+            let e = r.unwrap_err();
+            assert!(matches!(e, Error::SourceChanged { .. }), "{e:?}");
+        } else {
+            r.unwrap();
+            assert!(std::fs::read(&out).unwrap() == body);
+            assert_eq!(media_requests(&server, "/service/").await.len(), 2);
+            let starts: Vec<_> = asked_ranges(&server).await.iter().map(|x| x.0).collect();
+            assert_eq!(starts, [0, 40_000, 40_000, 80_000]);
+        }
+    }
+}
+
+/// checkpoint는 조각을 넘어 이어서 센다: 조각(10 MiB)마다 새로 세면 64 MiB를 지나도 저장이 한 번도 없다.
+#[tokio::test]
+async fn checkpoint_counts_across_pieces() {
+    let server = MockServer::start().await;
+    setup(&server).await;
+    let size = 72usize << 20;
+    Mock::given(method("GET"))
+        .and(path(MEDIA_PATH))
+        .respond_with(RangeBody(vec![7; size]))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let sidecar = part_files(&out).1;
+    let seen = std::sync::atomic::AtomicU64::new(0);
+    Chzzk::new(config(&server))
+        .unwrap()
+        .download(request(&out), CancellationToken::new(), &|p| {
+            if p.phase == Phase::Downloading
+                && p.bytes > 66 << 20
+                && let Ok(b) = std::fs::read(&sidecar)
+            {
+                let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
+                let n = v["committedLen"].as_u64().unwrap();
+                seen.fetch_max(n, std::sync::atomic::Ordering::SeqCst);
+            }
+        })
+        .await
+        .unwrap();
+    assert!(seen.into_inner() > 0, "조각을 넘는 checkpoint가 없었다");
+    assert!(asked_ranges(&server).await.len() >= 7);
+}
+
 /// spec §8.2 SendsHeaders(설계 §4.2로 변경): 미디어에는 UA·Referer만, 쿠키는 보내지 않는다.
 #[tokio::test]
 async fn media_no_cookie() {
@@ -198,7 +352,7 @@ async fn media_no_cookie() {
         );
         assert_eq!(header(m, "referer"), Some("https://chzzk.naver.com/"));
         assert_eq!(header(m, "origin"), None);
-        assert_eq!(header(m, "range"), None);
+        assert_eq!(header(m, "range"), Some(&*piece_from(0)));
         if on_media {
             assert_eq!(header(m, "cookie"), Some("NID_AUT=a; NID_SES=b"));
         } else {
@@ -281,7 +435,7 @@ async fn truncated_body_resumes() {
         }
     );
     let reqs = media_requests(&server, MEDIA_PATH).await;
-    assert_eq!(header(&reqs[0], "range"), Some("bytes=500-"));
+    assert_eq!(header(&reqs[0], "range"), Some(&*piece_from(500)));
     assert_eq!(std::fs::read(&out).unwrap(), body);
     assert_no_partial(&out);
 }
@@ -343,8 +497,8 @@ async fn truncated_body_retries_with_range() {
         .await
         .unwrap();
     let reqs = media_requests(&server, MEDIA_PATH).await;
-    assert_eq!(header(&reqs[0], "range"), Some("bytes=300-"));
-    assert_eq!(header(&reqs[1], "range"), Some("bytes=600-"));
+    assert_eq!(header(&reqs[0], "range"), Some(&*piece_from(300)));
+    assert_eq!(header(&reqs[1], "range"), Some(&*piece_from(600)));
     assert_eq!(std::fs::read(&out).unwrap(), body);
 }
 
@@ -374,7 +528,7 @@ async fn range_resume_206() {
     assert_eq!(events.all()[0].bytes, 50_000);
     let reqs = media_requests(&server, MEDIA_PATH).await;
     assert_eq!(reqs.len(), 1);
-    assert_eq!(header(&reqs[0], "range"), Some("bytes=50000-"));
+    assert_eq!(header(&reqs[0], "range"), Some(&*piece_from(50000)));
     assert_eq!(std::fs::read(&out).unwrap(), body);
 }
 
@@ -507,9 +661,9 @@ async fn expired_403_reresolves_and_ranges() {
     let m1 = media_requests(&server, "/m1/").await;
     let m2 = media_requests(&server, "/m2/").await;
     assert_eq!(m1.len(), 1);
-    assert_eq!(header(&m1[0], "range"), Some("bytes=40000-"));
+    assert_eq!(header(&m1[0], "range"), Some(&*piece_from(40000)));
     assert_eq!(m2.len(), 1);
-    assert_eq!(header(&m2[0], "range"), Some("bytes=40000-"));
+    assert_eq!(header(&m2[0], "range"), Some(&*piece_from(40000)));
     assert_eq!(media_requests(&server, "/service/").await.len(), 2);
     assert_eq!(media_requests(&server, "/neonplayer/").await.len(), 2);
 }
@@ -632,7 +786,7 @@ async fn other_quality_partial_discarded() {
         }
     ));
     let reqs = media_requests(&server, MEDIA_PATH).await;
-    assert_eq!(header(&reqs[0], "range"), None);
+    assert_eq!(header(&reqs[0], "range"), Some(&*piece_from(0)));
     assert_eq!(std::fs::read(&out).unwrap(), body);
 }
 
@@ -1322,10 +1476,10 @@ async fn pd_tagged_then_skipped_resumes_without_refetch() {
     // 미디어 GET은 두 번: 처음 200 전체, 다시 부를 때 416 한 번(전체를 다시 받지 않는다)
     let media = media_requests(&server, MEDIA_PATH).await;
     assert_eq!(media.len(), 2);
-    assert_eq!(header(&media[0], "range"), None);
+    assert_eq!(header(&media[0], "range"), Some(&*piece_from(0)));
     assert_eq!(
         header(&media[1], "range"),
-        Some(&*format!("bytes={}-", pd_bytes().len()))
+        Some(&*piece_from(pd_bytes().len()))
     );
     let b = std::fs::read(&out).unwrap();
     assert_eq!(box_kinds(&b), ["ftyp", "moov", "mdat"]);

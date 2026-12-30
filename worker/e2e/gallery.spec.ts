@@ -9,7 +9,8 @@ import { COPY } from "../src/http/copy";
 import { renderDoc } from "../src/http/docs-view";
 import { DOCS } from "../src/http/docs.generated";
 import { renderMe } from "../src/http/me-view";
-import { config, ORIGIN, PAGES, READING_PAGES, serve } from "./pages";
+import { config, ORIGIN, PAGES, READING_PAGES } from "./pages";
+import { serve } from "./serve";
 
 const require = createRequire(import.meta.url);
 const AXE_SOURCE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");

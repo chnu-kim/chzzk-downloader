@@ -71,7 +71,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, unlinkS
 import { isDeepStrictEqual } from 'node:util';
 import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEPLOY_DIR, DEPLOY_MAIN, deployConfig, parseJsonc, stripJsonc } from './worker-deploy.mjs';
+import { DEPLOY_DIR, DEPLOY_MAIN, deployConfig, parseJsonc, PUBLIC_DIR, stripJsonc } from './worker-deploy.mjs';
 
 // 분리한 jsonc 해석·배포 설정을 다시 내보낸다(worker-config.test.mjs·worker/scripts/e2e-dev.mjs가 여기서 가져온다)
 export { DEPLOY_DIR, DEPLOY_MAIN, deployConfig, parseJsonc, stripJsonc };
@@ -122,7 +122,7 @@ export const PROD_VARS = {
 // 어디에도 있으면 안 되는 키(계정·도메인을 저장소에 묶거나, exports와 섞이는 레거시 DO 선언이거나, 환경별 절)
 export const FORBIDDEN_KEYS = ['account_id', 'routes', 'route', 'zone_id', 'zone_name', 'custom_domain', 'migrations', 'env'];
 // wrangler.jsonc 최상위 키 허용 목록. 새 키를 쓰면 여기와 설계 문서를 함께 고친다
-export const TOP_KEYS = ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags', 'workers_dev', 'preview_urls', 'send_metrics', 'exports', 'durable_objects', 'r2_buckets', 'vars', 'observability'];
+export const TOP_KEYS = ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags', 'assets', 'workers_dev', 'preview_urls', 'send_metrics', 'exports', 'durable_objects', 'r2_buckets', 'vars', 'observability'];
 // 설치 스크립트를 허용하는 패키지
 export const ALLOWED_BUILDS = ['esbuild', 'workerd'];
 // 합성 채널 ID(testdata/README.md, public-scan HEX_ID_ALLOWLIST의 앞 넷)
@@ -198,7 +198,7 @@ export function checkGeneratedAssets(text) {
   if (lines.length < 4 || !HEADER_LINE.test(lines[0]) || lines[1] !== 'export const ASSETS = {' || lines.at(-1) !== '} as const;') {
     return [...errs, `${file}: 생성물 모양이 아니다(머리 주석 한 줄 + export const ASSETS = { … } as const; 만). node scripts/design/worker-gen.mjs --write assets로 다시 만든다`];
   }
-  const entry = /^ {2}"([a-z0-9.-]+)": \{ type: "(image\/[a-z.+-]+|video\/mp4)", hash: "([0-9a-f]{16})", b64: "([A-Za-z0-9+/]+={0,2})" \},$/;
+  const entry = /^ {2}"([a-z0-9.-]+)": \{ type: "(image\/[a-z.+-]+|video\/mp4)", hash: "([0-9a-f]{16})"(?:, b64: "([A-Za-z0-9+/]+={0,2})")? \},$/;
   const seen = new Set();
   for (const [i, l] of lines.slice(2, -1).entries()) {
     const m = entry.exec(l);
@@ -208,6 +208,9 @@ export function checkGeneratedAssets(text) {
     }
     if (seen.has(m[1])) errs.push(`${file}:${i + 3}: 에셋 이름 ${m[1]}이(가) 두 번 있다`);
     seen.add(m[1]);
+    // 영상만 바이트를 싣는다. 나머지는 정적 자산(worker/public)이고 바이트와 해시는 worker-gen --check가 본다
+    if ((m[4] !== undefined) !== (m[2] === 'video/mp4')) errs.push(`${file}:${i + 3}: b64는 영상(video/mp4)에만 있고 영상에는 꼭 있다`);
+    if (m[4] === undefined) continue;
     if (m[4].length % 4 !== 0) errs.push(`${file}:${i + 3}: base64 길이가 4의 배수가 아니다`);
     const got = createHash('sha256').update(Buffer.from(m[4], 'base64')).digest('hex').slice(0, 16);
     if (got !== m[3]) errs.push(`${file}:${i + 3}: ${m[1]}의 hash가 바이트의 SHA-256 앞 16 hex와 다르다`);
@@ -501,6 +504,8 @@ export function checkWrangler(cfg) {
   if (cfg.name !== WORKER_NAME) errs.push(`name은 ${WORKER_NAME}`);
   if (cfg.main !== 'src/index.ts') errs.push('main은 src/index.ts');
   if (typeof cfg.compatibility_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(cfg.compatibility_date)) errs.push('compatibility_date는 YYYY-MM-DD로 고정한다');
+  // run_worker_first·not_found_handling을 켜면 그림 요청마다 Worker가 불리거나 앱 API의 404가 달라진다
+  if (!isDeepStrictEqual(cfg.assets, { directory: `./${PUBLIC_DIR}` })) errs.push(`assets는 {"directory": "./${PUBLIC_DIR}"} 하나`);
   if (cfg.workers_dev !== true) errs.push('workers_dev: true');
   if (cfg.preview_urls !== false) errs.push('preview_urls: false');
   if (cfg.send_metrics !== false) errs.push('send_metrics: false');
@@ -1311,7 +1316,7 @@ export function checkDist(root) {
       } catch (e) {
         errs.push(`${WORKER_DIR}/${CONFIG_FILE}: JSONC 해석 실패: ${e.message}`);
       }
-      if (want && !isDeepStrictEqual(cfg, want)) errs.push(`${WORKER_DIR}/dist/wrangler.json은 원본에서 main(${DEPLOY_MAIN})·no_bundle만 바꾼 것이어야 한다`);
+      if (want && !isDeepStrictEqual(cfg, want)) errs.push(`${WORKER_DIR}/dist/wrangler.json은 원본에서 main(${DEPLOY_MAIN})·no_bundle·assets.directory만 바꾼 것이어야 한다`);
     }
   }
   return errs;

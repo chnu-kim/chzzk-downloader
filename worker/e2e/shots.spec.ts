@@ -3,7 +3,8 @@
 // 이름: <페이지>-<light|dark|forced>.png → e2e/__shots__/<프로젝트>/<이름>. 기준선은 Linux CI에서만 만든다(scripts/design/shots.mjs --accept --target worker).
 // 로컬에서는 기준선이 없어 "snapshot doesn't exist"로 실패한다. 창 크기는 --window-size로 정했으므로 page.setViewportSize를 쓰지 않는다(배율이 1로 돌아간다).
 import { expect, test } from "@playwright/test";
-import { FIXED_NOW, ORIGIN, PAGES, serve } from "./pages";
+import { FIXED_NOW, ORIGIN, PAGES } from "./pages";
+import { serve } from "./serve";
 
 /** 찍는 페이지(계약 §5, 위임 넷은 구현 중 변경 106, 사이트 개편 넷은 114, 약관 동의 둘은 132) */
 const SHOT_PAGES = ["landing-anon", "me-member", "download", "doc", "privacy", "not-found", "admin", "admin-confirm", "done-denied", "login-confirm", "error-404", "help", "invite-anon", "invite-confirm", "invite-gone", "delegation-done", "terms-first", "terms-missing"] as const;

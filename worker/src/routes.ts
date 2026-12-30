@@ -12,7 +12,7 @@
 import { type Config, CALLBACK_PATH, loadConfig } from "./config";
 import { type CookieSpec, cookieSpec } from "./core/cookies";
 import { type Logger, log, silent } from "./core/log";
-import { asset, faviconAlias } from "./http/assets";
+import { asset } from "./http/assets";
 import { adminAllow, adminAutoAllow, adminDeniedAllow, adminDeniedDismiss, adminDisallow, adminDisallowConfirm, adminPage, adminRevokeSession } from "./http/admin";
 import { authRedeem, authStart, callback, claimCancel, done, inviteStart, loginContinue, loginPageGet, pollGone, termsGet, termsPost, webStart } from "./http/auth";
 import { adminCrash, crashPost } from "./http/crash";
@@ -108,8 +108,6 @@ export const ROUTES: readonly Route[] = [
   { method: "POST", pattern: "/admin/denied/:channelId/dismiss", auth: "admin", handler: adminDeniedDismiss, quiet: true },
   // 서비스 공지(R2 service/notice.json, 계약 §2.8). 앱이 읽는 것은 이후 단계다
   { method: "GET", pattern: "/notice", auth: "none", handler: notice },
-  // 아이콘 에셋의 별칭(해시 없는 주소의 직접 요청, 계약 §2.3)
-  { method: "GET", pattern: "/favicon.ico", auth: "none", handler: faviconAlias },
   // 차단 확인 페이지(예전의 허가 빼기, D54, 계약 §2.5). URL에 채널 ID가 실려 quiet이다. 상태를 바꾸지 않는 GET이다
   { method: "GET", pattern: "/admin/:channelId/disallow", auth: "admin", handler: adminDisallowConfirm, quiet: true },
   // 읽기 페이지(도움말·개인정보 처리방침·오픈소스 라이선스, 계약 §5). 자격 없이 누구나 읽는다

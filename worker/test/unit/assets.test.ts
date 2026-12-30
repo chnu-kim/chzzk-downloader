@@ -1,8 +1,9 @@
-// 에셋 표(스타일시트 + 바이너리 에셋)와 /favicon.ico 별칭(docs/design/system/web.md §4, 계약 §2.4).
+// 에셋 주소와 영상 응답(docs/design/system/web.md §4·구현 중 변경 65, 계약 §2.4). 정적 자산(worker/public)의 바이트·크기·예산은
+// worker-gen --check가, 실제 응답 헤더는 worker-e2e(scripts/e2e-dev.mjs)가 본다.
 // 스타일시트 문자열·해시 검사(옛 site-css.test.ts)를 이 파일이 이어받는다.
 import { describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../src/core/token";
-import { asset, assetPath, type AssetName, faviconAlias } from "../../src/http/assets";
+import { asset, assetPath, type AssetName } from "../../src/http/assets";
 import { ASSETS } from "../../src/http/assets.generated";
 import { SHOT_SIZE, type ShotName } from "../../src/http/shot";
 import { SITE_CSS, SITE_CSS_HASH } from "../../src/http/site-css.generated";
@@ -15,7 +16,7 @@ const hex16 = async (b: Uint8Array) => [...new Uint8Array(await crypto.subtle.di
 const SHOT_NAMES = Object.keys(SHOT_SIZE) as ShotName[];
 const SHOT_FILES = SHOT_NAMES.flatMap((n) => [`${n}-light.webp`, `${n}-dark.webp`] as const);
 const NAMES: readonly AssetName[] = ["site.css", "icon.svg", "favicon.ico", "apple-touch-icon.png", "og.png", ...SHOT_FILES, "flow-light.mp4", "flow-dark.mp4", "flow-narrow-light.mp4", "flow-narrow-dark.mp4"];
-type BinaryName = Exclude<AssetName, "site.css">;
+const CLIP_FILES = ["flow-light.mp4", "flow-dark.mp4", "flow-narrow-light.mp4", "flow-narrow-dark.mp4"] as const;
 
 describe("SITE_CSS", () => {
   it("해시 상수 = SHA-256(SITE_CSS) 앞 16 hex", async () => {
@@ -87,32 +88,18 @@ describe("assetPath", () => {
   });
 });
 
-describe("asset (GET /assets/:file)", () => {
-  it.each(NAMES)("%s: 200, 올바른 Content-Type, 불변 캐시", (name) => {
+describe("asset (GET /assets/:file): 정적 자산에 없는 이름만 온다", () => {
+  it.each(CLIP_FILES)("%s: 200, video/mp4, 불변 캐시, 본문 해시가 경로의 해시와 같다", async (name) => {
     const res = asset(req(assetPath(name)), ctxFor(fileOf(name)));
-    expect(res.status).toBe(200);
-    const want = name === "site.css" ? "text/css; charset=utf-8" : name === "icon.svg" ? "image/svg+xml" : name === "favicon.ico" ? "image/x-icon" : name.endsWith(".webp") ? "image/webp" : name.endsWith(".mp4") ? "video/mp4" : "image/png";
-    expect(res.headers.get("Content-Type")).toBe(want);
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")]).toEqual([200, "video/mp4", "public, max-age=31536000, immutable"]);
+    expect(await hex16(new Uint8Array(await res.arrayBuffer()))).toBe(ASSETS[name].hash);
   });
 
-  it("스타일시트 본문 = SITE_CSS", async () => {
-    expect(await asset(req(assetPath("site.css")), ctxFor(fileOf("site.css"))).text()).toBe(SITE_CSS);
+  it("영상만 바이트를 싣는다(나머지는 정적 자산이라 Worker 묶음에 없다)", () => {
+    expect(Object.entries(ASSETS).filter(([, a]) => "b64" in a).map(([n]) => n).sort()).toEqual([...CLIP_FILES].sort());
   });
 
-  it.each(NAMES.filter((n): n is BinaryName => n !== "site.css"))("%s: 본문 해시가 경로의 해시와 같다", async (name) => {
-    const bytes = new Uint8Array(await asset(req(assetPath(name)), ctxFor(fileOf(name))).arrayBuffer());
-    expect(await hex16(bytes)).toBe(ASSETS[name].hash);
-  });
-
-  it("같은 에셋을 두 번 읽어도 본문이 같다(응답마다 새 본문)", async () => {
-    const a = new Uint8Array(await asset(req(assetPath("og.png")), ctxFor(fileOf("og.png"))).arrayBuffer());
-    const b = new Uint8Array(await asset(req(assetPath("og.png")), ctxFor(fileOf("og.png"))).arrayBuffer());
-    expect(a.length).toBeGreaterThan(0);
-    expect(b).toEqual(a);
-  });
-
-  it.each(["site.css", "site.0000000000000000.css", "other.css", "icon.svg"])("표 밖 이름 %j는 404 JSON", async (file) => {
+  it.each(["site.css", "site.0000000000000000.css", "other.css", "icon.svg", "flow-light.mp4", fileOf("og.png")])("영상이 아니거나 해시가 다른 이름 %j는 404 JSON", async (file) => {
     const res = asset(req(`/assets/${file}`), ctxFor(file));
     expect([res.status, await res.json()]).toEqual([404, { code: "not_found" }]);
   });
@@ -134,82 +121,15 @@ describe("영상 부분 요청(Safari 재생 조건)", () => {
   });
 });
 
-describe("바이너리 에셋 모양", () => {
-  const bytesOf = async (name: AssetName) => new Uint8Array(await asset(req(assetPath(name)), ctxFor(fileOf(name))).arrayBuffer());
-  const u32 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset).getUint32(at);
-
-  it("og.png는 1200×630 PNG, apple-touch-icon.png는 180×180 PNG", async () => {
-    for (const [name, w, h] of [["og.png", 1200, 630], ["apple-touch-icon.png", 180, 180]] as const) {
-      const b = await bytesOf(name);
-      expect([...b.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-      expect([u32(b, 16), u32(b, 20)]).toEqual([w, h]);
-    }
-  });
-
-  it("favicon.ico는 16·32 두 층이 있다", async () => {
-    const b = await bytesOf("favicon.ico");
-    const dv = new DataView(b.buffer, b.byteOffset);
-    expect(dv.getUint16(2, true)).toBe(1); // ICO
-    const count = dv.getUint16(4, true);
-    const sizes = Array.from({ length: count }, (_, i) => b[6 + i * 16] ?? 0);
-    expect(sizes).toContain(16);
-    expect(sizes).toContain(32);
-  });
-
-  /** WebP 첫 청크의 캔버스 크기(VP8 손실·VP8L 무손실·VP8X 확장) */
-  const webpSize = (b: Uint8Array): readonly [number, number] | null => {
-    const tag = (at: number) => String.fromCharCode(...b.slice(at, at + 4));
-    if (tag(0) !== "RIFF" || tag(8) !== "WEBP") return null;
-    const dv = new DataView(b.buffer, b.byteOffset);
-    const u24 = (at: number) => (b[at] ?? 0) | ((b[at + 1] ?? 0) << 8) | ((b[at + 2] ?? 0) << 16);
-    switch (tag(12)) {
-      case "VP8 ":
-        return [dv.getUint16(26, true) & 0x3fff, dv.getUint16(28, true) & 0x3fff];
-      case "VP8L": {
-        const v = dv.getUint32(21, true);
-        return [(v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1];
-      }
-      case "VP8X":
-        return [u24(24) + 1, u24(27) + 1];
-      default:
-        return null;
-    }
-  };
-
-  it.each(SHOT_FILES)("%s: WebP이고 픽셀 = CSS 크기 × 2.5(ADR-0040, 5회차: 히어로 1120·그림 800을 DPR 2에서 늘리지 않게)", async (name) => {
-    const stem = name.replace(/-(?:light|dark)\.webp$/, "") as ShotName;
-    const { w, h } = SHOT_SIZE[stem];
-    expect(webpSize(await bytesOf(name))).toEqual([w * 2.5, h * 2.5]);
-  });
-
-  it("앱 화면 그림: 28파일 이하, 합계 1300 KiB 이하(ADR-0040, 2026-12-28 새 앱 화면으로 그림 열넷), 그림마다 라이트·다크가 다른 바이트", async () => {
+describe("앱 화면 그림", () => {
+  it("28파일 이하, 그림마다 라이트·다크가 다른 바이트(ADR-0040)", () => {
     expect(SHOT_FILES.length).toBeLessThanOrEqual(28);
-    let total = 0;
-    for (const name of SHOT_FILES) total += (await bytesOf(name)).length;
-    expect(total).toBeLessThanOrEqual(1300 * 1024);
     for (const n of SHOT_NAMES) expect(ASSETS[`${n}-light.webp`].hash).not.toBe(ASSETS[`${n}-dark.webp`].hash);
-  });
-
-  it("icon.svg에는 스타일·스크립트·style 속성이 없다", async () => {
-    const t = new TextDecoder().decode(await bytesOf("icon.svg"));
-    for (const bad of ["<style", "<script", "style="]) expect(t).not.toContain(bad);
-  });
-});
-
-describe("faviconAlias (GET /favicon.ico)", () => {
-  it("아이콘 에셋과 같은 바이트, 해시 없는 주소라 하루 캐시", async () => {
-    const res = faviconAlias(req("/favicon.ico"), ctxFor(""));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("image/x-icon");
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
-    const a = new Uint8Array(await res.arrayBuffer());
-    const b = new Uint8Array(await asset(req(assetPath("favicon.ico")), ctxFor(fileOf("favicon.ico"))).arrayBuffer());
-    expect(a).toEqual(b);
   });
 });
 
 describe("지연 디코드(asset-eager-decode-cold-start)", () => {
-  it("모듈을 적재해도 바이너리 에셋을 디코드하지 않고, 처음 요청된 에셋만 한 번 디코드해 기억한다", async () => {
+  it("모듈을 적재해도 영상을 디코드하지 않고, 처음 요청된 것만 한 번 디코드해 기억한다", async () => {
     vi.resetModules();
     const spy = vi.spyOn(globalThis, "atob");
     try {
@@ -217,7 +137,7 @@ describe("지연 디코드(asset-eager-decode-cold-start)", () => {
       // 주소(해시)는 디코드 없이 정해진다
       expect(m.assetPath("og.png")).toMatch(/^\/assets\/og\.[0-9a-f]{16}\.png$/);
       expect(spy).not.toHaveBeenCalled();
-      const file = m.assetPath("icon.svg").slice("/assets/".length);
+      const file = m.assetPath("flow-light.mp4").slice("/assets/".length);
       const first = await m.asset(req(`/assets/${file}`), ctxFor(file)).arrayBuffer();
       expect(spy).toHaveBeenCalledTimes(1);
       const again = await m.asset(req(`/assets/${file}`), ctxFor(file)).arrayBuffer();

@@ -1,15 +1,13 @@
 // design-worker의 고정 데이터와 서버 역할(docs/design/system/governance.md §2.6b, 계약 §2.1·§5).
 // wrangler dev·Durable Object·R2·비밀값 파일을 쓰지 않는다. 각 페이지의 순수 렌더 함수를 합성 데이터로 불러 Response를 만들고,
-// 가짜 출처(ORIGIN)의 page.route로 그 본문·헤더(CSP 포함)를 그대로 내보낸다. 스타일시트·아이콘은 실제 에셋 표(asset)에서 준다.
+// 가짜 출처(ORIGIN)의 page.route로 그 본문·헤더(CSP 포함)를 그대로 내보낸다. 그 일은 serve.ts가 한다.
 // 이 모듈이 import하는 src/http 모듈은 라우터·저장소 클래스·cloudflare:를 값으로 가져오지 않는다(카나리: 닿으면 spec이 깨진다).
 // 실제 채널 ID·이름·연락처를 쓰지 않는다: 채널은 합성 ID(a1·b2·c3·d4를 32자로 0 채움), 버전은 가짜다.
-import type { Page } from "@playwright/test";
 import { loadConfig, PROD_API_BASE, PROD_AUTHORIZE_URL, type Config } from "../src/config";
 import type { EntryContext } from "../src/core/entry";
 import { artifactFile, landingRows } from "../src/core/landing";
 import type { Notice } from "../src/core/notice";
 import { renderAdmin, renderDisallowConfirm, type AdminModel } from "../src/http/admin-view";
-import { asset } from "../src/http/assets";
 import { COPY } from "../src/http/copy";
 import type { Downloads, Release } from "../src/http/landing";
 import { renderDoc, renderDocsHome, renderLegal, renderNotFound } from "../src/http/docs-view";
@@ -20,7 +18,6 @@ import { type MemberModel, renderEraseConfirm, renderMe } from "../src/http/me-v
 import { donePage, linkGonePage, loginConfirmPage, outdatedPage, rateLimitedPage, serverErrorPage, termsGonePage, termsPage } from "../src/http/pages";
 import { inviteFullPage, inviteGonePage, renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
 import { renderHelp, renderLicenses } from "../src/http/reading-view";
-import type { Ctx } from "../src/routes";
 import type { AdminView } from "../src/store/types";
 
 export const ORIGIN = "https://worker.test";
@@ -199,33 +196,3 @@ export const PAGES: readonly PageDef[] = [
 
 /** 읽기 척도(main[data-scale=reading])를 쓰는 페이지: 셸 다섯 모두다(UI 셸도 읽기 척도, ADR-0037 사이트 개편 1회차) */
 export const READING_PAGES: ReadonlySet<string> = new Set(PAGES.map((p) => p.name));
-
-/**
- * 가짜 출처를 연다. /assets/*는 실제 에셋 표(스타일시트·아이콘)에서 주고, 문서 요청은 res의 본문·헤더를 그대로 준다.
- * 페이지는 ORIGIN + "/"로 연다(goto). 그 밖의 요청은 404다.
- */
-export async function serve(page: Page, res: Response): Promise<void> {
-  const status = res.status;
-  const headers: Record<string, string> = {};
-  res.headers.forEach((v, k) => {
-    headers[k] = v;
-  });
-  const body = await res.text();
-  await page.route(`${ORIGIN}/**`, async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname.startsWith("/assets/")) {
-      const a = asset(new Request(url), { params: { file: url.pathname.slice("/assets/".length) } } as unknown as Ctx);
-      await route.fulfill({
-        status: a.status,
-        headers: Object.fromEntries(a.headers.entries()),
-        body: Buffer.from(await a.arrayBuffer()),
-      });
-      return;
-    }
-    if (route.request().resourceType() === "document" && url.pathname === "/") {
-      await route.fulfill({ status, headers, body });
-      return;
-    }
-    await route.fulfill({ status: 404, body: "" });
-  });
-}

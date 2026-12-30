@@ -174,6 +174,9 @@ test('씨앗: wrangler.jsonc 불변식', () => {
     ['invocation 로그 키 없음', { observability: { enabled: true } }],
     ['모르는 최상위 키', { kv_namespaces: [] }],
     ['main 바뀜', { main: 'src/other.ts' }],
+    ['assets 없음', { assets: undefined }],
+    ['assets 폴더가 저장소 루트', { assets: { directory: '..' } }],
+    ['정적 자산 앞에 Worker', { assets: { directory: './public', run_worker_first: true } }],
   ];
   for (const [name, patch] of seeds) {
     const cfg = JSON.parse(JSON.stringify({ ...WRANGLER, ...patch }));
@@ -489,7 +492,8 @@ test('--dist: metafile 입력은 src/*.ts만, dist/wrangler.json 규칙', () => 
   assert.notDeepEqual(checkDist(copy({ 'worker/dist/bundle-meta.json': meta(['src/index.ts']) })), []);
   const dw = (cfg) => ({ ...good, 'worker/dist/wrangler.json': JSON.stringify(cfg) });
   assert.deepEqual(checkDist(copy(dw(deployConfig(WRANGLER)))), []);
-  assert.deepEqual(checkDist(copy(dw({ ...WRANGLER, main: 'index.js', no_bundle: true }))), []);
+  assert.deepEqual(checkDist(copy(dw({ ...WRANGLER, main: 'index.js', no_bundle: true, assets: { directory: '../public' } }))), []);
+  assert.notDeepEqual(checkDist(copy(dw({ ...WRANGLER, main: 'index.js', no_bundle: true }))), [], '자산 폴더가 dist/ 기준이 아니다');
   // 원본에서 main·no_bundle만 바꾼 것이어야 한다(worker.md 구현 중 변경 35 (나): main은 설정 파일 위치 기준이라 index.js)
   assert.notDeepEqual(checkDist(copy(dw({ ...WRANGLER, main: 'dist/index.js', no_bundle: true }))), []);
   assert.notDeepEqual(checkDist(copy(dw({ ...deployConfig(WRANGLER), compatibility_flags: ['nodejs_compat'] }))), []);
@@ -856,15 +860,17 @@ test('씨앗: 릴리스 읽기 소스(worker.md 구현 중 변경 31 (차), cicd
   assert.ok(checkWorker(copy({ 'worker/src/core/lru.ts': null })).some((e) => e.includes('src/core/lru.ts') && e.includes('릴리스 읽기 검사 목록')));
 });
 
-test('deployConfig: 원본에서 main·no_bundle만 바꾸고 원본은 그대로', () => {
+test('deployConfig: 원본에서 main·no_bundle·assets.directory만 바꾸고 원본은 그대로', () => {
   const before = structuredClone(WRANGLER);
   const d = deployConfig(WRANGLER);
   assert.deepEqual(WRANGLER, before);
   assert.equal(d.main, DEPLOY_MAIN);
   assert.equal(DEPLOY_MAIN, 'index.js');
   assert.equal(d.no_bundle, true);
-  const { main: _m, no_bundle: _n, ...rest } = d;
-  const { main: _m0, ...orig } = WRANGLER;
+  // 묶음 안에서 dist/wrangler.json 기준의 자산 폴더
+  assert.deepEqual(d.assets, { directory: '../public' });
+  const { main: _m, no_bundle: _n, assets: _a, ...rest } = d;
+  const { main: _m0, assets: _a0, ...orig } = WRANGLER;
   assert.deepEqual(rest, orig);
   assert.equal(d.$schema, WRANGLER.$schema);
 });
@@ -928,16 +934,18 @@ test('checkGeneratedCss: 머리 주석 + SITE_CSS 문자열 + 해시만 통과',
 test('checkGeneratedAssets: 항목 줄 문법과 hash(바이트의 SHA-256 앞 16 hex)', () => {
   const b64 = Buffer.from('abc').toString('base64');
   const hash = createHash('sha256').update('abc').digest('hex').slice(0, 16);
-  const ok = `// 생성물. 손으로 고치지 않는다\nexport const ASSETS = {\n  "icon.svg": { type: "image/svg+xml", hash: "${hash}", b64: "${b64}" },\n} as const;\n`;
+  const ok = `// 생성물. 손으로 고치지 않는다\nexport const ASSETS = {\n  "icon.svg": { type: "image/svg+xml", hash: "${hash}" },\n  "flow.mp4": { type: "video/mp4", hash: "${hash}", b64: "${b64}" },\n} as const;\n`;
   assert.deepEqual(checkGeneratedAssets(ok), []);
   const bad = [
-    ['hash가 바이트와 다름', ok.replace(hash, '0123456789abcdef')],
+    ['hash가 바이트와 다름', ok.replaceAll(hash, '0123456789abcdef')],
+    ['그림에 b64', ok.replace(`${hash}" }`, `${hash}", b64: "${b64}" }`)],
+    ['영상에 b64 없음', ok.replace(`, b64: "${b64}"`, '')],
     ['코드가 더 있음', ok + 'export const x = 1;\n'],
     ['항목 모양', ok.replace('type: "image/svg+xml", ', '')],
     ['머리 주석 없음', ok.slice(ok.indexOf('\n') + 1)],
     ['항목 없음', '// x\nexport const ASSETS = {\n} as const;\n'],
     ['백틱', ok.replace('icon.svg', 'a`b')],
-    ['이름 중복', ok.replace('} as const;', `  "icon.svg": { type: "image/png", hash: "${hash}", b64: "${b64}" },\n} as const;`)],
+    ['이름 중복', ok.replace('} as const;', `  "icon.svg": { type: "image/png", hash: "${hash}" },\n} as const;`)],
   ];
   for (const [why, text] of bad) assert.ok(checkGeneratedAssets(text).length > 0, why);
   assert.equal(GENERATED_ASSETS_FILE, 'src/http/assets.generated.ts');

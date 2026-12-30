@@ -568,6 +568,34 @@ const meOf = async (access) => {
 };
 const flashSet = (res, kind) => res.headers.getSetCookie().some((l) => l.startsWith(`cdl_flash=${kind}`));
 
+/** 정적 자산(worker/public)이 실제로 붙는 헤더로 나가는가. 영상과 없는 이름은 Worker가 답한다(web.md 구현 중 변경 65) */
+async function staticAssets(html) {
+  const IMMUTABLE = "public, max-age=31536000, immutable";
+  const pick = (re, what) => {
+    const m = re.exec(html)?.[0];
+    must(m !== undefined, `랜딩에 ${what} 주소가 없다`);
+    return m;
+  };
+  for (const [path, type, cache] of [
+    [pick(/\/assets\/site\.[0-9a-f]{16}\.css/, "스타일시트"), "text/css; charset=utf-8", IMMUTABLE],
+    [pick(/\/assets\/icon\.[0-9a-f]{16}\.svg/, "아이콘"), "image/svg+xml", IMMUTABLE],
+    [pick(/\/assets\/og\.[0-9a-f]{16}\.png/, "공유 그림"), "image/png", IMMUTABLE],
+    [pick(/\/assets\/shot-[a-z-]+\.[0-9a-f]{16}\.webp/, "앱 화면 그림"), "image/webp", IMMUTABLE],
+    ["/favicon.ico", null, "public, max-age=86400"],
+  ]) {
+    const r = await req("GET", path);
+    isStatus(r, 200, path);
+    const got = r.headers.get("content-type");
+    must(type === null ? /^image\/(x-icon|vnd\.microsoft\.icon)$/.test(got ?? "") : got === type, `${path}의 Content-Type이 ${got}`);
+    must(r.headers.get("cache-control") === cache, `${path}의 Cache-Control이 ${r.headers.get("cache-control")}`);
+    must(r.headers.get("x-content-type-options") === "nosniff", `${path}에 nosniff가 없다`);
+  }
+  // 랜딩과 문서가 가리키는 에셋은 모두 있다
+  const pages = [html, ...(await Promise.all(["/docs", "/docs/start"].map(async (p) => (await req("GET", p)).text())))];
+  for (const path of new Set(pages.flatMap((t) => t.match(/\/assets\/[a-z0-9.-]+\.[a-z0-9]+/g) ?? []))) isStatus(await req("GET", path), 200, path);
+  for (const path of ["/assets/site.0000000000000000.css", "/_headers"]) isStatus(await req("GET", path), 404, path);
+}
+
 const scenarios = [
   [
     "E00-ports",
@@ -646,6 +674,7 @@ const scenarios = [
       fakeServer.fake.state.account = "a1";
       const jar = S.jarA;
       const anon = await browserGet(jar, "/");
+      await staticAssets(anon.html);
       isStatus(anon, 200, "비로그인 랜딩");
       // 랜딩은 설치 파일 페이지로 잇고 SHA-256 표는 /download가 맡는다(web.md §15-40)
       must(anon.html.includes('href="/download"'), "랜딩에 설치 파일 링크가 없다");

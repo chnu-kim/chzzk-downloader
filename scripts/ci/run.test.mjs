@@ -281,7 +281,7 @@ test('hookGates: 바뀐 경로로 조건부 gate를 고른다', () => {
   assert.deepEqual(hookGates('pre-commit', ['docs/design/system/content.md']), ['typos', 'design-copy']);
   assert.deepEqual(hookGates('pre-commit', ['app/src/lib/components/ui/icons.ts']), ['typos', 'design-lint', 'design-icons']);
   // Worker 생성 모듈 셋과 그 원천(체크인 에셋)은 design-icons의 worker-gen --check가 본다(help는 worker gate의 help-check)
-  for (const f of ['worker/assets/og.png', 'worker/src/http/assets.generated.ts', 'worker/src/http/licenses.generated.ts', 'worker/src/http/icons.generated.ts']) {
+  for (const f of ['worker/assets/og.png', 'worker/public/_headers', 'worker/src/http/assets.generated.ts', 'worker/src/http/licenses.generated.ts', 'worker/src/http/icons.generated.ts']) {
     assert.ok(hookGates('pre-commit', [f]).includes('design-icons'), f);
   }
   assert.equal(hookGates('pre-commit', ['help/report.md']).includes('design-icons'), false);

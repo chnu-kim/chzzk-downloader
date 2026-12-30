@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Worker 생성 모듈의 생성기·검사기(docs/design/system/web.md §9·governance.md §12 (e), 계약 §2.2). 의존성 0.
 //   icons     app/src/lib/components/ui/icons.ts → worker/src/http/icons.generated.ts (Worker가 쓰는 것만, WORKER_ICONS)
-//   assets    worker/assets/{icon.svg,favicon.ico,apple-touch-icon.png,og.png,shot-*-{light,dark}.webp} → worker/src/http/assets.generated.ts (base64 + 해시)
+//   assets    worker/assets/{icon.svg,favicon.ico,apple-touch-icon.png,og.png,shot-*-{light,dark}.webp} + site-css.generated.ts
+//             → worker/src/http/assets.generated.ts(이름 → 해시, 영상만 base64) + worker/public/(정적 자산: 해시 붙은 그림·아이콘·스타일시트, favicon.ico, _headers)
+//             정적 자산은 Worker를 부르지 않고 나간다(하루 요청 한도에 들지 않는다, web.md 구현 중 변경 65). 영상은 Range 206이 필요해 Worker가 낸다
 //   licenses  licenses/{lucide,hlsjs}.txt + LICENSE.md → worker/src/http/licenses.generated.ts (절 순서 = PATHS.licenses 순서).
 //             고지 머리의 'Used in:' 줄(저장소 경로)은 옮기지 않는다(사이트에 저장소 경로를 내지 않는다, 사이트 개편 K6).
 //             LICENSE.md(앱 자체의 PolyForm Strict 원문)는 APP_LICENSE로 옮긴다: Required Notice 줄의 저장소 주소는 운영자 표기로 바꾸고 <주소>의 꺾쇠를 뗀다
@@ -16,8 +18,8 @@
 //            help는 ids.json 규칙도 본다.
 // 위반이 있으면 한 줄씩 stderr에 쓰고 1, 쓰기·원천 오류도 1, 사용법 오류는 2다.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GenError } from './gen-error.mjs';
 import { parseIcons } from './icons.mjs';
@@ -87,6 +89,9 @@ export const ASSET_FILES = [
 export const PATHS = {
   appIcons: 'app/src/lib/components/ui/icons.ts',
   assetsDir: 'worker/assets',
+  /** 정적 자산 폴더(wrangler.jsonc assets.directory). 통째로 생성물이다 */
+  publicDir: 'worker/public',
+  siteCss: 'worker/src/http/site-css.generated.ts',
   /** /licenses에 나오는 고지 절. 순서가 곧 화면 순서다 */
   licenses: [
     { name: 'Lucide', file: 'licenses/lucide.txt', id: 'lucide' },
@@ -282,13 +287,75 @@ export function iconParityErrors(root) {
   return [`${PATHS.assetsDir}/icon.svg: 앱 아이콘(${APP_ICON})과 다른 그림이다. 앱 원본을 그대로 복사하고 worker/scripts/render-assets.mjs를 다시 돌린다(ADR-0041 K1)`];
 }
 
+/** 정적 자산의 응답 헤더. Worker가 만든 응답에는 붙지 않는다. 해시가 붙은 이름만 불변이다 */
+export const HEADERS_FILE = `/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+/favicon.ico
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+`;
+
+/** 스타일시트 생성 모듈의 { css, hash } */
+function siteCss(root) {
+  const m = /^export const SITE_CSS = `([^`\\$]*)`;\nexport const SITE_CSS_HASH = "([0-9a-f]{16})";$/m.exec(readText(root, PATHS.siteCss));
+  if (!m) throw new GenError(`${PATHS.siteCss}: SITE_CSS·SITE_CSS_HASH를 찾지 못했다(node scripts/design/tokens.mjs --write)`);
+  return { css: m[1], hash: m[2] };
+}
+
+const hashed = (name, hash) => name.replace(/(\.[a-z0-9]+)$/, `.${hash}$1`);
+
 export function buildAssets(root) {
+  const css = siteCss(root);
+  const files = new Map([
+    ['_headers', Buffer.from(HEADERS_FILE, 'utf8')],
+    [`assets/${hashed('site.css', css.hash)}`, Buffer.from(css.css, 'utf8')],
+  ]);
   const lines = ASSET_FILES.map(({ name, type }) => {
     const bytes = assetBytes(root, name);
     const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-    return `  ${JSON.stringify(name)}: { type: ${JSON.stringify(type)}, hash: ${JSON.stringify(hash)}, b64: ${JSON.stringify(bytes.toString('base64'))} },\n`;
+    const clip = type === 'video/mp4';
+    if (!clip) files.set(`assets/${hashed(name, hash)}`, bytes);
+    if (name === 'favicon.ico') files.set(name, bytes);
+    return `  ${JSON.stringify(name)}: { type: ${JSON.stringify(type)}, hash: ${JSON.stringify(hash)}${clip ? `, b64: ${JSON.stringify(bytes.toString('base64'))}` : ''} },\n`;
   });
-  return { file: PATHS.out.assets, text: `${HEADER('assets', `${PATHS.assetsDir}/`)}export const ASSETS = {\n${lines.join('')}} as const;\n` };
+  return {
+    files,
+    file: PATHS.out.assets,
+    text: `${HEADER('assets', `${PATHS.assetsDir}/`)}export const ASSETS = {\n${lines.join('')}} as const;\n`,
+  };
+}
+
+/** 정적 자산 폴더에 지금 있는 파일(폴더 기준 상대 경로, / 구분) */
+function publicFiles(root) {
+  const dir = join(root, PATHS.publicDir);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => !e.isDirectory())
+    .map((e) => relative(dir, join(e.parentPath, e.name)).replaceAll('\\', '/'));
+}
+
+/** 정적 자산 폴더 = 만든 파일 집합(바이트까지). 남는 파일은 공개되므로 위반이다 */
+function publicErrors(root, files) {
+  const errs = [];
+  const fix = 'node scripts/design/worker-gen.mjs --write assets';
+  for (const [rel, bytes] of files) {
+    const p = join(root, PATHS.publicDir, rel);
+    if (!existsSync(p)) errs.push(`${PATHS.publicDir}/${rel}: 없다(${fix})`);
+    else if (!readFileSync(p).equals(bytes)) errs.push(`${PATHS.publicDir}/${rel}: 원천과 다르다(${fix})`);
+  }
+  for (const rel of publicFiles(root)) if (!files.has(rel)) errs.push(`${PATHS.publicDir}/${rel}: 만든 목록에 없는 파일이다(그대로 공개된다. ${fix})`);
+  return errs;
+}
+
+function writePublic(root, files) {
+  const dir = join(root, PATHS.publicDir);
+  for (const [rel, bytes] of files) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), bytes);
+  }
+  // 옛 해시의 생성물만 지운다. 모르는 이름은 남겨 두고 --check가 알린다
+  for (const rel of publicFiles(root)) if (!files.has(rel) && /^assets\/[a-z0-9-]+\.[0-9a-f]{16}\.[a-z0-9]+$/.test(rel)) unlinkSync(join(dir, rel));
 }
 
 // ───────────────────────── licenses ─────────────────────────
@@ -782,7 +849,7 @@ export function check(root, targets = TARGETS) {
     try {
       built = BUILDERS[t](root);
       if (t === 'assets') {
-        errs.push(...assetSizeErrors((name) => assetBytes(root, name)), ...iconParityErrors(root));
+        errs.push(...assetSizeErrors((name) => assetBytes(root, name)), ...iconParityErrors(root), ...publicErrors(root, built.files));
       }
     } catch (e) {
       if (!(e instanceof GenError)) throw e;
@@ -810,6 +877,10 @@ export function write(root, targets = TARGETS) {
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, built.text);
     out.push(built.file);
+    if (built.files) {
+      writePublic(root, built.files);
+      out.push(`${PATHS.publicDir}/`);
+    }
   }
   return out;
 }

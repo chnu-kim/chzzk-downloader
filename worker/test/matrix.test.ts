@@ -123,8 +123,7 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   "GET /": [{ name: "랜딩", request: plain("/"), expect: all(200) }],
   "GET /download": [{ name: "설치 파일", request: plain("/download"), expect: all(200) }],
   "GET /me": [{ name: "내 기기", request: plain("/me"), expect: all(200) }],
-  "GET /assets/:file": [{ name: "스타일시트", request: plain(assetPath("site.css")), expect: all(200) }],
-  "GET /favicon.ico": [{ name: "별칭", request: plain("/favicon.ico"), expect: all(200) }],
+  "GET /assets/:file": [{ name: "영상(정적 자산이 아닌 것)", request: plain(assetPath("flow-light.mp4")), expect: all(200) }],
   "POST /auth/web/logout": [{ name: "로그아웃", request: webForm("/auth/web/logout"), expect: all(303) }],
   "POST /me/sessions/:id/revoke": [{ name: "모르는 세션", request: webForm(() => `/me/sessions/${newId()}/revoke`), expect: by(303, 303, 303, 303, 303, 303, 303, 303) }],
   // 내 정보 지우기(사이트 개편 4회차): 확인 판은 웹 세션만(관리자 채널은 지울 수 없어 내 기기로), 실행은 틀린 확인 값이라 아무것도 쓰지 않고 303

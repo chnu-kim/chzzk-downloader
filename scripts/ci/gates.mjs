@@ -618,7 +618,7 @@ export const HOOKS = {
       { gate: 'design-tokens', paths: DESIGN_TOKENS_FILES },
       { gate: 'design-lint', paths: [/^app\/src\//, /^worker\/src\/http\//, /^design\/ui\.css$/, /^scripts\/design\//] },
       { gate: 'design-copy', paths: [/^app\/src\/lib\/copy\//, /^worker\/src\/http\/copy\.ts$/, /^design\/copy\//, /^docs\/design\/system\/(content|patterns|web)\.md$/, /^help\//, /^site\//, /^scripts\/design\//] },
-      { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|third-party\.generated|pages)\.ts$/, /^worker\/assets\//, /^licenses\//, /^scripts\/design\//] },
+      { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|third-party\.generated|pages)\.ts$/, /^worker\/(assets|public)\//, /^worker\/src\/http\/site-css\.generated\.ts$/, /^licenses\//, /^scripts\/design\//] },
     ],
   },
   'commit-msg': { always: ['scan-msg'], when: [] },

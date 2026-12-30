@@ -7,7 +7,6 @@ import { LATEST_VIEW_CACHE } from "../../src/http/landing";
 import { NOTICE_CACHE } from "../../src/http/notice";
 import { SUMS_CACHE } from "../../src/http/releases";
 import { assetPath } from "../../src/http/assets";
-import { SITE_CSS } from "../../src/http/site-css.generated";
 import { createFakeChzzk, FAKE_ACCOUNTS, type FakeChzzk } from "../fake-chzzk.mjs";
 import { installFakeChzzk, type FakeNet } from "../network";
 import { A1, ADMINS, B2, D4 } from "../store/helpers";
@@ -111,9 +110,6 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(t).toContain(`<meta property="og:image" content="${ORIGIN}${assetPath("og.png")}">`);
     for (const p of ["og:title", "og:type", "og:url", "og:description", "og:image:width", "og:image:height", "og:image:alt"]) expect(t).toContain(`<meta property="${p}"`);
     expect(t).toContain('<meta name="description"');
-    const img = await new Browser().get(assetPath("og.png"));
-    expect([img.status, img.headers.get("Content-Type")]).toEqual([200, "image/png"]);
-    await img.arrayBuffer();
   });
 
   it("(g) Accept-CH(와 Critical-CH)는 어떤 랜딩·설치 파일·내 기기 응답에도 없다", async () => {
@@ -612,16 +608,7 @@ describe("웹 로그아웃", () => {
   });
 });
 
-describe("스타일시트", () => {
-  it("해시 이름: 200, text/css, 불변 캐시, 본문 = SITE_CSS", async () => {
-    const res = await new Browser().get(assetPath("site.css"));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("text/css; charset=utf-8");
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(await res.text()).toBe(SITE_CSS);
-  });
-
+describe("스타일시트(정적 자산, 실제 응답은 worker-e2e가 본다)", () => {
   it.each(["/assets/site.css", "/assets/site.0000000000000000.css", "/assets/other.css"])("%s는 404 JSON", async (path) => {
     const res = await new Browser().get(path);
     expect([res.status, await res.json()]).toEqual([404, { code: "not_found" }]);

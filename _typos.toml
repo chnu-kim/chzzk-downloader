@@ -17,6 +17,8 @@ extend-exclude = [
   # 생성물(서드파티 고지 목록): 크레이트 이름(flate2·writeable)과 저작권 문구 원문
   # ("x11rb Contributers", "McCann" 등)을 바이트 그대로 옮기므로 고칠 수 없다
   "worker/src/http/third-party.generated.ts",
+  # 생성물(정적 자산): 파일 이름의 내용 해시가 우연히 낱말처럼 읽힌다. 원본(site.css·그림)은 제자리에서 본다
+  "worker/public/assets/",
 ]
 
 [default.extend-words]

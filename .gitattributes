@@ -29,3 +29,6 @@ scripts/ci/testdata/** text eol=lf
 
 # 릴리스 노트(latest.json notes의 원천): CRLF·BOM 없이 LF로 둔다(xtask parse_notes도 정규화한다)
 release/notes/** text eol=lf
+
+# Worker 정적 자산(scripts/design/worker-gen.mjs 생성물). 이름의 해시와 바이트가 맞아야 하므로 그대로 둔다
+worker/public/** -text

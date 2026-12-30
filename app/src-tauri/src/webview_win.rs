@@ -5,6 +5,8 @@
 //!   단축키를 끈다(프런트 `guards.ts`가 막지 못하는 WebView2 자체 처리까지).
 //! - `ICoreWebView2Settings4::SetIsGeneralAutofillEnabled(false)`: 입력칸 자동완성 제안을 끈다.
 //!
+//! 창이 최소화된 동안에는 `ICoreWebView2_19::SetMemoryUsageTargetLevel(LOW)`로 메모리를 줄인다(app.md 구현 중 변경 1007, 모든 빌드).
+//!
 //! 컨텍스트 메뉴 설정은 건드리지 않는다: 입력칸의 붙여넣기 메뉴를 살리고 나머지는 프런트가 막는다.
 //!
 //! 모듈은 어느 OS에서나 컴파일되고(판단 함수·테스트), 실제 COM 호출(`harden`)은 Windows에서만 있다. Windows의 debug
@@ -54,6 +56,52 @@ fn apply(
     Ok(())
 }
 
+/// 창이 최소화된 동안 WebView2에 메모리를 줄여 달라고 하고, 되돌아오면 평소대로 돌린다.
+/// 화면 스크립트는 멈추지 않는다(`TrySuspend`와 다르다): 받기 진행과 알림이 그대로 돈다.
+/// 상태가 바뀔 때만 부른다. 실패는 로그만 남긴다.
+#[cfg(windows)]
+pub fn follow_minimized<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LOW: AtomicBool = AtomicBool::new(false);
+    let low = window.is_minimized().unwrap_or(false);
+    if LOW.swap(low, Ordering::Relaxed) == low {
+        return;
+    }
+    let queued = window.with_webview(move |webview| {
+        if let Err(e) = set_memory_target(&webview.controller(), low) {
+            tracing::warn!(error = %e, "WebView2 메모리 목표를 바꾸지 못함");
+        }
+    });
+    if let Err(e) = queued {
+        tracing::warn!(error = %e, "WebView2 메모리 목표 작업을 맡기지 못함");
+    }
+}
+
+#[cfg(windows)]
+fn set_memory_target(
+    controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    low: bool,
+) -> windows::core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        ICoreWebView2_19,
+    };
+    use windows::core::Interface;
+    let level = if low {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    // COM 호출은 unsafe다. 컨트롤러는 UI 스레드에서 받았고 이 클로저도 그 스레드에서 돈다.
+    unsafe {
+        // 오래된 런타임에는 인터페이스가 없을 수 있다: 그때는 건너뛴다
+        if let Ok(w) = controller.CoreWebView2()?.cast::<ICoreWebView2_19>() {
+            w.SetMemoryUsageTargetLevel(level)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,6 +122,10 @@ mod tests {
             src.contains("!cfg!(debug_assertions)")
                 || src.contains("should_apply(cfg!(debug_assertions))")
         );
+        // 최소화 때 메모리: 목표만 낮추고 화면을 재우지 않는다(받기 진행이 멈추지 않게)
+        assert!(src.contains("SetMemoryUsageTargetLevel(level)"));
+        let suspend = ["Try", "Suspend("].concat();
+        assert!(!src.contains(&suspend));
         // 컨텍스트 메뉴 설정은 부르지 않는다(입력칸 붙여넣기 메뉴를 살린다)
         let menus = ["SetAreDefault", "ContextMenusEnabled("].concat();
         assert!(!src.contains(&menus));

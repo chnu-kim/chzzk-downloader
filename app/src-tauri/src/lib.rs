@@ -469,6 +469,17 @@ pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, e: RunEvent) {
         } => {
             on_window_focus(app, &label, focused);
         }
+        // 최소화와 되돌리기는 크기 변경으로 온다(Windows): 최소화된 동안 WebView2 메모리를 줄인다
+        #[cfg(windows)]
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::Resized(_),
+            ..
+        } if label == "main" => {
+            if let Some(w) = app.get_webview_window("main") {
+                webview_win::follow_minimized(&w);
+            }
+        }
         // macOS Cmd+Q·Dock 종료는 창 닫기 없이 여기로 온다(code None). `quit`의 `app.exit(0)`은 Some(0).
         RunEvent::ExitRequested {
             code: None, api, ..

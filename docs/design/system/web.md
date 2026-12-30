@@ -626,3 +626,7 @@ g-web §4.2 G1~G7(세션 없는 POST 무안내, 재삭제 404, 성공 피드백 
     - **영상 넷은 Worker에 남는다**: 정적 자산은 `Range` 요청에 206이 아니라 200으로 답하는데 Safari는 그런 서버의 영상을 재생하지 않는다. `assets.generated.ts`는 영상만 base64를 싣고 나머지는 해시만 싣는다.
     - **`/favicon.ico`**: Worker 라우트를 없앴다. Content-Type이 `image/x-icon`에서 `image/vnd.microsoft.icon`으로 바뀐다(Cloudflare가 확장자로 정한다. 같은 형식의 등록된 이름이다).
     - **검사**: 바이트·크기·예산은 `worker-gen --check`, 실제 응답 헤더와 없는 이름의 404는 `worker-e2e`의 `staticAssets`가 본다. vitest는 주소와 영상만 본다.
+66. **문서 표의 파일 이름과 고대비 숫자 칸(2026-12-30).** 0.28.0 기준 그림에서 찾은 흠 둘을 고쳤다.
+    - **파일 이름**: `.doc-main table code`는 `overflow-wrap: normal`이다. `anywhere`는 칸의 최소 폭을 한 글자로 계산해 자리가 남아도 ‘session.json’이 세 줄로 갈렸다. 좁은 화면에서는 표가 그만큼 더 넓어지고 `.scroll` 안에서 가로로 움직인다.
+    - **숫자 칸**: 강제 색상에서 배경이 사라져 칸의 경계가 없었다. 다른 면과 같이 `CanvasText` 1px 테두리를 둔다.
+    - **그대로 둔 것**: 좁은 폭 거부 기록의 [허가]와 [차단…]·[지우기] 사이 24는 두 묶음으로 읽히게 정한 값이고, 재어 보니 24가 맞다.

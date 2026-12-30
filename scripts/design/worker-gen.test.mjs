@@ -2,7 +2,8 @@
 // 깨끗한 씨앗 0, 생성물 손 수정 1, md 부분집합 밖 1, ids 누락 1.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
@@ -78,6 +79,7 @@ function ico(sizes) {
   return Buffer.concat([head, ...layers]);
 }
 
+const SITE_CSS_SEED = '/* x */\nhtml { color: red; }\n';
 const HELP_A = '# 첫 도움말\n\n문단 하나입니다. 둘째 줄도 같은 문단입니다.\n\n1. 하나\n2. 둘\n\n```\ncmd --flag "x"\n```\n';
 const HELP_B = '# 둘째\n\n한 문단.\n';
 // 사용자 문서·정책 원천(ADR-0035·0039). 문서 사이 링크·앵커 확인을 함께 본다
@@ -93,6 +95,7 @@ function mk(files = {}, { gen = true } = {}) {
   const d = join(tmp, `r${seq++}`);
   const all = {
     [PATHS.appIcons]: ICONS_TS,
+    [PATHS.siteCss]: `/* 생성물 */\nexport const SITE_CSS = \`${SITE_CSS_SEED}\`;\nexport const SITE_CSS_HASH = "0123456789abcdef";\n`,
     [LUCIDE_SRC]: LICENSE,
     [HLS_SRC]: LICENSE_HLS,
     [PATHS.appLicense]: APP_LICENSE_MD,
@@ -121,6 +124,34 @@ function mk(files = {}, { gen = true } = {}) {
 
 const cli = (root, ...args) => spawnSync(process.execPath, [SCRIPT, ...args, '--root', root], { encoding: 'utf8' });
 
+test('정적 자산(worker/public): 해시 이름·favicon·_headers를 쓰고, 다른 바이트·빠진 파일·남는 파일을 잡고, 옛 해시를 지운다', () => {
+  const d = mk();
+  const pub = (rel) => join(d, PATHS.publicDir, rel);
+  const names = readdirSync(pub('assets'));
+  const of = (re) => names.find((n) => re.test(n));
+  assert.ok(names.every((n) => /^[a-z0-9-]+\.[0-9a-f]{16}\.(css|svg|ico|png|webp)$/.test(n)), names.join(' '));
+  assert.equal(names.some((n) => n.endsWith('.mp4')), false, '영상은 Range 206이 필요해 Worker가 낸다');
+  assert.equal(readFileSync(pub(`assets/${of(/^site\./)}`), 'utf8'), SITE_CSS_SEED);
+  const og = pub(`assets/${of(/^og\./)}`);
+  assert.equal(createHash('sha256').update(readFileSync(og)).digest('hex').slice(0, 16), of(/^og\./).split('.')[1]);
+  assert.deepEqual(readFileSync(pub('favicon.ico')), readFileSync(join(d, PATHS.assetsDir, 'favicon.ico')));
+  assert.match(readFileSync(pub('_headers'), 'utf8'), /^\/assets\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n {2}X-Content-Type-Options: nosniff\n\/favicon\.ico\n {2}Cache-Control: public, max-age=86400\n/);
+  // 손 수정·빠짐·남는 파일
+  const orig = readFileSync(og);
+  writeFileSync(og, 'x');
+  assert.ok(check(d, ['assets']).some((e) => e.includes('og.') && e.includes('원천과 다르다')));
+  rmSync(og);
+  assert.ok(check(d, ['assets']).some((e) => e.includes('og.') && e.includes('없다')));
+  writeFileSync(og, orig);
+  writeFileSync(pub('memo.txt'), 'x');
+  writeFileSync(pub('assets/og.0000000000000000.png'), 'x');
+  assert.equal(check(d, ['assets']).filter((e) => e.includes('그대로 공개된다')).length, 2);
+  // --write는 옛 해시의 생성물만 지우고 모르는 파일은 남긴다(--check가 계속 알린다)
+  write(d, ['assets']);
+  assert.equal(existsSync(pub('assets/og.0000000000000000.png')), false);
+  assert.equal(existsSync(pub('memo.txt')), true);
+});
+
 // ── 종료 코드 ──
 test('깨끗한 씨앗: --check는 0, 생성물은 원천에서 나온다', () => {
   const d = mk();
@@ -130,7 +161,8 @@ test('깨끗한 씨앗: --check는 0, 생성물은 원천에서 나온다', () =
   const icons = readFileSync(join(d, PATHS.out.icons), 'utf8');
   for (const n of WORKER_ICONS) assert.ok(icons.includes(`name: '${n}'`), n);
   assert.ok(!icons.includes("name: 'eye'"), 'Worker가 쓰는 아이콘만 옮긴다');
-  assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"og\.png": \{ type: "image\/png", hash: "[0-9a-f]{16}", b64: "[A-Za-z0-9+/=]+" \}/);
+  assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"og\.png": \{ type: "image\/png", hash: "[0-9a-f]{16}" \}/);
+  assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"flow-light\.mp4": \{ type: "video\/mp4", hash: "[0-9a-f]{16}", b64: "[A-Za-z0-9+/=]+" \}/);
   assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 Chanwoo Kim \(김찬우, VOD 클립 다운로더 운영자\)\\n\\nPolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
   assert.match(readFileSync(join(d, PATHS.out.help), 'utf8'), /^ {2}\{"id":"a-one","title":"첫 도움말","blocks":\[/m);
   const docs = readFileSync(join(d, PATHS.out.docs), 'utf8');

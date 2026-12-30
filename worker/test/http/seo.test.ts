@@ -1,6 +1,8 @@
 // 검색 엔진과 캐시(사이트 개편): canonical·sitemap.xml·robots.txt(ADR-0042 갱신), 읽기 페이지 캐시(worker.md 구현 중 변경), 색인 페이지끼리 요지가 겹치지 않는다.
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { type AssetName, assetPath } from "../../src/http/assets";
+import { ASSETS } from "../../src/http/assets.generated";
 import { STATIC_PAGE_CACHE } from "../../src/http/reading";
 import { DOCS } from "../../src/http/docs.generated";
 import { LEGAL } from "../../src/http/legal.generated";
@@ -137,14 +139,12 @@ describe("읽기 페이지 캐시(쿠키·R2·DO를 읽지 않는 상수 본문)
   it("읽기 페이지는 매번 다시 확인한다(no-cache): 배포 뒤 옛 HTML이 사라진 옛 해시 에셋을 가리키지 않는다(worker.md 117)", async () => {
     expect(STATIC_PAGE_CACHE).toBe("public, no-cache");
     const t = await (await get("/docs")).text();
-    // 지금 HTML이 가리키는 에셋은 모두 200이다
+    // 지금 HTML이 가리키는 에셋은 모두 지금 표의 주소다. 그 파일이 있는지는 worker-gen --check, 실제로 200인지는 worker-e2e가 본다
+    // (이 시험의 요청은 정적 자산을 거치지 않고 Worker로 바로 간다)
+    const known = new Set((["site.css", ...Object.keys(ASSETS)] as AssetName[]).map(assetPath));
     const assets = [...new Set([...t.matchAll(/\/assets\/[a-z0-9.-]+\.[a-z]+/g)].map((m) => m[0]))];
     expect(assets.length).toBeGreaterThan(0);
-    for (const a of assets) {
-      const r = await get(a);
-      expect([a, r.status]).toEqual([a, 200]);
-      await r.arrayBuffer();
-    }
+    for (const a of assets) expect([a, known.has(a)]).toEqual([a, true]);
   });
 
   it("쿠키·R2를 읽는 화면과 404는 no-store 그대로다", async () => {

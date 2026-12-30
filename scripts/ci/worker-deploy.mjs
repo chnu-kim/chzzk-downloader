@@ -44,7 +44,11 @@ export function parseJsonc(text) {
   return JSON.parse(stripJsonc(text));
 }
 
-// dist/wrangler.json = 원본 wrangler.jsonc에서 main·no_bundle만 바꾼 것(worker.md 구현 중 변경 2·35, 순수). $schema는 둔다
+// 정적 자산 폴더(worker/ 기준). 배포 묶음에도 같은 이름으로 들어가고, dist/wrangler.json은 dist/ 기준이라 ../public이다
+export const PUBLIC_DIR = 'public';
+export const DEPLOY_ASSETS = `../${PUBLIC_DIR}`;
+
+// dist/wrangler.json = 원본 wrangler.jsonc에서 main·no_bundle·assets.directory만 바꾼 것(worker.md 구현 중 변경 2·35, 순수). $schema는 둔다
 export function deployConfig(cfg) {
-  return { ...structuredClone(cfg), main: DEPLOY_MAIN, no_bundle: true };
+  return { ...structuredClone(cfg), main: DEPLOY_MAIN, no_bundle: true, assets: { ...cfg.assets, directory: DEPLOY_ASSETS } };
 }

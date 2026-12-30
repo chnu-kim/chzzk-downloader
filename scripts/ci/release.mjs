@@ -32,7 +32,7 @@ import { ROOT, WORKER_PLACEHOLDER, workspaceVersion } from './gates.mjs';
 import { spawnTool } from './run.mjs';
 import { osKey, targetDir } from './smoke.mjs';
 import { main as versionCheck } from './version-check.mjs';
-import { DEPLOY_DIR, deployConfig, parseJsonc } from './worker-deploy.mjs';
+import { DEPLOY_DIR, deployConfig, parseJsonc, PUBLIC_DIR } from './worker-deploy.mjs';
 
 const IS_WIN = process.platform === 'win32';
 const log = (m) => console.log(`release: ${m}`);
@@ -1583,11 +1583,13 @@ async function cmdSelftest(env) {
       const d = join(work, `bundle-${name}`);
       mkdirSync(join(d, 'dist'), { recursive: true });
       mkdirSync(join(d, DEPLOY_DIR), { recursive: true });
+      mkdirSync(join(d, PUBLIC_DIR), { recursive: true });
+      writeFileSync(join(d, PUBLIC_DIR, '_headers'), '');
       writeFileSync(join(d, 'dist/wrangler.json'), `${JSON.stringify(config, null, 2)}\n`);
       writeFileSync(join(d, 'dist/worker-bundle.json'), `${JSON.stringify(meta)}\n`);
       writeFileSync(join(d, DEPLOY_DIR, '.keep'), '');
       const tgz = join(work, `${name}.tgz`);
-      const r = spawnSync('tar', ['-czf', relative(d, tgz), 'dist', DEPLOY_DIR], { cwd: d, encoding: 'utf8' });
+      const r = spawnSync('tar', ['-czf', relative(d, tgz), 'dist', PUBLIC_DIR, DEPLOY_DIR], { cwd: d, encoding: 'utf8' });
       if (r.status !== 0) throw new Error(`tar 실패: ${r.stderr}`);
       return { tgz, sha: sha256hex(readFileSync(tgz)) };
     };
@@ -2109,7 +2111,7 @@ function cmdWorkerBundle(env) {
   writeFileSync(join(workerDir, 'dist/worker-bundle.json'), `${JSON.stringify(bundleMeta(wranglerVersion))}\n`);
   if (!step('worker-config --dist', spawnSync(process.execPath, [join(ROOT, 'scripts/ci/worker-config.mjs'), '--dist'], { cwd: ROOT, stdio: 'inherit' }))) return 1;
   if (!step('배포용 wrangler 설치(--ignore-scripts)', spawnTool('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: join(workerDir, DEPLOY_DIR), env: wenv }))) return 1;
-  if (!step('묶음 tar', spawnSync('tar', ['-czf', relative(workerDir, tgz), 'dist', DEPLOY_DIR], { cwd: workerDir, stdio: 'inherit' }))) return 1;
+  if (!step('묶음 tar', spawnSync('tar', ['-czf', relative(workerDir, tgz), 'dist', PUBLIC_DIR, DEPLOY_DIR], { cwd: workerDir, stdio: 'inherit' }))) return 1;
   // 자체 확인: 묶음을 풀어 자격 없이 deploy --dry-run(묶음 안의 wrangler가 --no-bundle·exports·--var로 떠야 한다)
   const x = extractBundle(tgz, env);
   if (!x) return 1;

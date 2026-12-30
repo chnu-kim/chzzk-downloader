@@ -78,7 +78,6 @@ describe("경로 표", () => {
       "POST /admin/denied/:channelId/allow",
       "POST /admin/denied/:channelId/dismiss",
       "GET /notice",
-      "GET /favicon.ico",
       "GET /admin/:channelId/disallow",
       "GET /help",
       "GET /privacy",
@@ -126,7 +125,6 @@ describe("경로 표", () => {
     for (const p of ["/download", "/terms", "/docs", "/docs/", "/docs/:slug"]) expect(auth("GET", p)).toBe("none");
     expect(auth("GET", "/assets/:file")).toBe("none");
     expect(auth("GET", "/notice")).toBe("none");
-    expect(auth("GET", "/favicon.ico")).toBe("none");
     for (const p of ["/help", "/privacy", "/privacy/:version", "/licenses"]) expect(auth("GET", p)).toBe("none");
     expect(auth("POST", "/auth/web/logout")).toBe("web");
     expect(auth("POST", "/me/sessions/:id/revoke")).toBe("web");
@@ -152,7 +150,6 @@ describe("경로 표", () => {
       "HEAD /releases-mac/**",
       "GET /assets/:file",
       "GET /notice",
-      "GET /favicon.ico",
       "POST /api/editors/invite",
       "POST /api/editors/remove",
       "POST /api/delegations/leave",

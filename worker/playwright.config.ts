@@ -3,7 +3,7 @@
 //
 // 페이지를 여는 방법(worker.md 구현 중 변경, 단계 (e)): wrangler dev·Durable Object·비밀값 파일을 쓰지 않는다. spec이 Node에서 뷰 함수
 // (src/http의 골격·페이지 렌더러, Playwright TS 로더가 확장자 없는 import를 푼다)를 불러 Response를 만들고, 가짜 출처
-// (e2e/pages.ts의 ORIGIN)의 page.route로 그 본문·헤더(CSP 포함)를 그대로 내보낸다. 스타일시트·아이콘·파비콘은 생성 모듈에서 준다.
+// (e2e/pages.ts의 ORIGIN)의 page.route로 그 본문·헤더(CSP 포함)를 그대로 내보낸다. 스타일시트·그림은 정적 자산 폴더(worker/public)에서 준다.
 // 그래서 webServer가 없다. 이 파일과 e2e/는 worker/tsconfig.json(Workers 타입)에 넣지 않는다(타입 검사는 vitest 쪽 tsc만).
 //
 // 기준선 PNG는 e2e/__shots__/<프로젝트>/에 커밋하고 로컬에서 만들지 않는다: 로컬은 updateSnapshots 'none'(쓰지 않고 실패만),

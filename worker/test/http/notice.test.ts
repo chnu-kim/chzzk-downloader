@@ -1,4 +1,4 @@
-// GET /notice(http/notice.ts, 계약 §2.8): 늘 200 JSON·no-store, R2 get 요청당 최대 1회(isolate 캐시 60초), fail-open(없음·해석 실패·R2 예외 → null), 로그는 reason·errorName뿐.
+// GET /notice(http/notice.ts, 계약 §2.8): 늘 200 JSON·no-store, R2 get 요청당 최대 1회(isolate 캐시 5분), fail-open(없음·해석 실패·R2 예외 → null), 로그는 reason·errorName뿐.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NOTICE_KEY } from "../../src/core/keys";
 import { NOTICE_CACHE, NOTICE_CACHE_MS } from "../../src/http/notice";
@@ -77,7 +77,7 @@ describe("GET /notice", () => {
     expect(await (await call(f.dist)).json()).toEqual({ schema: 1, notice: null });
   });
 
-  it("요청당 R2 get은 1회이고 60초 안 재요청은 R2를 읽지 않는다(캐시), 60초가 지나면 다시 읽는다", async () => {
+  it("요청당 R2 get은 1회이고 5분 안 재요청은 R2를 읽지 않는다(캐시), 5분이 지나면 다시 읽는다", async () => {
     const f = fakeDist({ object: { bytes: enc(GOOD), uploaded: t0 } });
     await call(f.dist);
     await call(f.dist);
@@ -97,7 +97,7 @@ describe("GET /notice", () => {
   });
 
   it("캐시한 공지도 실효 만료가 지나면 내려간다(R2를 다시 읽지 않고)", async () => {
-    // 올린 지 71시간 59분 59초: 캐시 60초 안에 72시간을 넘긴다
+    // 올린 지 71시간 59분 59초: 캐시 5분 안에 72시간을 넘긴다
     const f = fakeDist({ object: { bytes: enc(GOOD), uploaded: t0 - 72 * HOUR + 30_000 } });
     expect(((await (await call(f.dist)).json()) as { notice: unknown }).notice).not.toBeNull();
     advance(31_000);

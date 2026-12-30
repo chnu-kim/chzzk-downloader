@@ -3,7 +3,7 @@
 // 이 파일의 부서진 fixture 버전: 0.5.0(목록에만 있고 객체는 없음), 0.3.0(SHA256SUMS 해석 실패). 캐시 규칙 시험은 0.7.0(64KiB 초과 SUMS)·0.8.0(처음엔 없음)을 쓴다.
 import { env } from "cloudflare:workers";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { LATEST_VIEW_CACHE } from "../../src/http/landing";
+import { LATEST_VIEW_CACHE, LATEST_VIEW_TTL_MS } from "../../src/http/landing";
 import { NOTICE_CACHE } from "../../src/http/notice";
 import { SUMS_CACHE } from "../../src/http/releases";
 import { sha256Hex as tokenHash } from "../../src/core/token";
@@ -62,7 +62,7 @@ interface Row {
   readonly headers?: Record<string, string>;
   /**
    * miss = SUMS·랜딩 latest·공지 캐시를 비운다, hit = 같은 경로를 한 번 먼저 보내 캐시를 데운다(계수 없이),
-   * latestOnly = 데운 뒤 SUMS 캐시만 비운다, stale = 데운 뒤 61초 흐른다(랜딩 latest 캐시 60초 만료), 없으면 상관없다
+   * latestOnly = 데운 뒤 SUMS 캐시만 비운다, stale = 데운 뒤 랜딩 latest·공지 캐시가 만료된다, 없으면 상관없다
    */
   readonly cache?: "miss" | "hit" | "latestOnly" | "stale";
   readonly opts?: CountingOpts;
@@ -128,7 +128,7 @@ const ROWS: readonly Row[] = [
   { n: 43, cred: "app", method: "HEAD", path: R(DMG), headers: INM, cache: "miss", status: 304, get: 1, head: 1 },
   // R2가 10039를 던지는 range 경로는 조건부(INM)를 보지 못하고 416이다(releases.ts getObject 주석)
   { n: 44, cred: "app", path: R(DMG), headers: { ...INM, Range: "bytes=5000-" }, cache: "miss", opts: { throwOnRange: true }, status: 416, get: 2, head: 0 },
-  // 랜딩 `/`(구현 중 변경 38 (가)·113, web.md §15-40): 로그인과 상관없이 latest.json(60초 캐시) + service/notice.json(/notice와 같은 60초 캐시) 2회 이하.
+  // 랜딩 `/`(구현 중 변경 38 (가)·113, web.md §15-40): 로그인과 상관없이 latest.json(5분 캐시) + service/notice.json(/notice와 같은 5분 캐시) 2회 이하.
   // SHA256SUMS는 읽지 않는다(/download가 맡는다). 쿠키를 읽지 않아 DO 0회(ADR-0041)
   { n: 45, cred: "none", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
   { n: 46, cred: "garbage", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
@@ -238,7 +238,7 @@ it.each(ROWS.map((r) => [`#${r.n} ${r.cred} ${r.method ?? "GET"} ${r.path} ${JSO
     expect(warm.status).toBeLessThan(400);
     await warm.arrayBuffer();
     if (row.cache === "latestOnly") SUMS_CACHE.clear();
-    else advance(61_000);
+    else advance(LATEST_VIEW_TTL_MS);
   }
   if (row.cache === "hit") {
     const warm = await viaExports(ORIGIN + row.path, { method: "GET", headers: { ...authHeaders(row.cred), ...(row.headers === UA_MAC ? UA_MAC : {}) } });

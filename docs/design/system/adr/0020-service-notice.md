@@ -14,7 +14,7 @@
 - 실효 만료 = min(`expiresAt`, R2가 기록한 올린 시각 + 72시간). 올리는 사람이 만료를 잘못 적거나 잊어도 3일 안에 내려간다(`NOTICE_TTL_H = 72`, `NOTICE_MAX_CHARS = 80`은 foundations §14 상수이고 `design-tokens` DT15가 대조한다).
 - 글 안전: `<`·`>`, 제어 문자·bidi 서식 문자, `://`·`www.`(링크 금지), 80자 초과는 통째로 거부한다.
 - **fail-open**: 객체 없음, 해석 실패, 크기 초과(2048바이트), R2 예외는 모두 `notice: null`이다. 공지 장애가 서비스 장애가 되지 않는다. 로그는 warn `notice.invalid`·`notice.unavailable`이고 필드는 `reason`·`errorName`뿐이다.
-- 비용: 판정을 isolate 안에 60초 캐시하고(칸 하나) 요청당 R2 get은 최대 1회다. 캐시된 공지도 실효 만료 시각이 지나면 내려간다.
+- 비용: 판정을 isolate 안에 5분 캐시하고(칸 하나) 요청당 R2 get은 최대 1회다. 캐시된 공지도 실효 만료 시각이 지나면 내려간다.
 
 ## 근거
 
@@ -30,7 +30,7 @@
 
 ## 결과
 
-- 바뀌는 곳: `worker/src/core/notice.ts`(순수 `parseNotice`)·`http/notice.ts`(처리기, 60초 캐시)·`core/keys.ts`(객체 키 상수)·`routes.ts`(`GET /notice`, 자격 none), foundations §14 상수 표(`check-tokens.mjs`가 Worker 쪽 사본을 대조), `web.md` §1, `worker.md` 구현 중 변경 100.
+- 바뀌는 곳: `worker/src/core/notice.ts`(순수 `parseNotice`)·`http/notice.ts`(처리기, 5분 캐시)·`core/keys.ts`(객체 키 상수)·`routes.ts`(`GET /notice`, 자격 none), foundations §14 상수 표(`check-tokens.mjs`가 Worker 쪽 사본을 대조), `web.md` §1, `worker.md` 구현 중 변경 100.
 - gate: `worker`(vitest `test/unit/notice.test.ts`·`test/http/notice.test.ts`: 만료 min 규칙, 거부 글자, fail-open, 캐시 안 만료), `design-tokens` DT15.
 - 앱이 이 JSON을 읽어 배너·종류 차단을 그리는 일은 (f) 이후이고 `app.md` 구현 중 변경 72가 계약을 적는다. 그때까지 `GET /notice`는 읽는 쪽이 없다.
 

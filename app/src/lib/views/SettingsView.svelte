@@ -134,9 +134,9 @@
 <!-- 시각 칸(f7 DC-F7.11 꼴): 시 Select + '시' + 분 Select + '분'. 칸 이름 = 행 라벨 + 단위 라벨(`시작 시각 시`).
      상대 값과 같아지는 선택지는 disabled라 시작 == 끝이 되는 패치가 없다(DC-F7.2) -->
 {#snippet timeControl(labelId: string, value: number, other: number, onpick: (minutes: number) => void)}
-  {@const opts = timeOptions(value, other)}
-  {@const h = Math.floor(value / 60)}
-  {@const mi = value % 60}
+  {const opts = $derived(timeOptions(value, other))}
+  {const h = $derived(Math.floor(value / 60))}
+  {const mi = $derived(value % 60)}
   <span class="time-field">
     <Select value={h} options={opts.hours} labelledby="{labelId} {labelId}-h" onchange={(v) => onpick(v * 60 + mi)} />
     <span class="time-unit" id="{labelId}-h">{t('schedule.hour')}</span>
@@ -191,7 +191,7 @@
       {#snippet control({ labelId })}
         {#if dto}
           <!-- 경로가 실제로 잘렸을 때만 포인터 툴팁(DC-14 14.6) -->
-          <span class="path selectable ellipsis" use:clipTitle>{dto.effectiveDownloadFolder}</span>
+          <span class="path selectable ellipsis" {@attach clipTitle}>{dto.effectiveDownloadFolder}</span>
         {:else if loading.visible}
           <span class="pending-path"><Skeleton variant="line" /></span>
         {/if}
@@ -293,7 +293,7 @@
       </SettingsRow>
       <SaveFailedNotice row="rateWindow" />
       {#if dto?.rateWindow.enabled}
-        {@const w = dto.rateWindow}
+        {const w = $derived(dto.rateWindow)}
         <SettingsRow data-save-row="rateWindowStart" label={t('range.start')} data-select-pass>
           {#snippet control({ labelId })}
             {@render timeControl(labelId, w.start, w.end, (v) => save('rateWindowStart', { rateWindow: { start: v } }))}

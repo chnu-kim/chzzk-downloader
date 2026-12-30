@@ -12,7 +12,7 @@
 
 <Section name="disclosure" heading={TITLE.disclosure}>
   {#each DISCLOSURE_VARIANT as variant (variant)}
-    {@const title = variant === 'section' ? DISCLOSURE.sectionTitle : variant === 'inline' ? DISCLOSURE.inlineTitle : variant === 'row' ? DISCLOSURE.rowTitle : DISCLOSURE.groupTitle}
+    {const title = $derived(variant === 'section' ? DISCLOSURE.sectionTitle : variant === 'inline' ? DISCLOSURE.inlineTitle : variant === 'row' ? DISCLOSURE.rowTitle : DISCLOSURE.groupTitle)}
     <Row label={variant} vocab="DISCLOSURE_VARIANT:{variant}" stack>
       {#if variant === 'row'}
         <Row label={STATE_LABEL.rest} stack>

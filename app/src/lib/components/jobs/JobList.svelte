@@ -284,7 +284,7 @@
         {#if group.foldable}
           <!-- 완료 11개부터 기본 접힘(DC-53 R53-3). 머리 줄이 토글이고 접힌 동안은 숨은 개수를 단추에 더한다. 최신 5개는 늘 보이는 줄이라
                펼침이 다루는 영역 밖이고, 나머지가 aria-controls 영역이다(닫히면 hidden, DC-22 22-1). 둘은 같은 그룹 상자 안에 있다 -->
-          {@const hidden = hiddenCount(group, jobs.finishedOpen)}
+          {const hidden = $derived(hiddenCount(group, jobs.finishedOpen))}
           <Disclosure
             variant="group"
             title={group.label}
@@ -305,10 +305,10 @@
                  시간대 속도 제한이 지금 합계 상한일 때(f7 DC-F7.3). 둘 다면 한 줄 글로 잇는다: 가운뎃점 앞은 줄바꿈 없는 공백이라
                  좁은 폭에서 가운뎃점이 줄 머리로 내려가지 않는다 -->
             {#if group.id === 'running'}
-              {@const notes = [
+              {const notes = $derived([
                 power.keepingAwake ? t('power.keepingAwake') : null,
                 windowActive && throttled(group.jobs) ? rateWindowNote() : null,
-              ].filter((n) => n != null)}
+              ].filter((n) => n != null))}
               {#if notes.length}<span class="group-note">{notes.join('\u00a0· ')}</span>{/if}
             {/if}
           </div>
@@ -320,8 +320,8 @@
 
   <!-- 모두 받은 뒤 동작(f6 DC-F6.4): 셸 상태를 읽기 전에는 그리지 않는다 -->
   {#if afterDone.dto}
-    {@const reason = afterDoneReasonText(afterDone.dto.sleep, afterDone.dto.shutDown)}
-    {@const status = afterDoneStatusKey(afterDone.dto.choice)}
+    {const reason = $derived(afterDoneReasonText(afterDone.dto.sleep, afterDone.dto.shutDown))}
+    {const status = $derived(afterDoneStatusKey(afterDone.dto.choice))}
     <div class="list-foot">
       {#if afterDone.failed}
         <!-- 실행 실패 안내(C-f6-13): 일을 시작한 컨트롤(Select) 곁의 인라인. 다시 고르거나 닫을 때까지(구현 중 변경 601 ②) -->

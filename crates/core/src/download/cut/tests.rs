@@ -128,8 +128,9 @@ fn rejects_unknown_structures() {
         (edited(b(b"stts", 0) + 12, &[0, 0, 0, 1]), "stts"),
         (edited(b(b"stsz", 0) + 12, &[0, 0, 0, 119]), "맞지 않는다"),
         (edited(b(b"stsc", 0) + 12, &[0, 0, 0, 2]), "stsc"),
-        (edited(b(b"stsc", 0) + 16, &[0; 4]), "stsc"),
-        (edited(b(b"stsc", 0) + 20, &[0, 0, 0, 9]), "stsc"),
+        (edited(b(b"stsc", 0) + 16, &[0; 4]), "stsc가 맞지"),
+        (edited(b(b"stsc", 0) + 20, &[0; 4]), "stsc가 맞지"),
+        (edited(b(b"stsc", 0) + 20, &[0, 0, 0, 9]), "stsc가 맞지"),
         (edited(b(b"stss", 0) + 12, &[0xff; 4]), "stss"),
         // 위치가 파일 밖, 색인 안
         (edited(b(b"stco", 0) + 12, &[0x7f; 4]), "파일 밖"),
@@ -138,6 +139,7 @@ fn rejects_unknown_structures() {
         (edited(b(b"stco", 0), b"xxxx"), "chunk 위치"),
         (edited(b(b"stsz", 0), b"xxxx"), "크기 표"),
         (edited(b(b"stsd", 0) + 8, &[0; 4]), "stsd"),
+        (edited(b(b"stsd", 0) + 8, &[0, 0, 0, 2]), "stsd"),
     ];
     for (file, want) in &cases {
         assert_source_error(file, want);
@@ -235,4 +237,146 @@ fn large_output_uses_64_bit_positions() {
     assert_eq!(tracks[0].samples[0].off, base);
     assert_eq!(tracks[1].samples[0].off, (5u64 << 30) - c.data.start + base);
     assert!(c.head.windows(4).any(|w| w == b"co64"));
+}
+
+/// 샘플 수 상한은 상한까지 받는다. 크기 표가 한 바이트라도 모자라면 거부한다.
+#[test]
+fn size_table_limits() {
+    let read = |field: u32, n: u32, data: &[u8]| {
+        let body = [&[0; 4][..], &field.to_be_bytes(), &n.to_be_bytes(), data].concat();
+        let list = [Child {
+            kind: *b"stsz",
+            full: &body,
+            body: &body,
+        }];
+        parse_sizes(&list).map(|(_, n)| n).ok()
+    };
+    assert_eq!(read(7, MAX_SAMPLES, &[]), Some(MAX_SAMPLES));
+    assert_eq!(read(7, MAX_SAMPLES + 1, &[]), None);
+    assert_eq!(read(0, 3, &[0; 12]), Some(3));
+    assert_eq!(read(0, 3, &[0; 11]), None);
+}
+
+/// 편집 목록이 비었으면 없는 것과 같다. 빈 편집 뒤에 또 빈 편집이 오는 모양은 모른다.
+#[test]
+fn edit_list_shapes() {
+    let read = |list: &[(u32, i32)]| {
+        let mut body = [[0; 4], (list.len() as u32).to_be_bytes()].concat();
+        for (seg, media) in list {
+            body.extend_from_slice(&seg.to_be_bytes());
+            body.extend_from_slice(&media.to_be_bytes());
+            body.extend_from_slice(&0x1_0000u32.to_be_bytes());
+        }
+        let mut trak = Vec::new();
+        put_box(&mut trak, b"edts", |o| {
+            put_box(o, b"elst", |o| {
+                o.extend_from_slice(&body);
+                Ok(())
+            })
+        })
+        .unwrap();
+        parse_edits(&trak).ok()
+    };
+    assert_eq!(read(&[]), Some((0, 0, 0)));
+    assert_eq!(read(&[(9, 5)]), Some((0, 5, 9)));
+    assert_eq!(read(&[(4, -1), (9, 0)]), Some((4, 0, 9)));
+    assert_eq!(read(&[(4, -1)]), None);
+    assert_eq!(read(&[(4, -1), (9, -1)]), None);
+    assert_eq!(read(&[(4, 0), (9, 0)]), None);
+}
+
+/// 키프레임 표는 마지막 샘플 번호까지 가리킬 수 있고, 그 뒤는 거부한다.
+#[test]
+fn keyframe_table_may_point_at_the_last_sample() {
+    // 영상 샘플은 120개, 키프레임은 6개다
+    let last = find_box(V0, b"stss", 0) + 12 + 5 * 4;
+    assert!(plan_of(&edited(last, &120u32.to_be_bytes()), range(0, None)).is_ok());
+    assert_source_error(&edited(last, &121u32.to_be_bytes()), "stss");
+}
+
+/// 편집 목록이 데이터보다 먼저 끝나면 그 뒤 구간은 영상 밖이다. 길이 0은 끝까지라는 뜻이다.
+#[test]
+fn edit_list_length_bounds_the_range() {
+    let seg = find_box(V0, b"elst", 0) + 12;
+    let short = edited(seg, &5_000u32.to_be_bytes());
+    assert!(plan_of(&short, range(4_999, None)).is_ok());
+    for s in [5_000, 6_000] {
+        assert!(matches!(
+            plan_of(&short, range(s, None)),
+            Err(CutError::OutOfBounds(_))
+        ));
+    }
+    assert!(plan_of(&edited(seg, &[0; 4]), range(6_000, None)).is_ok());
+}
+
+/// 끝 시각에 딱 보이기 시작하는 샘플은 담지 않는다. 한 chunk의 샘플은 새 색인에서도 한 chunk다.
+#[test]
+fn end_is_exclusive_and_chunks_stay_whole() {
+    // 10fps, 키프레임은 2초마다다
+    let out = cut_bytes(V0, range(2_000, Some(4_000)));
+    assert_eq!(mp4::read_tracks(&out)[0].samples.len(), 20);
+    let out = cut_bytes(V0, range(2_000, Some(4_001)));
+    assert_eq!(mp4::read_tracks(&out)[0].samples.len(), 21);
+
+    let chunks = |f: &[u8]| {
+        mp4::chunk_offsets(mp4::find_path(f, &["moov"]).unwrap())
+            .unwrap()
+            .len()
+    };
+    assert_eq!(chunks(&cut_bytes(V0, range(0, None))), chunks(V0));
+}
+
+/// 첫 키프레임이 끝 시각 뒤에 보이면, 그 뒤에 읽히고 먼저 보이는 샘플이 구간에 있어도 보여 줄 것이 없다.
+#[test]
+fn keyframe_shown_after_the_end_is_out_of_bounds() {
+    // 두 번째 샘플(0.3초에 보인다)을 첫 키프레임으로 둔다. 그다음 두 샘플은 0.1초·0.2초에 보인다
+    let f = edited(find_box(V0, b"stss", 0) + 12, &2u32.to_be_bytes());
+    let pres = |i| (mp4::read_tracks(&f)[0].pres(i) * 10.0).round();
+    assert_eq!([1, 2, 3].map(pres), [3.0, 1.0, 2.0]);
+    assert!(matches!(
+        plan_of(&f, range(0, Some(250))),
+        Err(CutError::OutOfBounds(_))
+    ));
+}
+
+/// 시각은 가장 가까운 틱으로 반올림한다. 반은 올린다.
+#[test]
+fn ticks_round_to_nearest() {
+    assert_eq!(ticks(499_999_999, 1), 0);
+    assert_eq!(ticks(500_000_000, 1), 1);
+    assert_eq!(ticks(1_499_999_999, 1), 1);
+    assert_eq!(ticks(2_000_000_000, 90_000), 180_000);
+    assert_eq!(ticks(-5, 1_000), 0);
+}
+
+/// `mdat` 크기는 32비트에 들어가는 마지막 값까지 8바이트 헤더로 적는다.
+#[test]
+fn mdat_header_widens_exactly_past_32_bits() {
+    let at = find_box(V1, b"co64", 1) + 12;
+    // 소리 첫 chunk를 옮겨 데이터 길이를 정한다
+    let cut = |off: u64| {
+        let mut f = V1.to_vec();
+        f[at..at + 8].copy_from_slice(&off.to_be_bytes());
+        let ftyp = be32(&f) as usize;
+        let moov_end = ftyp + be32(&f[ftyp..]) as usize;
+        plan(
+            f[..moov_end].to_vec(),
+            0..ftyp,
+            ftyp + 8..moov_end,
+            6 << 30,
+            range(0, None),
+        )
+        .unwrap()
+    };
+    let probe = cut(1 << 32);
+    let edge = u64::from(u32::MAX) - 8;
+    let off = (1 << 32) + edge - (probe.data.end - probe.data.start);
+
+    let c = cut(off);
+    assert_eq!(c.data.end - c.data.start, edge);
+    assert_eq!(c.head[c.head.len() - 8..], *b"\xff\xff\xff\xffmdat");
+    let c = cut(off + 1);
+    let n = c.head.len();
+    assert_eq!(c.head[n - 16..n - 8], *b"\0\0\0\x01mdat");
+    assert_eq!(be64(&c.head[n - 8..]), edge + 1 + 16);
 }

@@ -17,7 +17,7 @@ import type { DownloadRow, Downloads, Release } from "./landing";
 import { htmlPage } from "./layout";
 import { legalChangeNotice, pendingLegal } from "./legal-change";
 import { icon } from "./icon";
-import { type FigureShotName, type ShotFrame, shotFigure as figureOf } from "./shot";
+import { type FigureShotName, type ShotFrame, shotFigure as figureOf, shotPicture } from "./shot";
 import { dataTable, disclosure, field, linkButton, notice, type TableRow } from "./ui";
 
 type Os = LandingFile["os"];
@@ -39,7 +39,7 @@ export interface DownloadModel {
   readonly downloads: Downloads;
 }
 
-/** 운영체제 기본 순서. 랜딩 접힘·/download 파일 절은 이 순서 그대로, /download 카드만 감지한 OS를 앞으로 옮긴다(cardOrder) */
+/** 운영체제 기본 순서. /download는 감지한 OS를 앞으로 옮긴다(cardOrder) */
 const OS_ORDER: readonly Os[] = ["macos", "windows", "linux"];
 
 /** 받기 버튼 글자에 넣는 파일 종류(코드 상수). 약어는 대문자, AppImage만 고유 표기다(사이트 개편 3회차: 한 표기 규칙) */
@@ -81,7 +81,7 @@ function fileName(name: string): SafeHtml {
   return html`${parts.map((p, i) => (i === 0 ? html`${p}` : html`<wbr>${p}`))}`;
 }
 
-/** /download 카드 순서: 감지한 OS가 맨 앞, 나머지는 기본 순서 */
+/** /download 순서: 감지한 OS가 맨 앞(큰 판·해시 표), 나머지는 기본 순서 */
 const cardOrder = (os: Os | null): readonly Os[] => (os === null ? OS_ORDER : [os, ...OS_ORDER.filter((k) => k !== os)]);
 
 const osOfId = (id: LandingId): Os => LANDING_FILES.find((f) => f.id === id)?.os ?? "linux";
@@ -180,24 +180,25 @@ export function renderLanding(config: Config, m: LandingModel): Response {
   return htmlPage(config, 200, COPY.siteTitle, html`${heroBand(config, m, os)}${featuresBand()}`, { shell: "band", nav: { kind: "anon" }, path: "/", index: true, og: COPY.ogDescription });
 }
 
-// ---- /download(S2): 이 컴퓨터용 버튼 하나 → 운영체제 카드 셋(모든 파일) → 접힌 SHA-256 ----
+// ---- /download(S2, ADR-0816): 큰 판(이 컴퓨터용 단추 + 앱 그림) → 다른 운영체제 목록 → 접힌 SHA-256 ----
+
+/** 그 운영체제의 설치 파일 링크들. 주 파일이 앞이다 */
+function fileLinks(d: Ok, os: Os, s: Shown): readonly SafeHtml[] {
+  return d.rows.filter((r) => osOfId(r.id) === os).map((r) => html`<a href="${releaseHref(s.line, s.version, r.file)}" rel="${RELEASE_REL}">${COPY.getFile(FILE_KIND[r.id])}</a>`);
+}
+
+const howLink = (os: Os): SafeHtml => html`<a href="${osAnchor(os)}">${COPY.installHow(OS_NAME[os])}</a>`;
 
 /**
- * 운영체제 카드: 이름 · 최소 버전 · 그 운영체제의 파일마다 받기 버튼 · 설치 방법. 주 파일이 앞이다.
- * 맥과 나머지의 버전이 다르면(137) 맨 위 줄(top)과 버전이 다른 카드에 그 카드의 최신 버전 줄을 더 보인다: 위 줄이 모든 카드의 버전으로 읽히지 않게.
- * 맥 줄을 읽지 못했으면 버튼 자리에 경고다(맥으로 들어온 화면은 맨 위 경고가 대신한다)
+ * 큰 판이 다루지 않는 운영체제: 이름 · 최소 버전 · 파일마다 링크 한 줄 · 설치 방법.
+ * 맥과 나머지의 버전이 다르면(137) 위 판(top)과 버전이 다른 칸에 그 칸의 최신 버전 줄을 더 보인다: 위 줄이 모든 칸의 버전으로 읽히지 않게.
+ * 맥 줄을 읽지 못했으면 링크 자리에 경고다(맥으로 들어온 화면은 큰 판의 경고가 대신한다)
  */
-function osCard(d: Ok, os: Os, current: boolean, top: Shown | null): SafeHtml {
-  const name = OS_NAME[os];
-  const badge = current ? html` <span class="badge"><span class="sr-only">(</span>${COPY.thisComputer}<span class="sr-only">)</span></span>` : "";
-  const need = needLine(os);
+function osItem(d: Ok, os: Os, top: Shown | null): SafeHtml {
   const s = shownFor(d, os);
   const ver = s === null || s.version === top?.version ? "" : latestOf(s);
-  const files = d.rows
-    .filter((r) => osOfId(r.id) === os)
-    .map((r) => html`<a class="btn btn-lg" href="${releaseHref(s?.line ?? "main", s?.version ?? d.version, r.file)}" rel="${RELEASE_REL}">${COPY.getFile(FILE_KIND[r.id])}</a>`);
-  const actions = s === null && !current ? notice({ tone: "warning", id: "mac-unavailable", body: COPY.releaseUnavailable }) : html`<div class="actions">${files}</div>`;
-  return html`<li class="os-card"><h3 id="${os}">${name}${badge}</h3><p class="meta">${need}</p>${ver}${actions}<p class="card-link"><a href="${osAnchor(os)}">${COPY.installHow(name)}</a></p></li>`;
+  const files = s === null ? notice({ tone: "warning", id: "mac-unavailable", body: COPY.releaseUnavailable }) : html`<ul class="os-files">${fileLinks(d, os, s).map((a) => html`<li>${a}</li>`)}</ul>`;
+  return html`<li class="os-item"><h3 id="${os}">${OS_NAME[os]}</h3><p class="meta">${needLine(os)}</p>${ver}${files}<p>${howLink(os)}</p></li>`;
 }
 
 /**
@@ -239,9 +240,14 @@ export function renderDownload(config: Config, m: DownloadModel): Response {
     const main = os === null ? undefined : d.rows.find((r) => r.id === PRIMARY_ARTIFACT[os]);
     const shown = shownFor(d, os);
     const button = os === null || main === undefined || shown === null ? "" : html`<div class="hero-actions"><a class="btn btn-primary btn-xl" href="${releaseHref(shown.line, shown.version, main.file)}" rel="${RELEASE_REL}">${COPY.getFor(OS_NAME[os])}</a></div>`;
-    top = html`${phone}${button}${shown === null ? notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable }) : latestOf(shown)}`;
+    const version = shown === null ? notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable }) : latestOf(shown);
+    // 이 컴퓨터의 나머지 파일(MSI·deb)은 단추 아래 한 줄에 둔다. 큰 단추와 같은 파일은 되풀이하지 않는다
+    const others = os === null || shown === null ? [] : fileLinks({ ...d, rows: d.rows.filter((r) => r.id !== PRIMARY_ARTIFACT[os]) }, os, shown);
+    const mine = os === null ? "" : html`<p class="meta">${needLine(os)} · ${howLink(os)}${others.map((a) => html` · ${a}`)}</p>`;
+    top = html`${phone}${button}${version}${mine}`;
     const order = cardOrder(os);
-    rest = html`<div class="home-features"><div class="frame"><h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="os-cards">${order.map((k) => osCard(d, k, os === k, shown))}</ul><p class="meta cards-note">${COPY.warnPreview}</p>${fileCheck(d, order)}</div></div>`;
+    const otherOses = order.filter((k) => k !== os);
+    rest = html`<h2 id="os" class="group-title">${os === null ? COPY.osCardsTitle : COPY.landing.otherOs}</h2><ul class="os-items">${otherOses.map((k) => osItem(d, k, shown))}</ul><p class="meta">${COPY.warnPreview}</p>${fileCheck(d, order)}`;
   } else {
     const state =
       d.kind === "none"
@@ -249,6 +255,7 @@ export function renderDownload(config: Config, m: DownloadModel): Response {
         : notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable });
     top = html`${phone}${state}`;
   }
-  const body = html`<div class="home-hero"><div class="frame"><h1>${COPY.downloadsTitle}</h1>${top}</div></div>${rest}`;
+  const shot = html`<div class="hero-panel-shot">${shotPicture(SHOTS.home, { alt: COPY.landing.shotHome.a11y, lazy: false })}</div>`;
+  const body = html`<div class="frame page-download"><div class="hero-panel hero-panel-download"><div class="hero-panel-text"><h1>${COPY.downloadsTitle}</h1>${top}</div>${shot}</div>${rest}</div>`;
   return htmlPage(config, 200, COPY.downloadsTitle, body, { shell: "band", nav: { kind: "anon" }, path: "/download", index: true, og: COPY.downloadOg });
 }

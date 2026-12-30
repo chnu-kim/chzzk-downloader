@@ -227,11 +227,16 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <article
   bind:this={el}
-  class="item job-item"
-  class:new={highlighted}
-  class:failed={job.status === 'failed'}
-  class:picked={picked && pickable}
-  class:wide={!!bar || !!err || !!body || !!block || missing}
+  class={[
+    'item',
+    'job-item',
+    {
+      new: highlighted,
+      failed: job.status === 'failed',
+      picked: picked && pickable,
+      wide: !!bar || !!err || !!body || !!block || missing,
+    },
+  ]}
   data-job-id={job.id}
   data-status={job.status}
   data-playback={job.playbackKind}
@@ -289,12 +294,12 @@
   <!-- 본문 줄: 연결 대기 · 회복 직후 · 멈춘 지 30일 · 완료(파일 없음) · 끝난 생방송 녹화(끝난 이유) · 건너뜀. 실패 작업은 위 오류 본문 아래에 멈춘 지 30일 줄만 더한다.
        완료 행은 상태 줄에 늘 아이콘(✓ 또는 ⚠)이 있으므로 들여쓴다 -->
   {#if body}
-    <p class="job-body" class:indent={missing || !!err}>{body}</p>
+    <p class={['job-body', { indent: missing || !!err }]}>{body}</p>
   {/if}
 
   {#if err?.helpId && !block}
     <!-- L2 도움말 링크(patterns.md §10.1, UI 개편 DC-27): 오류 글(본문·펼친 원문·멈춘 지 30일 줄) 다음, 동작 줄과 분리된 줄. 관리자에게 보내는 갈래는 [문제 보고용 정보 복사](동작 줄) + 이 링크다(M12 리뷰 D1) -->
-    {@const help = noticeHelp(err.helpId)!}
+    {const help = $derived(noticeHelp(err.helpId)!)}
     <p class="job-help indent"><Link variant="web" label={help.label} onclick={help.onclick} tabindex={innerTab ?? 0} /></p>
   {/if}
 

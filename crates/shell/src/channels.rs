@@ -14,10 +14,12 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use chzzk_core::channel::normalize_channel_id;
 use chzzk_core::fsutil::atomic_write;
-use chzzk_core::{ChannelClip, ChannelVideo, Chzzk, ClipPager, is_own_channel};
+use chzzk_core::http::RequestKind;
+use chzzk_core::{ChannelClip, ChannelVideo, Chzzk, ClipPager, Error, is_own_channel};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -38,6 +40,8 @@ const LIST_VERSION: u32 = 1;
 const MAX_SAVED_CLIPS: usize = 500;
 /// 저장해 두는 목록 파일 수(채널마다 둘). 넘으면 오래된 것부터 지운다 **[잠정]**
 const MAX_LIST_FILES: usize = 100;
+/// 치지직이 "요청이 너무 많다"(429)고 답한 뒤 목록을 부르지 않는 동안(app.md 구현 중 변경 1006) **[잠정]**
+const HOLD: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ListKind {
@@ -133,6 +137,8 @@ struct Inner {
     dir: PathBuf,
     /// 요청 차례. 늦게 온 앞 응답이 새 목록을 덮지 않게 견준다
     turn: AtomicU64,
+    /// 이때까지 치지직에 목록을 묻지 않는다
+    held_until: Mutex<Option<Instant>>,
     clips: Mutex<HashMap<String, ClipRun>>,
     /// 목록마다 마지막으로 저장한 차례
     saved: Mutex<HashMap<(String, ListKind), u64>>,
@@ -171,6 +177,7 @@ impl ChannelService {
                 thumbs,
                 dir,
                 turn: AtomicU64::new(0),
+                held_until: Mutex::default(),
                 clips: Mutex::default(),
                 saved: Mutex::default(),
                 lookups: tokio::sync::Mutex::default(),
@@ -195,6 +202,21 @@ impl ChannelService {
         }
     }
 
+    /// 치지직에 묻는다. 앞서 429를 받았으면 [`HOLD`]가 지날 때까지 묻지 않고 같은 오류를 준다.
+    async fn ask<T>(&self, call: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
+        if lock(&self.inner.held_until).is_some_and(|t| Instant::now() < t) {
+            return Err(Error::HttpStatus {
+                status: 429,
+                kind: RequestKind::Api,
+            });
+        }
+        let got = call.await;
+        if matches!(got, Err(Error::HttpStatus { status: 429, .. })) {
+            *lock(&self.inner.held_until) = Some(Instant::now() + HOLD);
+        }
+        got
+    }
+
     fn turn(&self) -> u64 {
         self.inner.turn.fetch_add(1, Ordering::SeqCst) + 1
     }
@@ -203,7 +225,8 @@ impl ChannelService {
     pub async fn videos(&self, channel_id: &str) -> Result<ChannelVideosDto, AppError> {
         let id = self.admit(channel_id)?;
         let turn = self.turn();
-        let got = (self.inner.client)().list_channel_videos(&id).await;
+        let client = (self.inner.client)();
+        let got = self.ask(client.list_channel_videos(&id)).await;
         self.admit(&id)?;
         let (list, error) = match got {
             Ok(l) => {
@@ -252,7 +275,8 @@ impl ChannelService {
                 .map(|r| r.started)
                 .ok_or_else(|| AppError::invalid_input("모르는 클립 목록 위치입니다"))?,
         };
-        let got = (self.inner.client)().list_channel_clips(&id, cursor).await;
+        let client = (self.inner.client)();
+        let got = self.ask(client.list_channel_clips(&id, cursor)).await;
         self.admit(&id)?;
         let page = match got {
             Ok(p) => p,
@@ -333,7 +357,8 @@ impl ChannelService {
     /// `channel_live_status`: 지금 방송 중인지. 옛 상태는 뜻이 없어 저장하지 않는다.
     pub async fn live_status(&self, channel_id: &str) -> Result<ChannelLiveStatusDto, AppError> {
         let id = self.admit(channel_id)?;
-        let got = (self.inner.client)().channel_live_status(&id).await;
+        let client = (self.inner.client)();
+        let got = self.ask(client.channel_live_status(&id)).await;
         self.admit(&id)?;
         let live = got.map_err(|e| AppError::from(&e))?;
         Ok(ChannelLiveStatusDto {

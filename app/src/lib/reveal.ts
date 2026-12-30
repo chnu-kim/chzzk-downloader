@@ -305,7 +305,7 @@ export function settleFocusLines(el: Element): boolean {
 }
 
 /**
- * Svelte 동작: 안의 컨트롤(aria-describedby 이유가 딸린 Select 등)의 이유 글을 컨트롤과 함께 보이게 스크롤 자리를 잡는다(UI 개편 MG2 덧붙임).
+ * Svelte attachment: 안의 컨트롤(aria-describedby 이유가 딸린 Select 등)의 이유 글을 컨트롤과 함께 보이게 스크롤 자리를 잡는다(UI 개편 MG2 덧붙임).
  * 목록 제목 줄의 [모두 마친 뒤 동작] Select는 못 고르는 선택지의 이유 두 줄이 칸 바로 아래에 있는데, 낮은 창(320×231)에서 칸은 보이고
  * 이유만 창 밖이었다(합치기 뒤 하네스 sticky/reason-hidden). 두 때에 `revealReasonOf`를 부른다.
  * - 컨트롤이 포커스를 받을 때(자신이 포커스라 따로 지킬 것이 없다)
@@ -350,11 +350,9 @@ export function reasonInView(node: HTMLElement) {
     for (const t of INPUT_EVENTS) window.addEventListener(t, stop, { capture: true, passive: true });
     offScroll = onUserScroll(stop);
   }
-  return {
-    destroy() {
-      node.removeEventListener('focusin', onFocus);
-      stop();
-    },
+  return () => {
+    node.removeEventListener('focusin', onFocus);
+    stop();
   };
 }
 
@@ -377,12 +375,12 @@ export function onUserScroll(fn: () => void): () => void {
 }
 
 /**
- * Svelte 동작: 붙은 요소(배너 자리)가 나타나거나 크기가 바뀔 때마다 `keepFocusAfterGrow`를, 막힌 단추에 새 이유가 생겼을 때 한 번 `revealReasonIn`을
+ * Svelte attachment: 붙은 요소(배너 자리)가 나타나거나 크기가 바뀔 때마다 `keepFocusAfterGrow`를, 막힌 단추에 새 이유가 생겼을 때 한 번 `revealReasonIn`을
  * 부른다(UI 개편 MG2). 나타남은 0에서 자란 것으로 친다: 앱을 켠 뒤 업데이트 배너가 늦게 나타나 그 아래 주소 칸(포커스)을 창 밖으로 밀었다
  * (아주 크게 320×231 `x-update-downloading`)
  */
 export function focusKeeper(node: HTMLElement) {
-  if (typeof ResizeObserver === 'undefined') return {};
+  if (typeof ResizeObserver === 'undefined') return;
   let last = 0;
   // 이유를 맞춘 (포커스, 이유 id들) 짝. 같은 짝이면 다시 맞추지 않는다: 진행 글 길이가 바뀌어 배너 크기가 바뀔 때마다 사용자가 치워 둔
   // 스크롤을 되당겼다(MG2 리뷰 D4). 막힌 단추를 누른 직후처럼 새 이유가 생겼을 때 한 번만 맞춘다
@@ -404,9 +402,5 @@ export function focusKeeper(node: HTMLElement) {
     revealReasonIn(node);
   });
   ro.observe(node);
-  return {
-    destroy() {
-      ro.disconnect();
-    },
-  };
+  return () => ro.disconnect();
 }

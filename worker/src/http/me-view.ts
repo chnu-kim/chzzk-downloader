@@ -1,6 +1,6 @@
 // 내 계정(/me) 렌더러(ADR-0043, 2026-12-25 재설계). 순수 함수: 모든 출력은 HTML 태그드 템플릿을 거친다.
 // 비로그인: 가운데 판 하나(제목 → 한 줄 → 로그인 전 고지 → [치지직으로 로그인]).
-// 로그인: 계정 머리(채널 · 허가 상태 · [관리 화면]·[로그아웃]) → 내 기기 카드 → 편집자 → 내 정보 지우기.
+// 로그인(ADR-0816, 폭 680 한 열): 계정 머리(채널 · 허가 상태 · [관리 화면]·[로그아웃]) → 내 기기 상자 → 편집자 → 내 정보 지우기.
 // 웹 로그인 성공·끊기·로그아웃·초대 결과의 303은 모두 여기로 온다(flash 한 번). UI 셸, noindex.
 // 이 모듈은 라우터·저장소·핸들러 파일을 값으로 가져오지 않는다(계약 §2.1. 상수 모듈의 숫자만 읽는다).
 import type { Config } from "../config";
@@ -54,7 +54,7 @@ function revokeName(s: MySessionView, m: MemberModel): string {
   return COPY.revokeA11y(s.id === m.currentSessionId ? `${name}(${COPY.thisBrowser})` : name, kst(s.createdAt));
 }
 
-/** 기기 카드: 아이콘 · 이름 · 언제 로그인했는지 · [끊기]. 지금 이 브라우저는 글자 배지로 알린다 */
+/** 기기 줄(테두리 상자 안의 한 줄): 아이콘 · 이름 · 언제 로그인했는지 · [끊기]. 지금 이 브라우저는 글자 배지로 알린다 */
 function deviceCard(s: MySessionView, i: number, m: MemberModel): SafeHtml {
   const name = deviceLabel(s.kind, s.client);
   const mine = s.id === m.currentSessionId ? html` <span class="badge">${COPY.thisBrowser}</span>` : "";
@@ -68,8 +68,11 @@ function deviceCard(s: MySessionView, i: number, m: MemberModel): SafeHtml {
   return html`<li class="item-card"><span class="item-icon">${icon(s.kind === "app" ? "download" : "monitor")}</span><div class="item-text"><h3>${name}${mine}</h3><p class="meta">${COPY.loggedInLine(twin ? kst(s.createdAt) : ago(s.createdAt, m.now))}${seen}</p></div>${postButton(`/me/sessions/${s.id}/revoke`, m.csrf, COPY.revoke, { a11y })}</li>`;
 }
 
+/** 목록이 아닌 한 줄도 기기 목록과 같은 테두리 상자에 담는다 */
+const rowBox = (row: SafeHtml): SafeHtml => html`<div class="item-cards"><div class="item-card">${row}</div></div>`;
+
 function devicesSection(m: MemberModel): SafeHtml {
-  const cards = m.devices.length === 0 ? html`<p>${COPY.devicesEmpty}</p>` : html`<ul class="item-cards">${m.devices.map((s, i) => deviceCard(s, i, m))}</ul>`;
+  const cards = m.devices.length === 0 ? rowBox(html`<p class="item-text meta">${COPY.devicesEmpty}</p>`) : html`<ul class="item-cards">${m.devices.map((s, i) => deviceCard(s, i, m))}</ul>`;
   return html`<section aria-labelledby="devices"><h2 id="devices">${COPY.devicesTitle}</h2>${cards}</section>`;
 }
 
@@ -79,10 +82,10 @@ function editorsSection(m: MemberModel): SafeHtml {
   const c = COPY.meEditors;
   const cards = m.delegated.map((d) => {
     const name = d.channelName === "" ? d.channelId : d.channelName;
-    return html`<li class="item-card"><div class="item-text"><h4>${name}</h4></div>${postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { fields: { owner: d.channelId }, a11y: c.leaveA11y(name) })}</li>`;
+    return html`<li class="item-card"><div class="item-text"><h3>${name}</h3><p class="meta">${c.delegatedTitle}</p></div>${postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { fields: { owner: d.channelId }, a11y: c.leaveA11y(name) })}</li>`;
   });
-  const mine = cards.length === 0 ? html`<p>${c.noneDelegated}</p>` : html`<ul class="item-cards">${cards}</ul>`;
-  return html`<section aria-labelledby="editors"><h2 id="editors">${c.title}</h2><p>${c.mine(m.editors)} ${c.manage} <a href="/docs/editors">${COPY.editorsDoc}</a></p><h3>${c.delegatedTitle}</h3>${mine}</section>`;
+  const mine = cards.length === 0 ? rowBox(html`<p class="item-text meta">${c.noneDelegated}</p>`) : html`<ul class="item-cards">${cards}</ul>`;
+  return html`<section aria-labelledby="editors"><h2 id="editors">${c.title}</h2><p class="section-note">${c.mine(m.editors)} ${c.manage} <a href="/docs/editors">${COPY.editorsDoc}</a></p>${mine}</section>`;
 }
 
 /** 비로그인 판: 제목 → 약관 한 줄(시행 전) → 폼(#start) → 처리방침 링크. 앱 로그인 확인과 같은 좁은 판이다(ADR-0901) */
@@ -94,7 +97,7 @@ function signInBlock(now: number): SafeHtml {
 /** 사용 허가 상태: 채널 이름 줄 옆의 배지(이 화면에서 가장 중요한 상태라 본문 문장이 아니라 표지로, 사이트 개편 5회차 me-account-bar-type-mix) */
 function accessBadge(m: MemberModel): SafeHtml | "" {
   if (m.allowed === null) return "";
-  return html` <span class="badge">${m.allowed ? COPY.meAccess.allowed : COPY.meAccess.notAllowed}</span>`;
+  return html`<span class="badge">${m.allowed ? COPY.meAccess.allowed : COPY.meAccess.notAllowed}</span>`;
 }
 
 /** 허가가 없으면 그 이유를 푸는 도움말 링크(보조 줄) */
@@ -109,16 +112,16 @@ function deleteSection(m: MemberModel, channelName: string, isAdmin: boolean): S
   const d = COPY.meDelete;
   const md = COPY.mailDraft;
   // 관리자 채널은 이 화면에서도 메일로도 지울 수 없다(차단 대상이 아니다): 그 사실 한 줄만 두고 결과 설명·확인 값·메일 버튼을 보이지 않는다(사이트 개편 5회차)
-  if (isAdmin) return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.adminNote}</p></section>`;
+  if (isAdmin) return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2>${rowBox(html`<p class="item-text meta">${d.adminNote}</p>`)}</section>`;
   const code = m.eraseCode === null ? html`<p>${d.unavailable}</p>` : eraseCodeSummary(m.eraseCode);
   // 다른 길: 채널 이름과 확인 값을 채운 메일(확인 값이 없으면 채널 이름만). 메일 앱이 없을 때의 주소 줄이 함께 간다
   const href = mailDraftHref(md.eraseSubject, [[md.channelName, channelName], [d.codeLabel, m.eraseCode?.code ?? null]]);
   const mail = disclosure(d.mailTitle, html`<p>${d.mailBody}</p>${code}${mailDraftAction(md.eraseButton, href)}`);
-  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.body}</p><p class="actions">${linkButton("/me/erase", d.title, { lg: true })}</p>${mail}</section>`;
+  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2>${rowBox(html`<p class="item-text meta">${d.body}</p>${linkButton("/me/erase", d.title)}`)}${mail}</section>`;
 }
 
 /**
- * GET /me/erase(UI 셸): 지우면 생기는 일 → [내 정보 지우기](위험, 확인 값을 숨은 칸으로 싣는다) · [취소]. 관리자 차단 확인 판과 같은 모양이다
+ * GET /me/erase(상태 셸, 초대 확인과 같은 판): 지우면 생기는 일 → [내 정보 지우기](위험, 확인 값을 숨은 칸으로 싣는다) · [취소]. 관리자 차단 확인 판과 같은 모양이다
  */
 export function renderEraseConfirm(
   config: Config,
@@ -127,9 +130,9 @@ export function renderEraseConfirm(
   const c = COPY.meErase;
   const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${c.sessions(m.activeSessions)}</li><li>${c.delegations}</li><li>${COPY.confirmDisallow.eraseNames}</li><li>${c.kept(CONSTS.REVOKED_KEEP_DAYS, CONSTS.AUDIT_KEEP_DAYS)}</li><li>${c.again}</li></ul>`;
   const button = postButton("/me/erase", m.csrf, COPY.meDelete.title, { tone: "danger", lg: true, fields: { code: m.code } });
-  const body = html`<h1>${c.title}</h1>${effects}<div class="actions">${button}${linkButton("/me", COPY.cancel, { lg: true })}</div>`;
+  const body = html`<div class="status-card"><h1>${c.title}</h1>${effects}<div class="actions">${button}${linkButton("/me", COPY.cancel, { lg: true })}</div></div>`;
   // 다시 온 판(eraseRetry)은 요청이 실패한 판이다: <title>에 오류 접두를 붙인다(관리 화면 오류 판과 같은 규칙, 사이트 개편 5회차)
-  return htmlPage(config, 200, c.title, body, { shell: "ui", nav: m.nav, path: "/me/erase", flash: m.flash, error: m.flash === "eraseRetry", ...(m.headers === undefined ? {} : { headers: m.headers }) });
+  return htmlPage(config, 200, c.title, body, { shell: "status", nav: m.nav, path: "/me/erase", flash: m.flash, error: m.flash === "eraseRetry", ...(m.headers === undefined ? {} : { headers: m.headers }) });
 }
 
 function memberBody(nav: Nav, m: MemberModel): SafeHtml {
@@ -137,8 +140,9 @@ function memberBody(nav: Nav, m: MemberModel): SafeHtml {
   const isAdmin = nav.kind === "member" && nav.isAdmin;
   // 관리 화면 입구는 관리자에게만 있다(머리글에는 관리 링크가 없다, ADR-0041·0043)
   const admin = isAdmin ? linkButton("/admin", COPY.adminScreen, { lg: true }) : "";
-  const account = html`<div class="account-bar"><div><h1>${name}</h1><p class="meta">${COPY.accountTitle}${accessBadge(m)}</p>${accessHelp(m)}</div><div class="actions">${admin}${postButton("/auth/web/logout", m.csrf, COPY.logout, { lg: true })}</div></div>`;
-  return html`${account}${devicesSection(m)}${editorsSection(m)}${deleteSection(m, name, isAdmin)}`;
+  const badge = accessBadge(m);
+  const account = html`<div class="account-bar"><div class="account-name"><h1>${name}</h1>${badge === "" ? "" : html`<p class="meta">${badge}</p>`}${accessHelp(m)}</div><div class="actions">${admin}${postButton("/auth/web/logout", m.csrf, COPY.logout, { lg: true })}</div></div>`;
+  return html`<div class="page-narrow">${account}${devicesSection(m)}${editorsSection(m)}${deleteSection(m, name, isAdmin)}</div>`;
 }
 
 /** GET /me의 응답. 늘 200, UI 셸, noindex */

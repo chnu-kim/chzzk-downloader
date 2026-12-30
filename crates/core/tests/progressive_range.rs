@@ -397,17 +397,22 @@ async fn changed_index_is_source_changed() {
     assert_eq!(media_ranges(&server).await.len(), 1);
 }
 
-/// 원본은 같은데 새 머리의 지문이 다르거나 머리를 다 쓰기 전에 죽었으면 처음부터 받는다.
+/// 원본은 같은데 새 머리의 지문이 다르거나 머리를 다 쓰기 전에 죽었으면 처음부터 받는다. 받은 것이 없으면 전체 크기가
+/// 0으로 적혀 있어도 다 받은 것으로 보지 않는다.
 #[tokio::test]
 async fn stale_head_restarts() {
     let want = whole(tr(3_000, 9_000)).await;
-    for case in ["crc", "short"] {
+    for case in ["crc", "short", "empty"] {
         let dir = tempfile::tempdir().unwrap();
         let out = out_path(&dir);
         leave_partial(&out, tr(3_000, 9_000), 700).await;
         let mut sc = sidecar(&out);
         match case {
             "crc" => sc["pdRange"]["headCrc"] = 1.into(),
+            "empty" => {
+                sc["committedLen"] = 0.into();
+                sc["progressive"]["totalLen"] = 0.into();
+            }
             _ => sc["committedLen"] = 0.into(),
         }
         std::fs::write(part_files(&out).1, sc.to_string()).unwrap();
@@ -425,6 +430,102 @@ async fn stale_head_restarts() {
         );
         assert_eq!(std::fs::read(&out).unwrap(), want, "{case}");
     }
+}
+
+/// 머리만 쓰고 끊긴 `.part`도 이어받는다. 처음부터 다시 쓰지 않는다.
+#[tokio::test]
+async fn a_part_with_only_the_head_is_resumed() {
+    let want = whole(tr(3_000, 9_000)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    leave_partial(&out, tr(3_000, 9_000), 0).await;
+    let head = sidecar(&out)["pdRange"]["headLen"].as_u64().unwrap();
+    assert_eq!(sidecar(&out)["committedLen"], head);
+    let server = serve(source(), |_, _, _| None).await;
+    let r = get(&server, &out, tr(3_000, 9_000)).await.unwrap();
+    assert!(
+        matches!(r, DownloadOutcome::Completed { resumed_from, .. } if resumed_from == head),
+        "{r:?}"
+    );
+    assert_eq!(std::fs::read(&out).unwrap(), want);
+}
+
+/// 조금씩이라도 받고 있으면 재시도 횟수(5)를 넘겨 끊겨도 계속 이어받는다(색인·데이터 요청 모두).
+#[tokio::test]
+async fn progress_resets_the_retry_count() {
+    let want = whole(tr(3_000, 9_000)).await;
+    for data in [false, true] {
+        let body = source();
+        let server = serve(source(), move |n, a, _| {
+            let cut = if data { 1..9 } else { 0..8 };
+            cut.contains(&n)
+                .then(|| partial(&body[a..a + 100], a, body.len()))
+        })
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let out = out_path(&dir);
+        get(&server, &out, tr(3_000, 9_000)).await.unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), want, "{data}");
+        assert_eq!(media_ranges(&server).await.len(), 10, "{data}");
+    }
+}
+
+/// 색인을 한 바이트도 못 받으면 정해진 횟수만 다시 묻고 끝낸다.
+#[tokio::test]
+async fn index_errors_give_up() {
+    let server = serve(source(), |_, _, _| Some(ResponseTemplate::new(500))).await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let r = tokio::time::timeout(LIMIT, get(&server, &out, tr(3_000, 9_000)));
+    let e = r.await.expect("끝나지 않는다").unwrap_err();
+    assert!(matches!(e, Error::HttpStatus { status: 500, .. }), "{e:?}");
+    assert!(media_ranges(&server).await.len() <= 6);
+}
+
+/// 끝나지 않는지 볼 때 기다리는 시간.
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// 끊기지 않은 받기는 재시도 대기 없이 끝난다.
+#[tokio::test]
+async fn a_clean_download_never_waits_to_retry() {
+    let server = serve(source(), |_, _, _| None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let mut cfg = config(&server);
+    cfg.retry.base = LIMIT * 100;
+    cfg.retry.cap = LIMIT * 100;
+    let ev = Events::default();
+    let r = tokio::time::timeout(LIMIT, run(cfg, request(&out, tr(3_000, 9_000)), &ev));
+    r.await.expect("재시도를 기다린다").unwrap();
+}
+
+/// 색인 응답이 요청보다 길면 남는 바이트는 버리고, 요청한 자리부터 다시 묻는다.
+#[tokio::test]
+async fn extra_index_bytes_are_dropped() {
+    let src = with_free(&source(), 1_500_000);
+    let body = src.clone();
+    let server = serve(src.clone(), move |n, _, b| {
+        let junk = [&body[..=b], &[0xee; 5000]].concat();
+        (n == 0).then(|| partial(&junk, 0, body.len()))
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    get(&server, &out, tr(2_000, 5_000)).await.unwrap();
+    mp4::assert_cut(&src, &std::fs::read(&out).unwrap(), 2.0, 5.0);
+    assert_eq!(media_ranges(&server).await[1].0, 1 << 20);
+}
+
+/// 이어받을 때 색인 위치가 원본에 없으면(416) 원본이 바뀐 것이다. 받다 만 파일을 남기지 않는다.
+#[tokio::test]
+async fn index_416_on_resume_drops_the_part() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    leave_partial(&out, tr(3_000, 9_000), 700).await;
+    let server = serve(source(), |_, _, _| Some(ResponseTemplate::new(416))).await;
+    let e = get(&server, &out, tr(3_000, 9_000)).await.unwrap_err();
+    assert!(matches!(e, Error::SourceChanged { .. }), "{e:?}");
+    assert!(!has_partial(&out));
 }
 
 /// 다른 구간이나 전체 받기의 `.part`에는 이어 쓰지 않고, 생방송 녹화는 건드리지 않는다.

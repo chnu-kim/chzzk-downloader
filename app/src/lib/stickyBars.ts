@@ -202,7 +202,7 @@ export function settleCut(main: HTMLElement, keep: HTMLElement | null): number {
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
 
 /**
- * `.main`에 거는 동작. 머리·탭 줄·바닥 줄의 크기와 창 크기가 바뀔 때마다 다시 재고, 스크롤 때 경계선만 고친다.
+ * `.main`에 거는 attachment. 머리·탭 줄·바닥 줄의 크기와 창 크기가 바뀔 때마다 다시 재고, 스크롤 때 경계선만 고친다.
  * 카드가 열리고 닫히면(자식이 바뀌면) 지켜볼 요소를 다시 찾는다
  */
 export function stickyBars(main: HTMLElement) {
@@ -368,19 +368,17 @@ export function stickyBars(main: HTMLElement) {
   main.addEventListener('focusin', onFocusIn);
   measure();
 
-  return {
-    destroy() {
-      if (frame) cancelAnimationFrame(frame);
-      if (alignFrame) cancelAnimationFrame(alignFrame);
-      cancelLines();
-      main.removeEventListener('focusin', onFocusIn);
-      press.destroy();
-      ro?.disconnect();
-      mo.disconnect();
-      attrs.disconnect();
-      window.removeEventListener('resize', schedule);
-      main.removeEventListener('scroll', under);
-      root.removeAttribute('data-sticky');
-    },
+  return () => {
+    if (frame) cancelAnimationFrame(frame);
+    if (alignFrame) cancelAnimationFrame(alignFrame);
+    cancelLines();
+    main.removeEventListener('focusin', onFocusIn);
+    press.destroy();
+    ro?.disconnect();
+    mo.disconnect();
+    attrs.disconnect();
+    window.removeEventListener('resize', schedule);
+    main.removeEventListener('scroll', under);
+    root.removeAttribute('data-sticky');
   };
 }

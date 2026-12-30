@@ -8,21 +8,18 @@ import { DOCS, DOCS_NAV } from "./docs.generated";
 import { formatDate } from "./format";
 import { helpGroups } from "./help-groups";
 import { HELP } from "./help.generated";
-import { icon, type WorkerIconName } from "./icon";
 import { htmlPage } from "./layout";
 import { legalChangeNotice, pendingLegal } from "./legal-change";
 import { LEGAL, LEGAL_PRIOR } from "./legal.generated";
 import { type Block, type Inline, type MdPage, renderBlocks, renderInline, tocLabel } from "./markup";
 import { type StatusLink, statusCard } from "./pages";
+import { shotPicture } from "./shot";
 
 /** YYYY-MM-DD → 2026. 12. 16.(D49) */
 function dateText(iso: string): string {
   const [y, mo, d] = iso.split("-").map(Number);
   return formatDate({ y: y ?? 0, mo: mo ?? 0, d: d ?? 0, h: 0, mi: 0 });
 }
-
-/** 문서 첫 화면 ‘시작하기’ 카드의 그림(장식, 읽는 글은 카드 제목이 맡는다) */
-const START_ICONS: Readonly<Record<string, WorkerIconName>> = { "/docs/install": "download", "/docs/start": "play" };
 
 /** ‘바뀐 점’ 장(worker-gen.mjs CHANGES_SLUG). 차례를 두지 않는다: 버전이 쌓일수록 숫자만 늘어선 목록이 본문을 밀어낸다(ADR-0815) */
 export const CHANGES_SLUG = "changes";
@@ -112,17 +109,34 @@ export function anchorTitle(href: string): string | undefined {
   return undefined;
 }
 
-/** GET /docs: 주제 카드만. 문제 해결 묶음은 막힌 증상마다 카드 하나다(그 절로 바로 간다). 카드 전체가 제목 링크의 누르는 면이다(CSS ::after) */
+/** 문서 첫 화면의 큰 안내 판이 가리키는 장 */
+const FEATURED = "/docs/start";
+
+/**
+ * GET /docs(ADR-0816): 왼쪽 문서 목록 → 큰 안내 판(첫 영상 다운로드, 앱 그림) → 묶음마다 두 열 목록 → 문제 해결은 증상마다 링크 하나 → 연락처.
+ * 문서 하나뿐인 묶음(업데이트)은 앞 묶음 끝에 붙인다: 제목 아래 줄 하나만 남아 화면이 비지 않게
+ */
 export function renderDocsHome(config: Config): Response {
-  const card = (href: string, title: string, summary: string | null, art?: WorkerIconName): SafeHtml =>
-    html`<li class="feature">${art === undefined ? "" : html`<span class="doc-card-art">${icon(art)}</span>`}<div><h3><a href="${href}">${title}</a></h3>${summary === null ? "" : html`<p>${summary}</p>`}</div></li>`;
-  const groups = DOCS_NAV.map((g, i) => {
-    const cards = g.items.flatMap((it) => (it.href === "/help" ? helpGroups().flatMap((x) => x.topics).map((h) => card(`/help#${h.id}`, h.title, null)) : [card(it.href, it.title, it.summary, START_ICONS[it.href])]));
-    return html`<h2>${g.title}</h2><ul class="grid-card doc-cards${i === 0 ? " doc-cards-start" : ""}">${cards}</ul>`;
+  const row = (it: { readonly href: string; readonly title: string; readonly summary: string | null }): SafeHtml =>
+    html`<li><h3 class="link-row-title"><a href="${it.href}">${it.title}</a></h3>${it.summary === null ? "" : html`<p class="link-row-note">${it.summary}</p>`}</li>`;
+  type Item = (typeof DOCS_NAV)[number]["items"][number];
+  const groups: { readonly title: string; readonly items: Item[] }[] = [];
+  for (const g of DOCS_NAV) {
+    const docs = groups.filter((x) => !x.items.some((it) => it.href === "/help")).at(-1);
+    if (g.items.length === 1 && g.items[0]?.href !== "/help" && docs !== undefined) docs.items.push(...g.items);
+    else groups.push({ title: g.title, items: [...g.items] });
+  }
+  const lists = groups.map((g) => {
+    const links = g.items.some((it) => it.href === "/help")
+      ? html`<ul class="link-items">${helpGroups().flatMap((x) => x.topics).map((h) => html`<li><a href="/help#${h.id}">${h.title}</a></li>`)}</ul>`
+      : html`<ul class="link-rows">${g.items.map(row)}</ul>`;
+    return html`<h2 class="group-title">${g.title}</h2>${links}`;
   });
+  const start = DOCS_NAV.flatMap((g) => g.items).find((it) => it.href === FEATURED);
+  const featured = start === undefined ? "" : html`<div class="hero-panel hero-panel-doc"><div class="hero-panel-text"><h2 class="hero-panel-title"><a href="${start.href}">${start.title}</a></h2><p class="hero-panel-note">${start.summary}</p></div><div class="hero-panel-shot">${shotPicture("shot-home", { alt: "", lazy: false })}</div></div>`;
   const contact = html`<p class="docs-contact">${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
-  const body = html`<h1>${COPY.docsTitle}</h1>${groups}${contact}`;
-  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro });
+  const body = html`<h1>${COPY.docsTitle}</h1>${featured}${lists}${contact}`;
+  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro, docsNav: docsNav("/docs") });
 }
 
 /** GET /docs/:slug(문서 셸, 목록 있음). 모르는 slug는 부르는 쪽이 404로 보낸다 */

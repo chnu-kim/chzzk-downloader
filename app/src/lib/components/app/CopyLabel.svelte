@@ -7,8 +7,8 @@
 </script>
 
 <span class="label-swap"
-  ><span class:off={copied} aria-hidden={copied ? 'true' : undefined}>{label}</span><span
-    class:off={!copied}
+  ><span class={{ off: copied }} aria-hidden={copied ? 'true' : undefined}>{label}</span><span
+    class={{ off: !copied }}
     aria-hidden={copied ? undefined : 'true'}>{t('action.copied')}</span
   ></span
 >

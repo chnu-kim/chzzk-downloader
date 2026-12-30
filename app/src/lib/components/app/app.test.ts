@@ -277,7 +277,7 @@ describe('열과 스크롤 영역', () => {
   it('카드 바닥 줄 포커스 여백은 stickyBars가 CSS 값 위에 더한다: App.svelte에 잰 값 변수가 없다(DC-34, DT2)', () => {
     const css = readFileSync(resolve(__dirname, '../../../App.svelte'), 'utf8');
     expect(css).not.toMatch(/--footer-h/);
-    expect(css).toMatch(/<main class="main" use:stickyBars/);
+    expect(css).toMatch(/<main class=\{\['main',.* \{@attach stickyBars\}/);
   });
 
   it('토스트가 떠 있는 동안 .main 끝에 실제 토스트 높이만큼의 빈 자리가 있다(DC-61·Y4)', async () => {

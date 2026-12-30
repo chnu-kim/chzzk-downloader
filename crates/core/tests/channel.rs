@@ -130,6 +130,26 @@ async fn live_status_without_cookies() {
     requests(&server).await;
 }
 
+/// 채널 사진의 주소를 읽는다. 사진이 없는 채널은 `None`이고, 채널 ID는 소문자로 부른다.
+#[tokio::test]
+async fn channel_image_without_cookies() {
+    let server = MockServer::start().await;
+    for (id, body) in [(B2, "info.json"), (C3, "info_unknown.json")] {
+        Mock::given(method("GET"))
+            .and(path(format!("/service/v1/channels/{id}")))
+            .respond_with(json(&format!("testdata/channel/{body}")))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let c = client(&server);
+    let u = c.channel_image(&B2.to_uppercase()).await.unwrap().unwrap();
+    assert!(u.path().ends_with("/profile.png"), "{u}");
+    assert_eq!(c.channel_image(C3).await.unwrap(), None);
+    assert!(c.channel_image("b2").await.is_err());
+    requests(&server).await;
+}
+
 /// 썸네일: 허용하지 않은 서버는 요청하지 않고, 이동도 요청 전에 거르며, 큰 응답·그림이 아닌 응답은 버린다. 쿠키는 없다.
 #[tokio::test]
 async fn thumbnail_rules() {

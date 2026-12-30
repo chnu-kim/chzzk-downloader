@@ -20,7 +20,7 @@
 최고 등급: E1 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
 - 문서: foundations.md §14 상수 표(`STICKY_RELEASE` 0.50·`STICKY_RESTORE` 0.45), patterns.md §14.1, app.md 구현 중 변경 157.
-- 코드: `app/src/lib/stickyBars.ts`, `App.svelte`(`use:stickyBars`), `design/ui.css`(`.urlbar[data-under]`·`:root[data-sticky="off"]`), `ResolveCard.svelte`(바닥 줄 이유·`alignCardTop`), `receive.ts`(`footerReasonText`).
+- 코드: `app/src/lib/stickyBars.ts`, `App.svelte`(`{@attach stickyBars}`), `design/ui.css`(`.urlbar[data-under]`·`:root[data-sticky="off"]`), `ResolveCard.svelte`(바닥 줄 이유·`alignCardTop`), `receive.ts`(`footerReasonText`).
 - 검사: vitest `card.test.ts`(`nextSticky` 이력·`footerReasonText`), e2e `card.spec.ts`(T34.2~T34.4), 검증 하네스 `sticky/*`.
 ### 재검증 조건
 창 크기 1px 왕복에서 고정이 깜박이거나, 하네스 `sticky/reason-hidden`·`sticky/cut`이 카드 장면에서 다시 늘면 비율을 다시 잰다.

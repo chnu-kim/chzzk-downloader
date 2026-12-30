@@ -614,10 +614,11 @@ fn stco_overflow_is_rejected_but_co64_is_fine() {
 fn malformed_chunk_tables_are_rejected() {
     let moov_at = ftyp().len() as u32;
     for (name, traks) in [
-        ("표 없음", vec![put(b"stsz", &[0; 12])]),
-        ("표 둘", vec![[stco(&[0]), co64(&[0])].concat()]),
+        ("(stco/co64)가 없다", vec![put(b"stsz", &[0; 12])]),
+        ("둘 이상", vec![[stco(&[0]), co64(&[0])].concat()]),
         ("옛 moov 안", vec![stco(&[moov_at + 8])]),
-        ("항목 수 불일치", {
+        ("짧다", vec![put(b"stco", &[0; 7])]),
+        ("항목 수", {
             let mut t = stco(&[0]);
             t[12..16].copy_from_slice(&5u32.to_be_bytes());
             vec![t]
@@ -626,8 +627,36 @@ fn malformed_chunk_tables_are_rejected() {
         let mut b = ftyp();
         b.extend(synth_moov(&traks));
         b.extend(put(b"mdat", &[0; 8]));
-        assert!(rewrite(&b, &udta()).is_err(), "{name}");
+        let e = bad_detail(rewrite(&b, &udta()));
+        assert!(e.contains(name), "{name}: {e}");
     }
+    // 청크가 없는 표(항목 0개)는 잘못된 것이 아니다
+    let b = faststart(|at| vec![stco(&[]), stco(&[at as u32])]);
+    let out = rewrite(&b, &udta()).unwrap().unwrap();
+    assert_chunks_follow(&b, &out, 32);
+}
+
+/// 거부한 까닭.
+fn bad_detail<T>(r: Result<T, Fail>) -> String {
+    match r {
+        Err(Fail::Bad(s)) => s,
+        Err(Fail::Io(e)) => panic!("입출력 오류다: {e}"),
+        Ok(_) => panic!("거부해야 한다"),
+    }
+}
+
+/// 없는 것과 둘인 것을 가려 적는다.
+#[test]
+fn missing_and_duplicate_boxes_have_their_own_reason() {
+    let one = (*b"mdia", 0..4);
+    assert_eq!(
+        only_child(std::slice::from_ref(&one), b"mdia").unwrap(),
+        0..4
+    );
+    assert!(bad_detail(only_child(&[], b"mdia")).contains("없다"));
+    assert!(bad_detail(only_child(&[one.clone(), one], b"mdia")).contains("둘 이상"));
+    assert_eq!(bad_detail(rewrite(&ftyp(), &udta())), "moov가 없다");
+    assert_eq!(bad_detail(read(&ftyp())), "moov가 없다");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -706,6 +735,13 @@ fn rewrite_rejects_a_moov_with_a_zero_sized_child() {
 fn rewrite_does_not_write_a_moov_over_the_size_limit() {
     let huge = vec![0u8; MAX_META_BOX as usize];
     assert!(rewrite(PD, &huge).is_err());
+    // 헤더까지 더해 상한과 같으면 쓴다
+    let edge = MAX_META_BOX as usize - 8;
+    assert_eq!(
+        new_moov(&[], &huge[..edge]).unwrap().len() as u64,
+        MAX_META_BOX
+    );
+    assert!(new_moov(&[], &huge[..edge + 1]).is_err());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -899,6 +935,38 @@ fn huge_moov_is_rejected_before_reading_its_body() {
     assert!(format!("{e:?}").contains("너무 크다"), "{e:?}");
 }
 
+/// 옛 `moov` 본문은 `MAX_META_BOX`와 같은 길이까지 받는다. 본문 대부분이 옛 `udta`면 새 `moov`는 작아서 뒤의 크기 검사에
+/// 걸리지 않으므로, 이 경계는 `plan_rewrite`의 첫 검사만 정한다.
+#[test]
+fn old_moov_body_of_exactly_the_limit_is_rewritten() {
+    let plan = |body_len: u64| {
+        let ftyp = ftyp();
+        let kept = synth_moov(&[stco(&[0])])[8..].to_vec();
+        let end = ftyp.len() as u64 + 8 + body_len;
+        let mut head = ftyp;
+        head.extend_from_slice(&u32::try_from(body_len + 8).unwrap().to_be_bytes());
+        head.extend_from_slice(b"moov");
+        head.extend_from_slice(&kept);
+        let old_udta = body_len - kept.len() as u64;
+        head.extend_from_slice(&u32::try_from(old_udta).unwrap().to_be_bytes());
+        head.extend_from_slice(b"udta");
+        let mut f = SparseFile::new(&head, end + 8);
+        f.put(end, &put(b"mdat", &[]));
+        (plan_sparse(&mut f, &udta()), kept, end)
+    };
+    let (p, kept, end) = plan(MAX_META_BOX);
+    let Plan::Rewrite(p) = p.unwrap() else {
+        panic!("다시 써야 한다");
+    };
+    // 줄어든 자리는 free로 채워 뒤가 움직이지 않는다
+    assert_eq!((p.after, p.out_len()), (end, end + 8));
+    let new = put(b"moov", &[kept, udta()].concat());
+    assert!(p.moov.starts_with(&new), "옛 자식과 새 udta만 남는다");
+    assert_eq!(&p.moov[new.len() + 4..new.len() + 8], b"free");
+
+    assert!(bad_detail(plan(MAX_META_BOX + 1).0).contains("너무 크다"));
+}
+
 /// `moov` 뒤 `free`가 `MAX_META_BOX`를 넘으면 흡수하지 않는다: 새 `moov`가 `free` 크기만큼 메모리를 쓰지 않고, 뒤를
 /// `delta`만큼 옮긴다(Codex medium). 흡수하면 `moov`가 1 GiB가 된다.
 #[test]
@@ -930,6 +998,42 @@ fn huge_free_after_moov_is_not_absorbed() {
     assert_eq!(
         mp4::chunk_offsets(&p.moov[8..]).unwrap(),
         [(i64::from(CHUNK_OFFSET) + delta) as u64]
+    );
+}
+
+/// `MAX_META_BOX`와 같은 `free`까지는 흡수한다: 뒤 바이트와 청크 위치가 그대로다.
+#[test]
+fn free_of_exactly_the_limit_is_absorbed() {
+    let mut head = [ftyp(), synth_moov(&[stco(&[200])])].concat();
+    let end = head.len() as u64 + MAX_META_BOX;
+    head.extend_from_slice(&(MAX_META_BOX as u32).to_be_bytes());
+    head.extend_from_slice(b"free");
+    let mut f = SparseFile::new(&head, end + 8);
+    f.put(end, &put(b"mdat", &[]));
+    let Plan::Rewrite(p) = plan_sparse(&mut f, &udta()).unwrap() else {
+        panic!("다시 써야 한다");
+    };
+    assert_eq!((p.after, p.out_len()), (end, end + 8));
+}
+
+/// 읽다가 파일이 끝나면 파일이 이상한 것이고, 그 밖의 입출력 오류는 그대로 알린다.
+#[test]
+fn short_files_and_io_errors_are_told_apart() {
+    use std::io::ErrorKind::{InvalidData, PermissionDenied, UnexpectedEof};
+    assert!(matches!(
+        fail_error(Fail::Io(UnexpectedEof.into())),
+        Error::Parse { .. }
+    ));
+    assert!(matches!(
+        fail_error(Fail::Io(PermissionDenied.into())),
+        Error::Io { op: "read", .. }
+    ));
+    let f = tempfile::NamedTempFile::new().unwrap();
+    let kind = |read| read_file::<()>(f.path(), read).unwrap_err().kind();
+    assert_eq!(kind(|_| Err(Fail::Io(UnexpectedEof.into()))), InvalidData);
+    assert_eq!(
+        kind(|_| Err(Fail::Io(PermissionDenied.into()))),
+        PermissionDenied
     );
 }
 
@@ -1243,4 +1347,88 @@ fn read_tags_caps_what_it_reads() {
     assert_eq!(mvhd_duration(&v1), Some(2.5));
     v1[24..32].fill(0xff);
     assert_eq!(mvhd_duration(&v1), None);
+}
+
+/// 읽기 결과의 `Debug`는 무엇이 있는지만 보인다.
+#[test]
+fn read_tags_debug_shows_presence_only() {
+    let t = ReadTags {
+        title: Some("비밀 제목".into()),
+        duration_secs: Some(1.0),
+        ..ReadTags::default()
+    };
+    assert_eq!(
+        format!("{t:?}"),
+        "ReadTags { source: false, title: true, day: false, channel_name: false, duration_secs: true }"
+    );
+}
+
+/// 자식이 부모를 넘으면 파일 안이어도 거부한다. 부모의 끝과 같으면 받는다.
+#[test]
+fn a_box_must_end_inside_its_parent() {
+    let mut b = vec![0u8; 40];
+    b[8..12].copy_from_slice(&16u32.to_be_bytes());
+    let end = |b: &[u8]| box_at(&mut SliceSrc(b), 8, 24).map(|f| f.end).ok();
+    assert_eq!(end(&b), Some(24));
+    b[11] = 17;
+    assert_eq!(end(&b), None);
+}
+
+/// 파일 끝에서 찾을 때 `moov`의 머리가 1 MiB씩 읽는 경계에 걸쳐도 놓치지 않는다. 읽은 곳을 되풀이해 읽지 않는다.
+#[test]
+fn moov_head_across_a_tail_chunk_boundary_is_found() {
+    for k in 0..=20u64 {
+        let size = TAIL_CHUNK + k;
+        let len = 5 * TAIL_CHUNK;
+        let mut head = (size as u32).to_be_bytes().to_vec();
+        head.extend_from_slice(b"moov");
+        head.extend_from_slice(&mvhd_secs(1));
+        let mut src = Holes::new(len, vec![(len - size, head)]);
+        let f = moov_at_end(&mut src).unwrap().unwrap();
+        assert_eq!((f.body, f.end), (len - size + 8, len), "{k}");
+    }
+    let mut none = Holes::new(5 * TAIL_CHUNK, Vec::new());
+    assert!(moov_at_end(&mut none).unwrap().is_none());
+    assert!(none.bytes < 6 * TAIL_CHUNK, "{}", none.bytes);
+}
+
+/// 제목 같은 데이터에 든 `moov` 글자를 상자로 보지 않는다.
+#[test]
+fn moov_text_inside_tags_is_not_a_box() {
+    let text = put(b"free", b"moov moov moov moov moov moov moov");
+    let moov = put(b"moov", &[mvhd_secs(1), text].concat());
+    let b = [ftyp(), moov].concat();
+    let f = moov_at_end(&mut SliceSrc(&b)).unwrap().unwrap();
+    assert_eq!(f.body, ftyp().len() as u64 + 8);
+}
+
+/// 길이 상자가 짧아도 길이 칸까지 있으면 읽고, 상자 밖은 읽지 않는다. 눈금이 0이면 길이를 모르는 것이다.
+#[test]
+fn a_short_mvhd_is_read_within_its_box() {
+    let mut b = [0u8; 20];
+    b[12..16].copy_from_slice(&1000u32.to_be_bytes());
+    b[16..20].copy_from_slice(&2500u32.to_be_bytes());
+    let moov = put(b"moov", &put(b"mvhd", &b));
+    let secs = read_duration_in(&mut SliceSrc(&moov)).unwrap();
+    assert_eq!(secs, Some(2.5));
+    b[12..16].fill(0);
+    assert_eq!(mvhd_duration(&b), None);
+}
+
+/// `udta`가 둘이면 첫 것을 읽는다. 상한과 같은 크기까지 읽는다.
+#[test]
+fn first_udta_wins_and_the_limit_is_inclusive() {
+    let named = |s: &str| {
+        let t = Tags {
+            name: Some(s.into()),
+            ..Tags::default()
+        };
+        build_udta(&t, None).unwrap()
+    };
+    let two = put(b"moov", &[named("앞"), named("뒤")].concat());
+    let t = read(&two).unwrap().unwrap();
+    assert_eq!(t.title.as_deref(), Some("앞"));
+    let free = put(b"free", &vec![0u8; MAX_UDTA_BYTES as usize - 8]);
+    let edge = put(b"moov", &put(b"udta", &free));
+    assert_eq!(read(&edge).unwrap(), Some(ReadTags::default()));
 }

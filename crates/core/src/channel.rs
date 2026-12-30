@@ -881,6 +881,47 @@ mod tests {
             }
         }
         assert!(format!("{clip:?}").contains("img.example.invalid"));
+        // 가리는 것만큼 남기는 것도 정해 둔다: 무엇의 로그인지 알 수 있어야 한다
+        let s = format!("{v:?}");
+        assert!(
+            s.contains("video_no: 1") && s.contains("img.example.invalid"),
+            "{s}"
+        );
+        let s = format!("{live:?}");
+        assert!(
+            s.contains("live_id: 7") && s.contains("img.example.invalid"),
+            "{s}"
+        );
+        assert_eq!(
+            format!("{thumb:?}"),
+            r#"Thumbnail { mime: "image/png", bytes: 6 }"#
+        );
+    }
+
+    /// 음수와 수가 아닌 길이는 모르는 길이다. 0초는 아는 길이다.
+    #[test]
+    fn duration_keeps_only_real_lengths() {
+        for bad in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(duration(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(duration(Some(0.0)), Some(0.0));
+        assert_eq!(duration(Some(1.5)), Some(1.5));
+        assert_eq!(duration(None), None);
+    }
+
+    /// 읽지 못한 항목이 있던 쪽이 하나라도 있으면 전체가 끊긴 것이다. 뒤 쪽이 멀쩡해도 지워지지 않는다.
+    #[test]
+    fn a_skipped_item_marks_the_whole_list_truncated() {
+        for bad in 0..2 {
+            let mut c = VideoCollector::default();
+            for i in 0..2 {
+                let mut p = page([i], Some(2));
+                p.skipped = i == bad;
+                c.add(p);
+            }
+            let got = c.finish();
+            assert_eq!((got.videos.len(), got.truncated), (2, true), "{bad}");
+        }
     }
 
     /// 응답의 모양이 바뀌면 빈 목록이나 '방송 안 함'으로 보이지 않고 오류다.

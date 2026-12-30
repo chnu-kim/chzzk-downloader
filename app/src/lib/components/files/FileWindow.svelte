@@ -168,7 +168,7 @@
 </script>
 
 {#snippet pickButton(r: LibraryRecordDto, main: boolean)}
-  {@const id = `${uid}-pick-${r.id}`}
+  {const id = $derived(`${uid}-pick-${r.id}`)}
   <Button
     {...look(main)}
     {id}
@@ -178,7 +178,7 @@
   >
 {/snippet}
 {#snippet forgetButton(r: LibraryRecordDto, main: boolean)}
-  {@const id = `${uid}-forget-${r.id}`}
+  {const id = $derived(`${uid}-forget-${r.id}`)}
   <Button
     {id}
     aria-labelledby={main ? undefined : `${id} ${uid}-line-${r.id}`}
@@ -188,7 +188,7 @@
 {/snippet}
 
 {#snippet rowButton(name: string, r: LibraryRecordDto, label: string, call: (id: number) => Promise<void>)}
-  {@const id = `${uid}-${name}-${r.id}`}
+  {const id = $derived(`${uid}-${name}-${r.id}`)}
   <Button {id} aria-labelledby="{id} {uid}-line-{r.id}" {...block(id)} onclick={() => void go(id, r, call)}>{label}</Button>
 {/snippet}
 
@@ -201,8 +201,8 @@
     {/if}
     <ul>
       {#each records as r (r.id)}
-        {@const file = stateOf(r)}
-        {@const band = total === null ? null : bandOf(r, total)}
+        {const file = $derived(stateOf(r))}
+        {const band = $derived(total === null ? null : bandOf(r, total))}
         <li data-record={r.id}>
           {#if band}
             <span class="band" aria-hidden="true"><span class="skip" style:--p={band.from}></span><span class="part" style:--p={band.len}></span></span>
@@ -237,7 +237,7 @@
 {#snippet footer()}
   <div class="footer file-window-foot">
     {#if lone}<div class="start">{@render forgetButton(lone, true)}</div>{/if}
-    {#if again}{@const r = again}<Button {...block('')} onclick={() => downloadAgain(r)}>{t('file.again')}</Button>{/if}
+    {#if again}{const r = $derived(again)}<Button {...block('')} onclick={() => downloadAgain(r)}>{t('file.again')}</Button>{/if}
     <Button {...look(!lone)} {...block('')} bind:el={closeEl} onclick={close}>{t('common.close')}</Button>
     {#if lone}{@render pickButton(lone, true)}{/if}
   </div>

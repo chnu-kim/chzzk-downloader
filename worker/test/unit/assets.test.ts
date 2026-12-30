@@ -64,8 +64,8 @@ describe("SITE_CSS", () => {
         const body = b.slice(0, b.indexOf("\n}\n")).replace(/\/\*[\s\S]*?\*\//g, "");
         const selectors = [...body.matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => (m[1] ?? "").split(",").map((x) => x.trim()));
         expect(selectors.length).toBeGreaterThan(0);
-        // 셸 안쪽만 바꾼다: 문서 셸(.doc-shell), 띠 셸의 기능 그림(.page-band, 1200, 6회차), 목차 있는 UI 셸(.page-ui:has(> .toc), 1200). 5회차. 랜딩의 넓은 카드(.tile-wide, 2026-12-25)
-        for (const sel of selectors) expect([q, sel, /^(\.doc-shell|\.page-band |\.page-ui:has\(> \.toc\)|\.tile-wide\b)/.test(sel)]).toEqual([q, sel, true]);
+        // 셸 안쪽만 바꾼다: 문서 셸(.doc-shell), 띠 셸의 기능 그림(.page-band, 1200, 6회차), 목차 있는 UI 셸(.page-ui:has(> .toc), 1200). 5회차. 랜딩의 넓은 카드(.tile-wide, 2026-12-25), 큰 안내 판과 두 열 목록(ADR-0816)
+        for (const sel of selectors) expect([q, sel, /^(\.doc-shell|\.page-band |\.page-ui:has\(> \.toc\)|\.tile-wide\b|\.hero-panel\b|\.link-(rows|items)$)/.test(sel)]).toEqual([q, sel, true]);
         for (const sel of selectors) expect([q, sel, /site-(header|footer)/.test(sel)]).toEqual([q, sel, false]);
       }
     }

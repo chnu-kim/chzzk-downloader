@@ -225,6 +225,9 @@ test.describe('채널 바꾸기', () => {
     await open(app);
     const count = async () => (await app.args('list_channel_videos')).length;
     const before = await count();
+    // 막 받은 목록은 다시 부르지 않는다(구현 중 변경 1006)
+    await page.keyboard.press('F5');
+    await page.clock.setSystemTime(Date.now() + 10_000);
     await page.keyboard.press('F5');
     await expect.poll(count).toBe(before + 1);
     await expect(cards(page)).toHaveCount(30);

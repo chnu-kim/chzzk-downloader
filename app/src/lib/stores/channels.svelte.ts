@@ -5,6 +5,19 @@ import type { AppError, ChannelClipsDto, ChannelLiveDto, ChannelVideosDto, MyCha
 
 /** 셸이 프로필 사진을 다시 받는 간격(하루)과 같다 */
 const CHANNELS_FRESH_MS = 24 * 60 * 60 * 1000;
+/** 되돌아온 채널의 목록을 다시 받지 않는 동안. 방송 상태를 다시 묻는 간격(live.svelte.ts STALE_MS)과 같다(구현 중 변경 1006) */
+const KEEP_MS = 30_000;
+/** 막 받은 목록을 사용자가 또 다시 불러와도 요청하지 않는 동안(구현 중 변경 1006) */
+const AGAIN_MS = 3000;
+
+/** 떠난 채널의 받은 그대로 */
+interface Kept {
+  videos: ChannelVideosDto;
+  clips: ChannelClipsDto;
+  live: ChannelLiveDto | null;
+  liveCheckedAt: number | null;
+  at: number;
+}
 
 export class ChannelsStore {
   list: MyChannelDto[] = $state.raw([]);
@@ -44,6 +57,11 @@ export class ChannelsStore {
   #listedAt = 0;
   /** 채널 목록을 부른 차례. 마지막에 부른 답만 쓴다(잠그면 가던 것도 버린다) */
   #listSeq = 0;
+  /** 영상·클립 첫 쪽을 오류 없이 받은 때(ms). 받지 못했으면 0 */
+  #videosAt = 0;
+  #clipsAt = 0;
+  /** 채널 ID → 떠날 때의 목록 */
+  #kept = new Map<string, Kept>();
   /** 거부된 채널에서 옮기는 중인 차례(#gen) */
   #losing: number | null = null;
 
@@ -94,9 +112,31 @@ export class ChannelsStore {
   }
 
   async #open(ch: MyChannelDto | null): Promise<void> {
+    this.#keep();
     this.#clear();
     this.current = ch;
-    await this.refresh();
+    const kept = ch && this.#kept.get(ch.channelId);
+    if (!kept || Date.now() - kept.at >= KEEP_MS) return this.refresh();
+    this.videos = kept.videos;
+    this.clips = kept.clips;
+    this.#videosAt = this.#clipsAt = kept.at;
+    this.live = kept.live;
+    this.liveCheckedAt = kept.liveCheckedAt;
+    if (this.liveCheckedAt === null) await this.refreshLive();
+  }
+
+  /** 두 목록을 오류 없이 다 받은 때. 하나라도 아니면 0 */
+  get #at(): number {
+    const { videosLoading, clipsLoading, videosError, clipsError } = this;
+    return videosLoading || clipsLoading || videosError || clipsError ? 0 : Math.min(this.#videosAt, this.#clipsAt);
+  }
+
+  #keep() {
+    const id = this.current?.channelId;
+    if (!id) return;
+    const at = this.#at;
+    if (at && this.videos && this.clips) this.#kept.set(id, { videos: this.videos, clips: this.clips, live: this.live, liveCheckedAt: this.liveCheckedAt, at });
+    else this.#kept.delete(id);
   }
 
   #clear() {
@@ -105,11 +145,13 @@ export class ChannelsStore {
     this.clips = this.clipsError = this.clipsMoreError = null;
     this.live = this.liveError = this.liveCheckedAt = null;
     this.videosLoading = this.clipsLoading = this.clipsMoreLoading = this.liveLoading = false;
+    this.#videosAt = this.#clipsAt = 0;
   }
 
   /** 잠기면 비운다: 다음에 로그인한 사람에게 앞 사람의 채널이 보이지 않게 */
   reset(): void {
     this.#clear();
+    this.#kept.clear();
     this.#listSeq++;
     this.list = [];
     this.current = null;
@@ -122,6 +164,11 @@ export class ChannelsStore {
   /** 영상·클립 첫 쪽·방송 상태를 다시 부른다 */
   async refresh(): Promise<void> {
     await Promise.all([this.#loadVideos(), this.#loadClips(), this.refreshLive()]);
+  }
+
+  /** 사용자가 다시 불러온다(단추·F5). 막 받았으면 부르지 않는다. 오류가 있으면 바로 다시 부른다 */
+  async again(): Promise<void> {
+    if (Date.now() - this.#at >= AGAIN_MS) await this.refresh();
   }
 
   /** 지금도 그 채널의 그 차례인가 */
@@ -139,10 +186,13 @@ export class ChannelsStore {
       if (gen !== this.#gen || v.channelId !== id) return;
       this.videos = v;
       this.videosError = v.error;
+      this.#videosAt = v.error ? 0 : Date.now();
       // 끝까지 새로 받은 목록이어야 "이 번호가 사라졌다"고 말할 수 있다
       if (!v.error && !v.truncated) void api.linkChannelLibrary(id).catch(() => {});
     } catch (e) {
-      if (this.#live(gen, id) && !this.#lose(e as AppError)) this.videosError = e as AppError;
+      if (!this.#live(gen, id)) return;
+      this.#videosAt = 0;
+      if (!this.#lose(e as AppError)) this.videosError = e as AppError;
     } finally {
       if (gen === this.#gen) this.videosLoading = false;
     }
@@ -158,9 +208,12 @@ export class ChannelsStore {
       if (gen !== this.#gen || c.channelId !== id) return;
       this.clips = c;
       this.clipsError = c.error;
+      this.#clipsAt = c.error ? 0 : Date.now();
       this.clipsMoreError = null;
     } catch (e) {
-      if (this.#live(gen, id) && !this.#lose(e as AppError)) this.clipsError = e as AppError;
+      if (!this.#live(gen, id)) return;
+      this.#clipsAt = 0;
+      if (!this.#lose(e as AppError)) this.clipsError = e as AppError;
     } finally {
       if (gen === this.#gen) this.clipsLoading = false;
     }

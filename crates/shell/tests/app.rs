@@ -835,6 +835,8 @@ async fn open_reveal_mark_missing_and_reconcile_round_trip() {
     };
     {
         let app = open_with_completed(t.path(), &server, &file);
+        // 연 뒤의 파일 확인이 아래에서 지웠다 되돌리는 사이에 끼면 늦게 온 결과가 덮는다
+        app.wait_opening_check();
         assert!(!missing(&app));
         let rec = Recorder::new();
         app.manager.subscribe(rec.sink());

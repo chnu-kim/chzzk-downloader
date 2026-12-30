@@ -96,6 +96,12 @@ pub fn test_bytes(n: usize, seed: u8) -> Vec<u8> {
         .collect()
 }
 
+/// 기본 조각 크기로 `from`부터 받는 요청의 Range 값.
+pub fn piece_from(from: usize) -> String {
+    let piece = chzzk_core::DEFAULT_MEDIA_PIECE.get() as usize;
+    format!("bytes={from}-{}", from + piece - 1)
+}
+
 /// Range를 지원하는 응답기. Range가 없으면 200, 있으면 206(+Content-Range), 범위 밖이면 416.
 pub struct RangeBody(pub Vec<u8>);
 
@@ -105,18 +111,19 @@ impl Respond for RangeBody {
         let Some(range) = req.headers.get("range").and_then(|v| v.to_str().ok()) else {
             return ResponseTemplate::new(200).set_body_bytes(self.0.clone());
         };
-        let start: usize = range
+        let (start, end) = range
             .strip_prefix("bytes=")
-            .and_then(|r| r.strip_suffix('-'))
-            .and_then(|s| s.parse().ok())
-            .expect("bytes=N- 형식");
+            .and_then(|r| r.split_once('-'))
+            .expect("bytes=N-M 형식");
+        let start: usize = start.parse().expect("시작 위치");
+        let end = end.parse().map_or(len, |e: usize| (e + 1).min(len));
         if start >= len {
             return ResponseTemplate::new(416)
                 .insert_header("content-range", format!("bytes */{len}"));
         }
         ResponseTemplate::new(206)
-            .insert_header("content-range", format!("bytes {start}-{}/{len}", len - 1))
-            .set_body_bytes(self.0[start..].to_vec())
+            .insert_header("content-range", format!("bytes {start}-{}/{len}", end - 1))
+            .set_body_bytes(self.0[start..end].to_vec())
     }
 }
 

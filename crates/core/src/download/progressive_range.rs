@@ -2,8 +2,8 @@
 //!
 //! 1. **색인**: 파일 앞부분을 Range로 읽어 `moov`를 찾고 끝까지 받는다(메모리, 상한 `MAX_INDEX`).
 //! 2. **계획**: `cut::plan`이 옮길 원본 범위 `[S, E)`와 새 머리를 정한다.
-//! 3. **데이터**: `.part`에 새 머리를 먼저 쓰고 `bytes=S-(E-1)`을 이어 쓴다. 다 받으면 그대로 일반 mp4라 마무리에 변환이
-//!    없고, 메타데이터는 전체 받기와 같은 길(`tag_pd_part`)을 탄다.
+//! 3. **데이터**: `.part`에 새 머리를 먼저 쓰고 `bytes=S-(E-1)`을 조각(`ClientConfig.media_piece`)으로 차례로 이어 쓴다.
+//!    다 받으면 그대로 일반 mp4라 마무리에 변환이 없고, 메타데이터는 전체 받기와 같은 길(`tag_pd_part`)을 탄다.
 //!
 //! 이어받기는 색인을 다시 받아 원본 지문(크기·색인 길이·crc32)을 견준다. 다르면 `SourceChanged`다. 원본은 같은데 자르는
 //! 계산이 달라졌으면(앱 판올림) 처음부터 다시 쓴다. 이미 다 받은 `.part`는 요청 없이 마무리한다.
@@ -21,7 +21,7 @@ use tokio::time::Instant as TokioInstant;
 use super::cut::{self, Cut, CutError};
 use super::defrag::{be32, be64};
 use super::part::{PartFile, PdRange, ProgressiveState, SIDECAR_VERSION_RANGE, Sidecar};
-use super::progressive::{Conn, content_range, pull, source_changed};
+use super::progressive::{Conn, Step, content_range, content_range_end, pull, source_changed};
 use super::retry::{Failure, classify_failure};
 use super::{DownloadOutcome, Job, finish};
 use crate::error::{Error, Unsupported};
@@ -80,8 +80,13 @@ pub(crate) async fn run(
     loop {
         let before = part.as_ref().map_or(0, PartFile::written);
         let started = TokioInstant::now();
-        let Err(f) = attempt(job, &mut conn, part, &state, total, &mut pending).await else {
-            break;
+        let f = match attempt(job, &mut conn, part, &state, total, &mut pending).await {
+            Ok(Step::Done) => break,
+            Ok(Step::More) => {
+                conn.piece_done();
+                continue;
+            }
+            Err(f) => f,
         };
         let progressed = part.as_ref().map_or(0, PartFile::written) > before;
         conn.recover(job, f, progressed, started).await?;
@@ -234,11 +239,14 @@ async fn read_index(job: &mut Job<'_>, conn: &mut Conn, resuming: bool) -> Resul
             },
         };
         let before = buf.len();
+        let want = want.min(before as u64 + job.chzzk.config().media_piece.get());
         let started = TokioInstant::now();
         if let Err(f) = index_attempt(job, conn, &mut buf, &mut src_len, want).await {
             // 이어받는 중이면 색인을 못 읽었다고 받은 바이트가 틀린 것은 아니다
             job.keep_partial |= resuming && matches!(&f, Failure::Fatal(Error::Unsupported(_)));
             conn.recover(job, f, buf.len() > before, started).await?;
+        } else {
+            conn.piece_done();
         }
     }
 }
@@ -289,7 +297,7 @@ async fn index_attempt(
     Ok(())
 }
 
-/// 데이터 요청 한 번. 끝까지 받았으면 `Ok`. `head`는 `.part`를 만들 때 한 번 쓴다.
+/// 데이터 조각 요청 한 번. `head`는 `.part`를 만들 때 한 번 쓴다.
 async fn attempt(
     job: &mut Job<'_>,
     conn: &mut Conn,
@@ -297,15 +305,18 @@ async fn attempt(
     state: &PdRange,
     total: u64,
     head: &mut Option<Vec<u8>>,
-) -> Result<(), Failure> {
+) -> Result<Step, Failure> {
     let done = part
         .as_ref()
         .map_or(0, |p| p.written().saturating_sub(state.head_len));
     let offset = state.data_start + done;
     if offset >= state.data_end {
-        return Ok(());
+        return Ok(Step::Done);
     }
-    let resp = request(job, conn, offset, state.data_end).await?;
+    let piece_end = offset
+        .saturating_add(job.chzzk.config().media_piece.get())
+        .min(state.data_end);
+    let resp = request(job, conn, offset, piece_end).await?;
     match resp.status() {
         StatusCode::PARTIAL_CONTENT => {}
         StatusCode::OK => {
@@ -320,6 +331,9 @@ async fn attempt(
         s => return Err(unexpected(s)),
     }
     check_range(&resp, offset, Some(state.src_len))?;
+    let end = content_range_end(&resp)
+        .filter(|end| *end > offset)
+        .ok_or_else(|| source_changed("206 응답의 끝 위치가 잘못됐습니다".into()))?;
     conn.just_refreshed = false;
     // 상태 코드와 위치를 확인한 뒤에만 `.part`를 만든다
     let p = match part {
@@ -345,7 +359,14 @@ async fn attempt(
         r.bytes = p.written();
         r.total_bytes = Some(total);
     });
-    pull(job, resp, p, Some(total)).await
+    // 요청보다 많이 보내면 `pull`이 길이 불일치로 끝낸다
+    let until = state.head_len + (end.min(state.data_end) - state.data_start);
+    pull(job, resp, p, Some(until), &mut conn.pace).await?;
+    Ok(if p.written() >= total {
+        Step::Done
+    } else {
+        Step::More
+    })
 }
 
 /// `[from, to)`를 요청한다. 쿠키는 싣지 않는다(`media_get`).

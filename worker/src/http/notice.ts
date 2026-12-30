@@ -1,6 +1,6 @@
 // GET /notice(서비스 공지, 계약 §2.8). 자격 없음, 늘 200 application/json + no-store.
 // 본문 {"schema":1,"notice":null} 또는 {"schema":1,"notice":{ id, level, kinds, text, expiresAt }}.
-// 원천은 R2 service/notice.json 하나(요청당 get 최대 1회, 판정은 isolate 캐시 60초). 없음·해석 실패·R2 예외는 모두 null이다(fail-open: 공지가 없는 것과 같다).
+// 원천은 R2 service/notice.json 하나(요청당 get 최대 1회, 판정은 isolate 캐시 5분). 없음·해석 실패·R2 예외는 모두 null이다(fail-open: 공지가 없는 것과 같다).
 // 로그는 ctx.log만(이벤트 notice.invalid·notice.unavailable, 필드는 reason·errorName뿐).
 import { NOTICE_KEY } from "../core/keys";
 import { Lru } from "../core/lru";
@@ -9,7 +9,7 @@ import type { Ctx } from "../routes";
 import { releaseBucket } from "./r2";
 import { json } from "./respond";
 
-export const NOTICE_CACHE_MS = 60_000;
+export const NOTICE_CACHE_MS = 5 * 60_000;
 
 interface Cached {
   readonly at: number;

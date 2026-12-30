@@ -3,7 +3,7 @@
 // R2 호출(ADR-0045, 구현 중 변경 138): 랜딩 = 보이는 줄의 latest.json + service/notice.json(공지 배너) 2회. 맥으로 들어왔는데 맥 줄이
 // 아직 없으면 기본 줄까지 3회. /download = 두 줄의 latest.json + 줄마다 SHA256SUMS로 4회 이하.
 // 맥의 버전·파일·해시는 맥 줄에서, 나머지는 기본 줄에서 온다. 맥 줄이 없으면 모두 기본 줄이다(분리 전과 같다).
-// latest.json은 isolate 캐시 60초, 공지는 /notice와 같은 캐시 60초, SHA256SUMS는 /releases와 같은 캐시다.
+// latest.json은 isolate 캐시 5분, 공지는 /notice와 같은 캐시 5분, SHA256SUMS는 /releases와 같은 캐시다.
 import { entryContext } from "../core/entry";
 import { LATEST_KEYS, type ReleaseLine } from "../core/keys";
 import { artifactFile, detectedOs, LANDING_FILES, type LandingFile, type LandingId, landingRows, type LatestView, parseLatestView } from "../core/landing";
@@ -24,7 +24,7 @@ import { loadSums } from "./releases";
 import { guardWebPost, memberNav, readWebSession, seeOther, setCookieHeaders } from "./web-session";
 import { LATEST_MAX } from "./update";
 
-export const LATEST_VIEW_TTL_MS = 60_000;
+export const LATEST_VIEW_TTL_MS = 5 * 60_000;
 /** 랜딩 전용 latest.json 요약 캐시(줄마다, isolate마다). /update와 공유하지 않는다: 그쪽은 롤백 직후에도 맞아야 한다 */
 export const LATEST_VIEW_CACHE = new Lru<ReleaseLine, { readonly at: number; readonly view: LatestView }>(2);
 

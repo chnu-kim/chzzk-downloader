@@ -593,6 +593,13 @@ async function staticAssets(html) {
   // 랜딩과 문서가 가리키는 에셋은 모두 있다
   const pages = [html, ...(await Promise.all(["/docs", "/docs/start"].map(async (p) => (await req("GET", p)).text())))];
   for (const path of new Set(pages.flatMap((t) => t.match(/\/assets\/[a-z0-9.-]+\.[a-z0-9]+/g) ?? []))) isStatus(await req("GET", path), 200, path);
+  // 영상은 Worker가 정적 자산에서 읽어 낸다. Safari는 부분 요청에 206이 아니면 재생하지 않는다
+  const clip = /\/assets\/flow-light\.[0-9a-f]{16}\.mp4/.exec(pages.join(""))?.[0];
+  must(clip !== undefined, "문서에 영상 주소가 없다");
+  const part = await req("GET", clip, { headers: { Range: "bytes=0-1" } });
+  isStatus(part, 206, clip);
+  must(/^bytes 0-1\/[1-9][0-9]{3,}$/.test(part.headers.get("content-range") ?? "") && (await part.arrayBuffer()).byteLength === 2, `${clip}의 부분 응답이 다르다`);
+  must(part.headers.get("content-type") === "video/mp4" && part.headers.get("cache-control") === IMMUTABLE, `${clip}의 헤더가 다르다`);
   for (const path of ["/assets/site.0000000000000000.css", "/_headers"]) isStatus(await req("GET", path), 404, path);
 }
 

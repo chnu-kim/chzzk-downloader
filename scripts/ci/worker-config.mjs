@@ -66,7 +66,6 @@
 //                   집합 = CONFIG_KEYS"가 잡는다). 로컬(CI 아님)에서는 아무것도 하지 않는다: 그 자리에 실제 FIFO가 있다.
 // 위반이 있으면 1, 사용법 오류 2.
 
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { join, posix, resolve } from 'node:path';
@@ -188,8 +187,8 @@ function generatedCommon(file, text) {
   return errs;
 }
 
-// assets.generated.ts: 머리 주석 한 줄 + `export const ASSETS = {` + 항목 줄(`  "이름": { type: "image/…", hash: "<16 hex>", b64: "<base64>" },`) + `} as const;`.
-// hash = SHA-256(디코드한 바이트) 앞 16 hex(다시 계산해 본다)
+// assets.generated.ts: 머리 주석 한 줄 + `export const ASSETS = {` + 항목 줄(`  "이름": { type: "image/…", hash: "<16 hex>" },`) + `} as const;`.
+// 바이트는 정적 자산(worker/public)에 있고, 바이트와 해시가 맞는지는 worker-gen --check가 본다
 export function checkGeneratedAssets(text) {
   const file = GENERATED_ASSETS_FILE;
   const errs = generatedCommon(file, text);
@@ -198,7 +197,7 @@ export function checkGeneratedAssets(text) {
   if (lines.length < 4 || !HEADER_LINE.test(lines[0]) || lines[1] !== 'export const ASSETS = {' || lines.at(-1) !== '} as const;') {
     return [...errs, `${file}: 생성물 모양이 아니다(머리 주석 한 줄 + export const ASSETS = { … } as const; 만). node scripts/design/worker-gen.mjs --write assets로 다시 만든다`];
   }
-  const entry = /^ {2}"([a-z0-9.-]+)": \{ type: "(image\/[a-z.+-]+|video\/mp4)", hash: "([0-9a-f]{16})"(?:, b64: "([A-Za-z0-9+/]+={0,2})")? \},$/;
+  const entry = /^ {2}"([a-z0-9.-]+)": \{ type: "(image\/[a-z.+-]+|video\/mp4)", hash: "([0-9a-f]{16})" \},$/;
   const seen = new Set();
   for (const [i, l] of lines.slice(2, -1).entries()) {
     const m = entry.exec(l);
@@ -208,12 +207,6 @@ export function checkGeneratedAssets(text) {
     }
     if (seen.has(m[1])) errs.push(`${file}:${i + 3}: 에셋 이름 ${m[1]}이(가) 두 번 있다`);
     seen.add(m[1]);
-    // 영상만 바이트를 싣는다. 나머지는 정적 자산(worker/public)이고 바이트와 해시는 worker-gen --check가 본다
-    if ((m[4] !== undefined) !== (m[2] === 'video/mp4')) errs.push(`${file}:${i + 3}: b64는 영상(video/mp4)에만 있고 영상에는 꼭 있다`);
-    if (m[4] === undefined) continue;
-    if (m[4].length % 4 !== 0) errs.push(`${file}:${i + 3}: base64 길이가 4의 배수가 아니다`);
-    const got = createHash('sha256').update(Buffer.from(m[4], 'base64')).digest('hex').slice(0, 16);
-    if (got !== m[3]) errs.push(`${file}:${i + 3}: ${m[1]}의 hash가 바이트의 SHA-256 앞 16 hex와 다르다`);
   }
   if (seen.size === 0) errs.push(`${file}: 에셋 항목이 없다`);
   return errs;
@@ -505,7 +498,7 @@ export function checkWrangler(cfg) {
   if (cfg.main !== 'src/index.ts') errs.push('main은 src/index.ts');
   if (typeof cfg.compatibility_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(cfg.compatibility_date)) errs.push('compatibility_date는 YYYY-MM-DD로 고정한다');
   // run_worker_first·not_found_handling을 켜면 그림 요청마다 Worker가 불리거나 앱 API의 404가 달라진다
-  if (!isDeepStrictEqual(cfg.assets, { directory: `./${PUBLIC_DIR}` })) errs.push(`assets는 {"directory": "./${PUBLIC_DIR}"} 하나`);
+  if (!isDeepStrictEqual(cfg.assets, { directory: `./${PUBLIC_DIR}`, binding: 'ASSETS' })) errs.push(`assets는 {"directory": "./${PUBLIC_DIR}", "binding": "ASSETS"} 하나`);
   if (cfg.workers_dev !== true) errs.push('workers_dev: true');
   if (cfg.preview_urls !== false) errs.push('preview_urls: false');
   if (cfg.send_metrics !== false) errs.push('send_metrics: false');

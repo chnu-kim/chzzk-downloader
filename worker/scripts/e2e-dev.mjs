@@ -598,7 +598,7 @@ async function staticAssets(html) {
   must(clip !== undefined, "문서에 영상 주소가 없다");
   const part = await req("GET", clip, { headers: { Range: "bytes=0-1" } });
   isStatus(part, 206, clip);
-  must(/^bytes 0-1\/[1-9][0-9]{3,}$/.test(part.headers.get("content-range") ?? "") && (await part.arrayBuffer()).byteLength === 2, `${clip}의 부분 응답이 다르다`);
+  must(/^bytes 0-1\/[1-9][0-9]{3,}$/.test(part.headers.get("content-range") ?? "") && part.bytes.length === 2, `${clip}의 부분 응답이 다르다`);
   must(part.headers.get("content-type") === "video/mp4" && part.headers.get("cache-control") === IMMUTABLE, `${clip}의 헤더가 다르다`);
   for (const path of ["/assets/site.0000000000000000.css", "/_headers"]) isStatus(await req("GET", path), 404, path);
 }

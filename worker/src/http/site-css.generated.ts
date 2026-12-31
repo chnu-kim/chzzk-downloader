@@ -2119,6 +2119,9 @@ td.cell-action {
 table code {
   overflow-wrap: anywhere;
 }
+.doc-main table code {
+  overflow-wrap: normal;
+}
 td:has(> .when),
 th:has(> .when) {
   white-space: nowrap;
@@ -2738,6 +2741,7 @@ ol.hangul {
   pre,
   .status-card,
   .item-cards,
+  .stats a:not(.btn),
   .hero-panel,
   .hero-panel-shot,
   .toc,
@@ -2820,4 +2824,4 @@ ol.hangul {
   font-weight: var(--weight-strong);
 }
 `;
-export const SITE_CSS_HASH = "5cdf0c5acb955662";
+export const SITE_CSS_HASH = "a946cc3d0d3d190a";

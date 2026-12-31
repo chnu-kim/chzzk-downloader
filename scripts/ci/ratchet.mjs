@@ -227,6 +227,14 @@ export function repoFromRemote(url) {
   return m ? m[1] : null;
 }
 
+// origin의 이름 → GitHub이 지금 쓰는 이름. 저장소 이름을 바꾸면 옛 주소도 계속 이어지지만 실행 기록에는 새 이름만 남는다.
+// 읽지 못하면 null이다(옛 이름으로 대신 비교하지 않는다).
+export function currentRepo(name, api = (path) => spawnSync('gh', ['api', path, '--jq', '.full_name'], { encoding: 'utf8' })) {
+  const v = api(`repos/${name}`);
+  const full = v.status === 0 ? (v.stdout ?? '').trim() : '';
+  return /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(full) ? full : null;
+}
+
 // 옛 기준 → 새 기준에서 느슨해진 키(기준 0으로 되돌린 것, 키 삭제, 허용치 확대 포함)
 export function loosened(oldR, newR) {
   const out = [];
@@ -323,9 +331,14 @@ function cmdWrite(root, from, runId) {
       console.error('ratchet write: --from-run은 숫자 run id다');
       return 2;
     }
-    const repo = repoFromRemote(git(root, ['remote', 'get-url', 'origin']).stdout);
-    if (!repo) {
+    const origin = repoFromRemote(git(root, ['remote', 'get-url', 'origin']).stdout);
+    if (!origin) {
       console.error('ratchet write: origin이 github.com 저장소가 아니다');
+      return 2;
+    }
+    const repo = currentRepo(origin);
+    if (!repo) {
+      console.error(`ratchet write: 저장소 ${origin}의 지금 이름을 읽지 못했다`);
       return 2;
     }
     const v = spawnSync('gh', ['api', `repos/${repo}/actions/runs/${runId}`], { cwd: root, encoding: 'utf8' });

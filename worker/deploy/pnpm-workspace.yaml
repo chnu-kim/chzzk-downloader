@@ -1,0 +1,4 @@
+# 배포용 wrangler는 따로인 pnpm 루트라 worker/의 overrides를 물려받지 않는다. 여기에는 overrides만 둔다(worker-config.mjs checkDeployWorkspace).
+# miniflare가 ws를 8.23.1로 못 박아 보안 권고 넷이 남는다. 고친 판으로 바꾼다. miniflare가 8.23.4 이상을 쓰면 지운다(cicd.md 구현 중 변경 150).
+overrides:
+  "ws@>=8.0.0 <8.23.4": 8.23.4

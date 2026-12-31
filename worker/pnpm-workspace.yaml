@@ -1,5 +1,8 @@
 # worker/는 app/과 따로인 pnpm 루트다(docs/design/worker.md §3: app은 vitest 5, 여기는 플러그인 peer에 맞춘 4.1.12).
 # 설치 스크립트는 이 둘만 허용한다(esbuild 네이티브 바이너리, workerd 런타임). 늘리면 scripts/ci/worker-config.mjs가 실패한다.
+# miniflare가 ws를 8.23.1로 못 박아 보안 권고 넷이 남는다. 고친 판으로 바꾼다. miniflare가 8.23.4 이상을 쓰면 지운다(cicd.md 구현 중 변경 150).
+overrides:
+  "ws@>=8.0.0 <8.23.4": 8.23.4
 allowBuilds:
   esbuild: true
   workerd: true

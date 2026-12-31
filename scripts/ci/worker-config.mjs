@@ -55,7 +55,7 @@
 //                   (channelId·channel_id·channelName·channel_name·ownerChannelId)이 0개(처리기의 채널 열 접근 0, DC-F2.8, worker.md 구현 중 변경 123).
 //   deploy/         배포용 wrangler(worker/deploy, W8 worker-bundle이 --ignore-scripts로 깔아 묶음에 넣는다): package.json은 허용 목록
 //                   키(name·private·packageManager·dependencies)와 의존성 wrangler 하나(= tools.json), 두 lockfile(worker·deploy)의
-//                   wrangler 버전이 tools.json과 같다. deploy/는 소스 검사(listFiles) 대상이 아니다(코드가 없다).
+//                   wrangler 버전이 tools.json과 같다. pnpm-workspace.yaml은 overrides만. deploy/는 소스 검사(listFiles) 대상이 아니다(코드가 없다).
 //   생성 CSS        src/http/site-css.generated.ts(디자인 토큰 생성물)는 위 소스 검사에서 빼고 모양만 본다(checkGeneratedCss).
 //   생성 모듈 셋    src/http/{assets,licenses,help}.generated.ts(worker-gen.mjs 생성물)도 소스 검사에서 빼고 파일별 모양만 본다(checkGeneratedAssets·Licenses·Help). icons.generated.ts는 소스 검사 안에 둔다.
 //   --dist          dist/bundle-meta.json(esbuild metafile)의 입력이 모두 src/*.ts(런타임 의존성 0), dist/index.js 있음,
@@ -653,6 +653,12 @@ export function checkWorkspace(yaml) {
   return errs;
 }
 
+// worker/deploy/pnpm-workspace.yaml(있으면): 최상위 키는 overrides 하나. allowBuilds 같은 키를 두면 배포 묶음의 설치 경로가 늘어난다
+export function checkDeployWorkspace(yaml) {
+  const keys = yaml.replace(/\r/g, '').split('\n').filter((l) => /^[^\s#]/.test(l));
+  return keys.length === 1 && /^overrides:\s*(#.*)?$/.test(keys[0]) ? [] : [`최상위 키는 overrides 하나만: ${keys.join(' | ') || '(없음)'}`];
+}
+
 // ---- .dev.vars.example·config.ts·vitest.config.ts ----
 
 // src/config.ts의 `export const CONFIG_KEYS = [ … ] as const;`
@@ -1238,6 +1244,8 @@ export function checkWorker(root) {
       add(`${DEPLOY_DIR}/package.json`, [`JSON 해석 실패: ${e.message}`]);
     }
   }
+  const depWs = readRegular(join(root, WORKER_DIR, DEPLOY_DIR, 'pnpm-workspace.yaml'));
+  if (depWs !== null) add(`${DEPLOY_DIR}/pnpm-workspace.yaml`, checkDeployWorkspace(depWs));
   const depLock = need(`${DEPLOY_DIR}/pnpm-lock.yaml`);
   for (const [file, text] of [['pnpm-lock.yaml', lock], [`${DEPLOY_DIR}/pnpm-lock.yaml`, depLock]]) {
     if (text === null) continue;

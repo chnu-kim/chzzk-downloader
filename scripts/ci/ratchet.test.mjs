@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { ROOT } from './gates.mjs';
-import { coverageFloor, expectedSizeKeys, flatten, judge, lintRatchet, loosened, missingLogKeys, repoFromRemote, runProvenance, tighten } from './ratchet.mjs';
+import { coverageFloor, currentRepo, expectedSizeKeys, flatten, judge, lintRatchet, loosened, missingLogKeys, repoFromRemote, runProvenance, tighten } from './ratchet.mjs';
 
 const R = {
   $pending: ['size.binary.darwin', 'tests.playwright'],
@@ -99,6 +99,15 @@ test('runProvenance: 이 저장소의 성공한 push·dispatch ci.yml 실행만 
   assert.equal(repoFromRemote('https://github.com/chnu-kim/chzzk-downloader.git'), 'chnu-kim/chzzk-downloader');
   assert.equal(repoFromRemote('git@github.com:o/r.git\n'), 'o/r');
   assert.equal(repoFromRemote('https://gitlab.com/o/r'), null);
+});
+
+test('currentRepo: 이름이 바뀐 저장소는 지금 이름으로 비교하고, 읽지 못하면 null', () => {
+  const asked = [];
+  const api = (path) => (asked.push(path), { status: 0, stdout: 'o/new\n' });
+  assert.equal(currentRepo('o/old', api), 'o/new');
+  assert.deepEqual(asked, ['repos/o/old']);
+  assert.equal(currentRepo('o/old', () => ({ status: 1, stdout: '' })), null);
+  assert.equal(currentRepo('o/old', () => ({ status: 0, stdout: '\n' })), null);
 });
 
 test('tighten: 조이기만 한다(커버리지·테스트는 max, 크기는 min, 0은 측정값)', () => {

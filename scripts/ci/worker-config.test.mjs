@@ -96,7 +96,7 @@ function copy(files = {}) {
   }
   for (const dir of ['src', 'test', 'scripts']) cpSync(join(W, dir), join(w, dir), { recursive: true });
   mkdirSync(join(w, 'deploy'), { recursive: true });
-  for (const f of ['package.json', 'pnpm-lock.yaml']) cpSync(join(W, 'deploy', f), join(w, 'deploy', f));
+  for (const f of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) cpSync(join(W, 'deploy', f), join(w, 'deploy', f));
   mkdirSync(join(d, 'scripts/ci'), { recursive: true });
   cpSync(join(ROOT, 'scripts/ci/tools.json'), join(d, 'scripts/ci/tools.json'));
   mkdirSync(join(d, 'app'), { recursive: true });
@@ -265,6 +265,16 @@ test('씨앗: pnpm-workspace.yaml allowBuilds', () => {
   assert.deepEqual(checkWorker(copy({ 'worker/pnpm-workspace.yaml': ws + '  sharp: true\n' })).length > 0, true);
   assert.deepEqual(checkWorker(copy({ 'worker/pnpm-workspace.yaml': ws.replace('  workerd: true\n', '') })).length > 0, true);
   assert.deepEqual(checkWorker(copy({ 'worker/pnpm-workspace.yaml': ws + 'dangerouslyAllowAllBuilds: true\n' })).length > 0, true);
+});
+
+test('씨앗: deploy/pnpm-workspace.yaml은 overrides만 둔다(없어도 된다)', () => {
+  const f = 'worker/deploy/pnpm-workspace.yaml';
+  const ws = read('deploy/pnpm-workspace.yaml');
+  assert.deepEqual(checkWorker(copy({ [f]: ws })), []);
+  assert.deepEqual(checkWorker(copy({ [f]: null })), []);
+  for (const bad of [ws + 'allowBuilds:\n  sharp: true\n', ws + 'dangerouslyAllowAllBuilds: true\n', '']) {
+    assert.match(checkWorker(copy({ [f]: bad })).join('\n'), /최상위 키는 overrides 하나만/);
+  }
 });
 
 test('씨앗: macOS 설치 명령(도움말·설치 문서 원천)의 xattr 경로는 tauri.conf.json productName과 같다(없으면 실패)', () => {

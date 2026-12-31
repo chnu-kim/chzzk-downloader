@@ -1493,6 +1493,11 @@ td.cell-action {
 table code {
   overflow-wrap: anywhere;
 }
+/* 문서·정책 표의 파일 이름: anywhere는 칸의 최소 폭을 한 글자로 만들어, 자리가 남아도 ‘session.json’이 세 줄로 갈렸다(처리방침 제9조).
+   normal은 가장 긴 이름만큼 칸 폭을 지키고, 넘치면 표가 .scroll 안에서 가로로 움직인다 */
+.doc-main table code {
+  overflow-wrap: normal;
+}
 /* 시각 칸(날짜 + 시각)은 한 줄이다: 좁으면 메모 같은 글 칸이 줄어든다(사이트 개편 3회차) */
 td:has(> .when),
 th:has(> .when) {
@@ -2177,6 +2182,7 @@ ol.hangul {
   pre,
   .status-card,
   .item-cards,
+  .stats a:not(.btn),
   .hero-panel,
   .hero-panel-shot,
   .toc,

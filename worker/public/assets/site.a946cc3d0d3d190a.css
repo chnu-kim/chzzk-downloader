@@ -2118,6 +2118,9 @@ td.cell-action {
 table code {
   overflow-wrap: anywhere;
 }
+.doc-main table code {
+  overflow-wrap: normal;
+}
 td:has(> .when),
 th:has(> .when) {
   white-space: nowrap;
@@ -2737,6 +2740,7 @@ ol.hangul {
   pre,
   .status-card,
   .item-cards,
+  .stats a:not(.btn),
   .hero-panel,
   .hero-panel-shot,
   .toc,

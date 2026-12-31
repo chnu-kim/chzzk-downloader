@@ -10,6 +10,14 @@ import { ORIGIN } from "./pages";
 /** 정적 자산의 Content-Type(운영에서는 Cloudflare가 확장자로 정한다. 실제 값은 worker-e2e가 본다) */
 const STATIC_TYPES: Readonly<Record<string, string>> = { css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", webp: "image/webp", ico: "image/x-icon" };
 
+/** 정적 자산 바인딩 대신: Worker가 영상 바이트를 읽는 폴더(worker/public)를 파일에서 준다 */
+const ASSETS = {
+  fetch: (u: string): Promise<Response> => {
+    const file = fileURLToPath(new URL(`../public${new URL(u).pathname}`, import.meta.url));
+    return Promise.resolve(existsSync(file) ? new Response(readFileSync(file)) : new Response(null, { status: 404 }));
+  },
+};
+
 /**
  * 가짜 출처를 연다. /assets/*는 정적 자산 폴더(worker/public)에서, 없으면 Worker의 영상 응답에서 주고, 문서 요청은 res의 본문·헤더를 그대로 준다.
  * 페이지는 ORIGIN + "/"로 연다(goto). 그 밖의 요청은 404다.
@@ -30,7 +38,7 @@ export async function serve(page: Page, res: Response): Promise<void> {
         await route.fulfill({ status: 200, contentType: STATIC_TYPES[name.slice(name.lastIndexOf(".") + 1)] ?? "application/octet-stream", body: readFileSync(file) });
         return;
       }
-      const a = asset(new Request(url), { params: { file: url.pathname.slice("/assets/".length) } } as unknown as Ctx);
+      const a = await asset(new Request(url), { params: { file: url.pathname.slice("/assets/".length) }, env: { ASSETS } } as unknown as Ctx);
       await route.fulfill({
         status: a.status,
         headers: Object.fromEntries(a.headers.entries()),

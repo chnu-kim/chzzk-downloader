@@ -175,8 +175,9 @@ test('씨앗: wrangler.jsonc 불변식', () => {
     ['모르는 최상위 키', { kv_namespaces: [] }],
     ['main 바뀜', { main: 'src/other.ts' }],
     ['assets 없음', { assets: undefined }],
-    ['assets 폴더가 저장소 루트', { assets: { directory: '..' } }],
-    ['정적 자산 앞에 Worker', { assets: { directory: './public', run_worker_first: true } }],
+    ['assets 폴더가 저장소 루트', { assets: { directory: '..', binding: 'ASSETS' } }],
+    ['정적 자산 바인딩 없음', { assets: { directory: './public' } }],
+    ['정적 자산 앞에 Worker', { assets: { directory: './public', binding: 'ASSETS', run_worker_first: true } }],
   ];
   for (const [name, patch] of seeds) {
     const cfg = JSON.parse(JSON.stringify({ ...WRANGLER, ...patch }));
@@ -502,7 +503,7 @@ test('--dist: metafile 입력은 src/*.ts만, dist/wrangler.json 규칙', () => 
   assert.notDeepEqual(checkDist(copy({ 'worker/dist/bundle-meta.json': meta(['src/index.ts']) })), []);
   const dw = (cfg) => ({ ...good, 'worker/dist/wrangler.json': JSON.stringify(cfg) });
   assert.deepEqual(checkDist(copy(dw(deployConfig(WRANGLER)))), []);
-  assert.deepEqual(checkDist(copy(dw({ ...WRANGLER, main: 'index.js', no_bundle: true, assets: { directory: '../public' } }))), []);
+  assert.deepEqual(checkDist(copy(dw({ ...WRANGLER, main: 'index.js', no_bundle: true, assets: { directory: '../public', binding: 'ASSETS' } }))), []);
   assert.notDeepEqual(checkDist(copy(dw({ ...WRANGLER, main: 'index.js', no_bundle: true }))), [], '자산 폴더가 dist/ 기준이 아니다');
   // 원본에서 main·no_bundle만 바꾼 것이어야 한다(worker.md 구현 중 변경 35 (나): main은 설정 파일 위치 기준이라 index.js)
   assert.notDeepEqual(checkDist(copy(dw({ ...WRANGLER, main: 'dist/index.js', no_bundle: true }))), []);
@@ -878,7 +879,7 @@ test('deployConfig: 원본에서 main·no_bundle·assets.directory만 바꾸고 
   assert.equal(DEPLOY_MAIN, 'index.js');
   assert.equal(d.no_bundle, true);
   // 묶음 안에서 dist/wrangler.json 기준의 자산 폴더
-  assert.deepEqual(d.assets, { directory: '../public' });
+  assert.deepEqual(d.assets, { directory: '../public', binding: 'ASSETS' });
   const { main: _m, no_bundle: _n, assets: _a, ...rest } = d;
   const { main: _m0, assets: _a0, ...orig } = WRANGLER;
   assert.deepEqual(rest, orig);
@@ -941,15 +942,15 @@ test('checkGeneratedCss: 머리 주석 + SITE_CSS 문자열 + 해시만 통과',
 });
 
 // 생성 모듈 셋(scripts/design/worker-gen.mjs, 계약 §2.2)은 소스 낱말 검사에서 빠지고 파일별 모양만 본다
-test('checkGeneratedAssets: 항목 줄 문법과 hash(바이트의 SHA-256 앞 16 hex)', () => {
+test('checkGeneratedAssets: 항목 줄 문법(바이트를 싣지 않는다)', () => {
   const b64 = Buffer.from('abc').toString('base64');
   const hash = createHash('sha256').update('abc').digest('hex').slice(0, 16);
-  const ok = `// 생성물. 손으로 고치지 않는다\nexport const ASSETS = {\n  "icon.svg": { type: "image/svg+xml", hash: "${hash}" },\n  "flow.mp4": { type: "video/mp4", hash: "${hash}", b64: "${b64}" },\n} as const;\n`;
+  const ok = `// 생성물. 손으로 고치지 않는다\nexport const ASSETS = {\n  "icon.svg": { type: "image/svg+xml", hash: "${hash}" },\n  "flow.mp4": { type: "video/mp4", hash: "${hash}" },\n} as const;\n`;
   assert.deepEqual(checkGeneratedAssets(ok), []);
   const bad = [
-    ['hash가 바이트와 다름', ok.replaceAll(hash, '0123456789abcdef')],
+    ['hash 모양', ok.replaceAll(hash, '0123456789abcdeg')],
     ['그림에 b64', ok.replace(`${hash}" }`, `${hash}", b64: "${b64}" }`)],
-    ['영상에 b64 없음', ok.replace(`, b64: "${b64}"`, '')],
+    ['영상에 b64', ok.replace(`video/mp4", hash: "${hash}"`, `video/mp4", hash: "${hash}", b64: "${b64}"`)],
     ['코드가 더 있음', ok + 'export const x = 1;\n'],
     ['항목 모양', ok.replace('type: "image/svg+xml", ', '')],
     ['머리 주석 없음', ok.slice(ok.indexOf('\n') + 1)],

@@ -8,8 +8,9 @@
   "name": "vod-clip-downloader",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
-  // 스타일시트·그림·아이콘(worker-gen.mjs 생성물). 맞는 파일이 있으면 Worker를 부르지 않고 내고, 없으면 Worker로 온다
-  "assets": { "directory": "./public" },
+  // 스타일시트·그림·아이콘(worker-gen.mjs 생성물). 맞는 파일이 있으면 Worker를 부르지 않고 내고, 없으면 Worker로 온다.
+  // 바인딩은 영상(clips/)을 읽는 데만 쓴다(src/http/assets.ts)
+  "assets": { "directory": "./public", "binding": "ASSETS" },
   "workers_dev": true,
   "preview_urls": false,
   "send_metrics": false,

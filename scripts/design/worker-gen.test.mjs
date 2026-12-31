@@ -131,11 +131,14 @@ test('정적 자산(worker/public): 해시 이름·favicon·_headers를 쓰고, 
   const of = (re) => names.find((n) => re.test(n));
   assert.ok(names.every((n) => /^[a-z0-9-]+\.[0-9a-f]{16}\.(css|svg|ico|png|webp)$/.test(n)), names.join(' '));
   assert.equal(names.some((n) => n.endsWith('.mp4')), false, '영상은 Range 206이 필요해 Worker가 낸다');
+  const clips = readdirSync(pub('clips'));
+  assert.deepEqual(clips.map((n) => n.replace(/\.[0-9a-f]{16}\.mp4$/, '')).sort(), ['flow-dark', 'flow-light', 'flow-narrow-dark', 'flow-narrow-light']);
+  for (const n of clips) assert.equal(createHash('sha256').update(readFileSync(pub(`clips/${n}`))).digest('hex').slice(0, 16), n.split('.')[1]);
   assert.equal(readFileSync(pub(`assets/${of(/^site\./)}`), 'utf8'), SITE_CSS_SEED);
   const og = pub(`assets/${of(/^og\./)}`);
   assert.equal(createHash('sha256').update(readFileSync(og)).digest('hex').slice(0, 16), of(/^og\./).split('.')[1]);
   assert.deepEqual(readFileSync(pub('favicon.ico')), readFileSync(join(d, PATHS.assetsDir, 'favicon.ico')));
-  assert.match(readFileSync(pub('_headers'), 'utf8'), /^\/assets\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n {2}X-Content-Type-Options: nosniff\n\/favicon\.ico\n {2}Cache-Control: public, max-age=86400\n/);
+  assert.match(readFileSync(pub('_headers'), 'utf8'), /^\/assets\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n {2}X-Content-Type-Options: nosniff\n\/clips\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n {2}X-Content-Type-Options: nosniff\n\/favicon\.ico\n {2}Cache-Control: public, max-age=86400\n/);
   // 손 수정·빠짐·남는 파일
   const orig = readFileSync(og);
   writeFileSync(og, 'x');
@@ -145,10 +148,12 @@ test('정적 자산(worker/public): 해시 이름·favicon·_headers를 쓰고, 
   writeFileSync(og, orig);
   writeFileSync(pub('memo.txt'), 'x');
   writeFileSync(pub('assets/og.0000000000000000.png'), 'x');
-  assert.equal(check(d, ['assets']).filter((e) => e.includes('그대로 공개된다')).length, 2);
+  writeFileSync(pub('clips/flow-light.0000000000000000.mp4'), 'x');
+  assert.equal(check(d, ['assets']).filter((e) => e.includes('그대로 공개된다')).length, 3);
   // --write는 옛 해시의 생성물만 지우고 모르는 파일은 남긴다(--check가 계속 알린다)
   write(d, ['assets']);
   assert.equal(existsSync(pub('assets/og.0000000000000000.png')), false);
+  assert.equal(existsSync(pub('clips/flow-light.0000000000000000.mp4')), false);
   assert.equal(existsSync(pub('memo.txt')), true);
 });
 
@@ -162,7 +167,7 @@ test('깨끗한 씨앗: --check는 0, 생성물은 원천에서 나온다', () =
   for (const n of WORKER_ICONS) assert.ok(icons.includes(`name: '${n}'`), n);
   assert.ok(!icons.includes("name: 'eye'"), 'Worker가 쓰는 아이콘만 옮긴다');
   assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"og\.png": \{ type: "image\/png", hash: "[0-9a-f]{16}" \}/);
-  assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"flow-light\.mp4": \{ type: "video\/mp4", hash: "[0-9a-f]{16}", b64: "[A-Za-z0-9+/=]+" \}/);
+  assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"flow-light\.mp4": \{ type: "video\/mp4", hash: "[0-9a-f]{16}" \}/);
   assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 Chanwoo Kim \(김찬우, VOD 클립 다운로더 운영자\)\\n\\nPolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
   assert.match(readFileSync(join(d, PATHS.out.help), 'utf8'), /^ {2}\{"id":"a-one","title":"첫 도움말","blocks":\[/m);
   const docs = readFileSync(join(d, PATHS.out.docs), 'utf8');

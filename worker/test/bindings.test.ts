@@ -46,7 +46,8 @@ it("자리표시 모양: 출처·치지직 주소는 루프백, 자격 값은 de
   expect(e.CHZZK_REDIRECT_URI).toBe(String(e.PUBLIC_ORIGIN) + CALLBACK_PATH);
 });
 
-it("DO·R2 바인딩 이름(AUTH·DIST)", () => {
+it("DO·R2·정적 자산 바인딩 이름(AUTH·DIST·ASSETS)", () => {
   expect(typeof e.AUTH).toBe("object");
   expect(typeof e.DIST).toBe("object");
+  expect(typeof e.ASSETS).toBe("object");
 });

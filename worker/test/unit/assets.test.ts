@@ -1,6 +1,7 @@
 // 에셋 주소와 영상 응답(docs/design/system/web.md §4·구현 중 변경 65, 계약 §2.4). 정적 자산(worker/public)의 바이트·크기·예산은
 // worker-gen --check가, 실제 응답 헤더는 worker-e2e(scripts/e2e-dev.mjs)가 본다.
 // 스타일시트 문자열·해시 검사(옛 site-css.test.ts)를 이 파일이 이어받는다.
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../src/core/token";
 import { asset, assetPath, type AssetName } from "../../src/http/assets";
@@ -9,7 +10,7 @@ import { SHOT_SIZE, type ShotName } from "../../src/http/shot";
 import { SITE_CSS, SITE_CSS_HASH } from "../../src/http/site-css.generated";
 import type { Ctx } from "../../src/routes";
 
-const ctxFor = (file: string): Ctx => ({ params: { file } }) as unknown as Ctx;
+const ctxFor = (file: string, assets: Pick<Fetcher, "fetch"> = env.ASSETS): Ctx => ({ params: { file }, env: { ASSETS: assets } }) as unknown as Ctx;
 const req = (path: string) => new Request(`https://worker.test${path}`);
 const fileOf = (name: AssetName) => assetPath(name).slice("/assets/".length);
 const hex16 = async (b: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
@@ -90,34 +91,37 @@ describe("assetPath", () => {
 
 describe("asset (GET /assets/:file): 정적 자산에 없는 이름만 온다", () => {
   it.each(CLIP_FILES)("%s: 200, video/mp4, 불변 캐시, 본문 해시가 경로의 해시와 같다", async (name) => {
-    const res = asset(req(assetPath(name)), ctxFor(fileOf(name)));
+    const res = await asset(req(assetPath(name)), ctxFor(fileOf(name)));
     expect([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")]).toEqual([200, "video/mp4", "public, max-age=31536000, immutable"]);
     expect(await hex16(new Uint8Array(await res.arrayBuffer()))).toBe(ASSETS[name].hash);
   });
 
-  it("영상만 바이트를 싣는다(나머지는 정적 자산이라 Worker 묶음에 없다)", () => {
-    expect(Object.entries(ASSETS).filter(([, a]) => "b64" in a).map(([n]) => n).sort()).toEqual([...CLIP_FILES].sort());
+  it("바이트는 모두 정적 자산에 있다(Worker 묶음에는 형식과 해시만)", () => {
+    for (const a of Object.values(ASSETS)) expect(Object.keys(a).sort()).toEqual(["hash", "type"]);
   });
 
   it.each(["site.css", "site.0000000000000000.css", "other.css", "icon.svg", "flow-light.mp4", fileOf("og.png")])("영상이 아니거나 해시가 다른 이름 %j는 404 JSON", async (file) => {
-    const res = asset(req(`/assets/${file}`), ctxFor(file));
+    const res = await asset(req(`/assets/${file}`), ctxFor(file));
     expect([res.status, await res.json()]).toEqual([404, { code: "not_found" }]);
   });
 });
 
 describe("영상 부분 요청(Safari 재생 조건)", () => {
   const get = (range: string) => asset(new Request(`https://worker.test${assetPath("flow-light.mp4")}`, { headers: { Range: range } }), ctxFor(fileOf("flow-light.mp4")));
-  const size = atob(ASSETS["flow-light.mp4"].b64).length;
+  const sizeOf = async () => (await (await get("items=0-1")).arrayBuffer()).byteLength;
 
   it("bytes=0-1은 206과 두 바이트", async () => {
-    const res = get("bytes=0-1");
+    const size = await sizeOf();
+    expect(size).toBeGreaterThan(1000);
+    const res = await get("bytes=0-1");
     expect([res.status, res.headers.get("Content-Range"), (await res.arrayBuffer()).byteLength]).toEqual([206, `bytes 0-1/${String(size)}`, 2]);
   });
 
-  it("크기를 넘는 범위는 416, 모르는 모양은 200 전체", () => {
-    const over = get(`bytes=${String(size)}-`);
+  it("크기를 넘는 범위는 416, 모르는 모양은 200 전체", async () => {
+    const size = await sizeOf();
+    const over = await get(`bytes=${String(size)}-`);
     expect([over.status, over.headers.get("Content-Range")]).toEqual([416, `bytes */${String(size)}`]);
-    expect(get("items=0-1").status).toBe(200);
+    expect((await get("items=0-1")).status).toBe(200);
   });
 });
 
@@ -128,23 +132,30 @@ describe("앱 화면 그림", () => {
   });
 });
 
-describe("지연 디코드(asset-eager-decode-cold-start)", () => {
-  it("모듈을 적재해도 영상을 디코드하지 않고, 처음 요청된 것만 한 번 디코드해 기억한다", async () => {
+describe("영상은 처음 요청될 때 한 번 읽는다(asset-eager-decode-cold-start)", () => {
+  const spyAssets = (reply?: () => Response) => {
+    const urls: string[] = [];
+    const get = (u: string) => (urls.push(new URL(u).pathname), reply === undefined ? env.ASSETS.fetch(u) : Promise.resolve(reply()));
+    return { urls, assets: { fetch: get } as unknown as Pick<Fetcher, "fetch"> };
+  };
+
+  it("모듈을 적재하고 주소를 만들 때는 읽지 않고, 요청된 영상만 clips/에서 한 번 읽어 기억한다", async () => {
     vi.resetModules();
-    const spy = vi.spyOn(globalThis, "atob");
-    try {
-      const m = await import("../../src/http/assets");
-      // 주소(해시)는 디코드 없이 정해진다
-      expect(m.assetPath("og.png")).toMatch(/^\/assets\/og\.[0-9a-f]{16}\.png$/);
-      expect(spy).not.toHaveBeenCalled();
-      const file = m.assetPath("flow-light.mp4").slice("/assets/".length);
-      const first = await m.asset(req(`/assets/${file}`), ctxFor(file)).arrayBuffer();
-      expect(spy).toHaveBeenCalledTimes(1);
-      const again = await m.asset(req(`/assets/${file}`), ctxFor(file)).arrayBuffer();
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(new Uint8Array(again)).toEqual(new Uint8Array(first));
-    } finally {
-      spy.mockRestore();
-    }
+    const { urls, assets } = spyAssets();
+    const m = await import("../../src/http/assets");
+    const file = m.assetPath("flow-light.mp4").slice("/assets/".length);
+    expect(urls).toEqual([]);
+    const first = await (await m.asset(req(`/assets/${file}`), ctxFor(file, assets))).arrayBuffer();
+    const again = await (await m.asset(req(`/assets/${file}`), ctxFor(file, assets))).arrayBuffer();
+    expect(urls).toEqual([`/clips/${file}`]);
+    expect(new Uint8Array(again)).toEqual(new Uint8Array(first));
+  });
+
+  it("읽지 못하면 던지고(500), 실패를 기억하지 않는다", async () => {
+    vi.resetModules();
+    const m = await import("../../src/http/assets");
+    const file = m.assetPath("flow-dark.mp4").slice("/assets/".length);
+    await expect(m.asset(req(`/assets/${file}`), ctxFor(file, spyAssets(() => new Response("x", { status: 404 })).assets))).rejects.toThrow("clip_missing");
+    expect((await m.asset(req(`/assets/${file}`), ctxFor(file))).status).toBe(200);
   });
 });

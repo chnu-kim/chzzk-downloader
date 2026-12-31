@@ -2,7 +2,7 @@
 // Worker 생성 모듈의 생성기·검사기(docs/design/system/web.md §9·governance.md §12 (e), 계약 §2.2). 의존성 0.
 //   icons     app/src/lib/components/ui/icons.ts → worker/src/http/icons.generated.ts (Worker가 쓰는 것만, WORKER_ICONS)
 //   assets    worker/assets/{icon.svg,favicon.ico,apple-touch-icon.png,og.png,shot-*-{light,dark}.webp} + site-css.generated.ts
-//             → worker/src/http/assets.generated.ts(이름 → 해시, 영상만 base64) + worker/public/(정적 자산: 해시 붙은 그림·아이콘·스타일시트, favicon.ico, _headers)
+//             → worker/src/http/assets.generated.ts(이름 → 해시) + worker/public/(정적 자산: 해시 붙은 그림·아이콘·스타일시트, favicon.ico, _headers)
 //             정적 자산은 Worker를 부르지 않고 나간다(하루 요청 한도에 들지 않는다, web.md 구현 중 변경 65). 영상은 Range 206이 필요해 Worker가 낸다
 //   licenses  licenses/{lucide,hlsjs}.txt + LICENSE.md → worker/src/http/licenses.generated.ts (절 순서 = PATHS.licenses 순서).
 //             고지 머리의 'Used in:' 줄(저장소 경로)은 옮기지 않는다(사이트에 저장소 경로를 내지 않는다, 사이트 개편 K6).
@@ -291,6 +291,9 @@ export function iconParityErrors(root) {
 export const HEADERS_FILE = `/assets/*
   Cache-Control: public, max-age=31536000, immutable
   X-Content-Type-Options: nosniff
+/clips/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
 /favicon.ico
   Cache-Control: public, max-age=86400
   X-Content-Type-Options: nosniff
@@ -314,10 +317,10 @@ export function buildAssets(root) {
   const lines = ASSET_FILES.map(({ name, type }) => {
     const bytes = assetBytes(root, name);
     const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-    const clip = type === 'video/mp4';
-    if (!clip) files.set(`assets/${hashed(name, hash)}`, bytes);
+    // 영상은 공개 주소(/assets/)와 다른 폴더에 둔다: 같은 주소면 Worker를 거치지 않아 Range에 206으로 답하지 못한다
+    files.set(`${type === 'video/mp4' ? 'clips' : 'assets'}/${hashed(name, hash)}`, bytes);
     if (name === 'favicon.ico') files.set(name, bytes);
-    return `  ${JSON.stringify(name)}: { type: ${JSON.stringify(type)}, hash: ${JSON.stringify(hash)}${clip ? `, b64: ${JSON.stringify(bytes.toString('base64'))}` : ''} },\n`;
+    return `  ${JSON.stringify(name)}: { type: ${JSON.stringify(type)}, hash: ${JSON.stringify(hash)} },\n`;
   });
   return {
     files,
@@ -355,7 +358,7 @@ function writePublic(root, files) {
     writeFileSync(join(dir, rel), bytes);
   }
   // 옛 해시의 생성물만 지운다. 모르는 이름은 남겨 두고 --check가 알린다
-  for (const rel of publicFiles(root)) if (!files.has(rel) && /^assets\/[a-z0-9-]+\.[0-9a-f]{16}\.[a-z0-9]+$/.test(rel)) unlinkSync(join(dir, rel));
+  for (const rel of publicFiles(root)) if (!files.has(rel) && /^(?:assets|clips)\/[a-z0-9-]+\.[0-9a-f]{16}\.[a-z0-9]+$/.test(rel)) unlinkSync(join(dir, rel));
 }
 
 // ───────────────────────── licenses ─────────────────────────

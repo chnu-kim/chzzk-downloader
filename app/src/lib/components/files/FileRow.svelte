@@ -34,14 +34,16 @@
     onreveal: () => void;
     /** 줄을 창 밖으로 끌면 */
     ondragout: DragOut;
+    /** 이 줄을 끌면 함께 나가는 파일 수 */
+    dragCount?: number;
     /** 기록만 지운다. 파일은 둔다 */
     onforget: () => void;
     picked: boolean;
-    onpick: (on: boolean) => void;
+    onpick: (on: boolean, range: boolean) => void;
     /** 초점이 있던 단추가 상태가 바뀌어 없어졌다 */
     onlost: () => void;
   }
-  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, onforget, picked, onpick, onlost }: Props = $props();
+  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, dragCount = 1, onforget, picked, onpick, onlost }: Props = $props();
 
   const uid = $props.id();
   const title = $derived(titleOf(record));
@@ -51,7 +53,7 @@
   const channel = $derived(cleanDisplayText(record.channelName));
   const meta = $derived(statusLine(rowMeta(record, now, { state: file, day }).map((p) => (p === channel ? p : p.replace(/ /g, '\u00a0')))));
   const lost = $derived(file === 'missing' || file === 'different');
-  const drag = $derived(fileDrag(lost || file === 'driveMissing' ? null : ondragout, title));
+  const drag = $derived(fileDrag(lost || file === 'driveMissing' ? null : ondragout, title, dragCount));
   let openEl: HTMLButtonElement | null = $state(null);
 
   let row: HTMLElement | null = $state(null);

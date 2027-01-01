@@ -332,6 +332,29 @@ fn auto_check_due_table() {
     }
 }
 
+/// 켜 둔 동안 하루에 한 번 다시 확인한다. 확인하지 못했으면 한 시간 뒤다
+#[tokio::test]
+async fn rechecks_daily_while_open() {
+    const HOUR: u64 = 3600;
+    let on = status(AuthPhase::SignedIn, false);
+    let e = Env::signed_in();
+    let now = chzzk_shell::jobs::now_secs();
+    // 첫 확인은 로그인 상태가 정한다
+    assert!(!e.up.take_recheck(&on, now + 48 * HOUR));
+    e.check().await;
+    assert!(!e.up.take_recheck(&on, now + 23 * HOUR));
+    let day = now + 25 * HOUR;
+    assert!(!e.up.take_recheck(&status(AuthPhase::SignedIn, true), day));
+    assert!(!e.up.take_recheck(&status(AuthPhase::SignedOut, false), day));
+    assert!(e.up.take_recheck(&on, day));
+    // 답을 기다리는 동안 또 묻지 않고, 답이 없으면 한 시간 뒤다
+    assert!(!e.up.take_recheck(&on, day + 1));
+    assert!(e.up.take_recheck(&on, day + HOUR));
+    // PC 시계를 뒤로 돌렸다
+    e.check().await;
+    assert!(e.up.take_recheck(&on, now - 48 * HOUR));
+}
+
 #[test]
 fn progress_throttle_table() {
     use UpdateProgressEvent::{Chunk, Started};

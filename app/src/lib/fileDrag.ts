@@ -26,8 +26,8 @@ async function keepEscape(run: () => Promise<unknown>) {
 
 export type DragOut = (picture: DragPicture | null) => Promise<unknown>;
 
-/** `call`이 null이면 끌 수 없는 줄이다. `title`은 끄는 동안 커서를 따라다니는 그림에 적는다 */
-export function fileDrag(call: DragOut | null, title: string): Attachment<HTMLElement> | undefined {
+/** `call`이 null이면 끌 수 없는 줄이다. `title`은 끄는 동안 커서를 따라다니는 그림에 적고, `count`는 함께 나가는 파일 수다 */
+export function fileDrag(call: DragOut | null, title: string, count = 1): Attachment<HTMLElement> | undefined {
   if (!call || platform.known !== 'windows') return undefined;
   return (el) => {
     el.draggable = true;
@@ -37,7 +37,7 @@ export function fileDrag(call: DragOut | null, title: string): Attachment<HTMLEl
     const start = (e: DragEvent) => {
       // 줄 안의 그림이나 링크가 아니라 파일이 나간다
       e.preventDefault();
-      if (!onButton) void keepEscape(async () => call(await dragPicture(el, title)));
+      if (!onButton) void keepEscape(async () => call(await dragPicture(el, title, count)));
     };
     el.addEventListener('pointerdown', press);
     el.addEventListener('dragstart', start);

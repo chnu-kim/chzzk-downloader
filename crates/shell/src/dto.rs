@@ -967,6 +967,9 @@ pub struct OutputCheck {
     pub duplicate_job_id: Option<JobId>,
     /// 실제로 덮어쓸 파일 이름 전부(채팅을 함께 받으면 자막 → 기록 → 영상 순, chat.md §4.4). 비면 겹치는 파일이 없다
     pub conflict_names: Vec<String>,
+    /// 저장 폴더가 있는 드라이브에 남은 공간. 읽지 못했으면 없다
+    #[ts(type = "number | null")]
+    pub free_bytes: Option<u64>,
 }
 
 /// `check_output`이 이름을 바꾼 원인 하나(DC-41-2). 카드는 정리·절단만 이유 문장으로 보이고 구간 접미사는 보이지 않는다.

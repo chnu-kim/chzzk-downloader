@@ -381,16 +381,19 @@ pub async fn open_output(state: State<'_, App>, id: JobId) -> Res<()> {
     open_file(path).await
 }
 
-/// 완료한 작업의 파일을 창 밖으로 끌어 놓는다(Windows). 놓거나 그만두면 끝난다
+/// 완료한 작업들의 파일을 창 밖으로 끌어 놓는다(Windows). 놓거나 그만두면 끝난다. 하나라도 없으면 끌지 않고 그 파일을 알린다
 #[tauri::command]
 pub async fn drag_output<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, App>,
-    id: JobId,
+    ids: Vec<JobId>,
     picture: Option<DragPicture>,
 ) -> Res<()> {
-    let path = state.open_target(id)?;
-    crate::drag_out::start(app, path, picture).await
+    let paths = ids
+        .into_iter()
+        .map(|id| state.open_target(id))
+        .collect::<Res<_>>()?;
+    crate::drag_out::start(app, paths, picture).await
 }
 
 /// 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): `check_output`이 "있다"고 돌려준 기존 파일만 연다.
@@ -668,15 +671,18 @@ pub async fn open_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()
     .await
 }
 
-/// 받은 기록의 파일을 창 밖으로 끌어 놓는다(Windows)
+/// 받은 기록들의 파일을 창 밖으로 끌어 놓는다(Windows). 하나라도 없으면 끌지 않고 그 파일을 알린다
 #[tauri::command]
 pub async fn drag_library_file<R: Runtime>(
     app: AppHandle<R>,
-    id: u64,
+    ids: Vec<u64>,
     picture: Option<DragPicture>,
 ) -> Res<()> {
-    let path = off_runtime(app.clone(), move |_, s| s.files.open_target(id)).await?;
-    crate::drag_out::start(app, path, picture).await
+    let paths = off_runtime(app.clone(), move |_, s| {
+        ids.into_iter().map(|id| s.files.open_target(id)).collect()
+    })
+    .await?;
+    crate::drag_out::start(app, paths, picture).await
 }
 
 /// 받은 기록의 파일을 탐색기에서 보인다. 파일이 없으면 폴더를 연다

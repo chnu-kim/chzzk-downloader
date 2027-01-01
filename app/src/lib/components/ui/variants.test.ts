@@ -61,7 +61,7 @@ const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/files/FileList.svelte': [1, '내 파일 머리 [목록에서 지우기](다운로드 목록과 같다, app.md 구현 중 변경 1010)'],
   'lib/components/files/FileRow.svelte': [1, '목록 행 동작: 찾을 수 없는 파일(app.md 구현 중 변경 990)'],
   'lib/views/FilesView.svelte': [1, '내 파일 머리의 [폴더에서 찾기…](목록 전체 동작 = 도구 줄, X1)'],
-  'lib/components/jobs/JobList.svelte': [1, '다운로드 목록 머리 [목록에서 지우기](고른 것 전체의 동작 = 도구 줄, X1)'],
+  'lib/components/jobs/JobList.svelte': [2, '다운로드 목록 머리 [목록에서 지우기](고른 것 전체의 동작 = 도구 줄, X1), 묶음 머리 [모두 다시 시도](그 묶음 전체의 동작)'],
   'lib/components/jobs/JobItem.svelte': [1, '작업 행의 동작 하나(ADR-0812)'],
 };
 

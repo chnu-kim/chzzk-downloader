@@ -965,7 +965,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `METERED_CONFIRM_BYTES` | 1 GB | [취향] | Rust(v1.1) | 데이터 요금 연결 확인(D6) | Windows 비용 API 지침은 수치가 없다 |
 | `CLIPBOARD_MAX_BYTES` | 4096 | 기존 코드 | Rust | 클립보드 제안 상한 | `chzzk_link` |
 | `FAT32_FILE_LIMIT` | 4,294,967,296 | 사실 | Rust | FAT32 차단(`platform.md` §16.2) | 실측 `EFBIG`(`G-SAVE-R4`) |
-| `LOW_SPACE_FACTOR` | 1.05 | [취향] | Rust | 여유 공간 경고 | `G-SAVE-R9` |
+| `LOW_SPACE_FACTOR` | 1.05 | [취향] | `timing.ts` | 여유 공간 경고 | `G-SAVE-R9` |
 | `WINDOWS_PATH_MAX_UTF16` | 259 | 사실 | Rust | 경로 길이 차단 | `MAX_PATH` 260 − 널 |
 | `FILENAME_MAX_BYTES` / `SIDECAR_MAX_BYTES` | 200 / 221 | 기존 코드 / 유도 | Rust(core `naming`) | 파일 이름 길이 불변식 | `naming.rs`, `G-SAVE-R13` |
 | `MAX_TEMPLATE_BYTES` | 100 | [잠정] | Rust(core naming) | 파일 이름 규칙 템플릿 길이 상한(설정 입력 검증, 너무 길면 `tooLong`과 이 값을 함께 준다) | `filename-template.md` T4·§5.1, 근거: 가장 긴 고정 토큰 `{prefix}` 23바이트를 더해도 제목 몫 60바이트가 남는 여유. ADR-0009 묶음 |

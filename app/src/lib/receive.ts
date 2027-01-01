@@ -14,6 +14,7 @@ import { estimateSize, formatEstimate, type SizeBase } from './format/bytes';
 import { formatDate, formatDateTime, parseKstWall } from './format/date';
 import { formatClock, parseClock } from './format/duration';
 import { t, type CopyKey } from './copy/ko';
+import { LOW_SPACE_FACTOR } from './timing';
 
 export type KindTone = 'rewind' | 'vod' | 'clip' | 'live';
 
@@ -54,6 +55,17 @@ export function bestQualityIndex(qualities: readonly QualityDto[]): number | nul
 export function qualitySize(q: QualityDto, durationSecs: number | null, base: SizeBase = 1000): string | null {
   const size = estimateSize(q.bandwidth, durationSecs);
   return size == null ? null : formatEstimate(size, base);
+}
+
+/**
+ * 저장 폴더에 남은 공간이 모자랄 것 같으면 받을 크기와 남은 공간을 준다(platform.md §16.2). 막지 않고 알리기만 한다: 크기는 어림이다.
+ * 같은 작업을 받다 만 파일이 있으면 그만큼은 이미 차지하고 있다. 크기나 공간을 모르면 null이다
+ */
+export function lowSpace(check: OutputCheck, bandwidth: number | null, secs: number | null): { need: number; free: number } | null {
+  const size = estimateSize(bandwidth, secs);
+  if (size === null || check.freeBytes === null) return null;
+  const need = size - (check.partial?.sameJob ? check.partial.bytes : 0);
+  return need * LOW_SPACE_FACTOR > check.freeBytes ? { need, free: check.freeBytes } : null;
 }
 
 /** 완성 파일이 있을 때 고르는 것(§6.4). 기본은 번호 붙이기 */
@@ -464,6 +476,8 @@ export async function askFolderBeforeDownload(a: {
   choices: CardChoices;
   pick: (initial: string | undefined) => Promise<string | null>;
   recheck: (folder: string) => Promise<OutputCheck>;
+  /** 고른 폴더에서 처음 생긴 경고가 있으면 등록하지 않고 보인다 */
+  warns?: (check: OutputCheck) => boolean;
 }): Promise<AskOutcome> {
   const picked = await a.pick(a.start);
   if (!picked) return { kind: 'cancelled' };
@@ -474,5 +488,5 @@ export async function askFolderBeforeDownload(a: {
   } catch (error) {
     return { kind: 'checkFailed', folder: picked, error };
   }
-  return askStops(a.before, a.choices, after) ? { kind: 'stop', folder: picked, check: after } : { kind: 'go', folder: picked, check: after };
+  return askStops(a.before, a.choices, after) || (a.warns?.(after) && !a.warns(a.before)) ? { kind: 'stop', folder: picked, check: after } : { kind: 'go', folder: picked, check: after };
 }

@@ -11,6 +11,7 @@
   import { hadLines } from '../../download/hadLines';
   import { cleanName, contentKey, defaultVideoQuality, footerText, hatches, qualityGone, rangeCapable, sameFormat, splitTail } from '../../download/rules';
   import { noticeHelp } from '../../help';
+  import { formatEstimate, formatFileSize, sizeBaseOf } from '../../format/bytes';
   import { ariaShortcut, shortcutTitle } from '../../platform';
   import { SEEK_STEP_SECS } from '../../rangeEdit';
   import { zoomKey } from '../../rangeView';
@@ -30,6 +31,7 @@
     fileExt,
     footerReasonText,
     kindTone,
+    lowSpace,
     notices,
     ownershipBlocks,
     plannedFileName,
@@ -255,6 +257,11 @@
   });
   const base = $derived(saved?.base ?? name);
   const tail = $derived(saved?.tail ?? (undecided ? ext : lastTail + ext));
+
+  // ---- 남은 공간 ----
+  const sizeBase = $derived(sizeBaseOf(platform.os));
+  const spaceFor = (c: OutputCheck) => (live ? null : lowSpace(c, quality?.bandwidth ?? null, rangeSecs(range, view.meta.durationSecs)));
+  const short = $derived(fresh && check && !locked ? spaceFor(check) : null);
 
   // ---- 누를 수 있는가 ----
   let busy = $state(false);
@@ -579,6 +586,7 @@
         choices,
         pick: (initial) => api.pickFolder(initial, t('pickFolder.askTitle')),
         recheck: (f) => api.checkOutput(checkArgs(f)),
+        warns: (c) => spaceFor(c) !== null,
       });
     } catch (e) {
       if (!alive) return;
@@ -809,6 +817,12 @@
 
   <div class="notices" bind:this={noticesEl}>
     {#if fresh && check && !locked}<ConflictNotice {check} bind:choices onshowinlist={() => check?.duplicateJobId != null && download.close({ job: check.duplicateJobId })} />{/if}
+    {#if short}
+      <Notice variant="inline" tone="warning" title={t('lowSpace.title')}>
+        <p class="line num">{t('lowSpace.need', { size: formatEstimate(short.need, sizeBase) })}</p>
+        <p class="line num">{t('lowSpace.free', { size: formatFileSize(short.free, sizeBase) })}</p>
+      </Notice>
+    {/if}
     {#if errCopy && shownError}
       <Notice
         titleId={enqueueError ? undefined : CHECK_ERROR_ID}

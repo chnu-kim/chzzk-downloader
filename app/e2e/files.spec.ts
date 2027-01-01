@@ -170,8 +170,8 @@ test('Windows: 줄을 잡아 끌면 그 파일과 그림을 셸에 넘기고, �
   await pull(fileButton(app, 4));
   await pull(row(app, 4).locator('.title'));
   await expect.poll(async () => (await app.args('drag_library_file')).length).toBe(1);
-  const [{ id, picture }] = (await app.args('drag_library_file')) as { id: number; picture: { width: number; height: number; rgba: string } }[];
-  expect(id).toBe(4);
+  const [{ ids, picture }] = (await app.args('drag_library_file')) as { ids: number[]; picture: { width: number; height: number; rgba: string } }[];
+  expect(ids).toEqual([4]);
   const px = Buffer.from(picture.rgba, 'base64');
   expect(px.length).toBe(picture.width * picture.height * 4);
   // 기본 그림(정사각형)이 아니라 장면과 제목이 나란한 카드다
@@ -185,6 +185,39 @@ test('Windows: 줄을 잡아 끌면 그 파일과 그림을 셸에 넘기고, �
     return c.toDataURL();
   }, picture);
   await info.attach('drag-picture', { body: Buffer.from(url.split(',')[1], 'base64'), contentType: 'image/png' });
+});
+
+test('Windows: 고른 줄을 끌면 고른 파일이 함께 나가고, 고르지 않은 줄은 그것만 나간다', async ({ app }, info) => {
+  await open(app, { platform: 'windows', library: FEW, libraryFiles: { 2: 'missing' } });
+  await expect(lost(app, 2)).toBeVisible();
+  const ids = FEW.map((r) => r.id);
+  const shown = await app.page.locator('[data-file]').evaluateAll((l) => l.map((e) => Number((e as HTMLElement).dataset.file)));
+  // 첫 줄을 고르고 Shift로 끝에서 둘째 줄까지 고른다
+  const box = (id: number) => row(app, id).getByRole('checkbox');
+  await box(shown[0]).click();
+  await box(shown.at(-2)!).click({ modifiers: ['Shift'] });
+  for (const id of shown.slice(0, -1)) await expect(box(id)).toBeChecked();
+  await expect(box(shown.at(-1)!)).not.toBeChecked();
+  const pull = async (id: number) => {
+    const b = (await row(app, id).locator('.title').boundingBox())!;
+    await app.page.mouse.move(b.x + 20, b.y + b.height / 2);
+    await app.page.mouse.down();
+    await app.page.mouse.move(b.x + 60, b.y + b.height / 2 + 20, { steps: 5 });
+    await app.page.mouse.up();
+  };
+  await pull(shown.find((id) => id !== 2)!);
+  await pull(shown.at(-1)!);
+  await expect.poll(async () => (await app.args('drag_library_file')).length).toBe(2);
+  const calls = (await app.args('drag_library_file')) as { ids: number[]; picture: { width: number; height: number; rgba: string } }[];
+  expect(calls[0].ids).toEqual(shown.slice(0, -1).filter((id) => id !== 2));
+  expect(calls[1].ids).toEqual([shown.at(-1)]);
+  expect(ids).toContain(calls[1].ids[0]);
+  const url = await app.page.evaluate(({ width, height, rgba }) => {
+    const c = Object.assign(document.createElement('canvas'), { width, height });
+    c.getContext('2d')!.putImageData(new ImageData(Uint8ClampedArray.from(atob(rgba), (ch) => ch.charCodeAt(0)), width, height), 0, 0);
+    return c.toDataURL();
+  }, calls[0].picture);
+  await info.attach('drag-many', { body: Buffer.from(url.split(',')[1], 'base64'), contentType: 'image/png' });
 });
 
 test('파일이 있는 줄도 [⋯]에서 기록을 지우고 되돌린다', async ({ app }) => {

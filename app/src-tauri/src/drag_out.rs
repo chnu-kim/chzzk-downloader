@@ -3,8 +3,9 @@
 //! 웹뷰의 끌기는 파일 경로를 넘기지 못한다. 셸이 탐색기와 같은 자료(`BHID_DataObject`)로 OLE 끌기를 시작한다. 복사만 허락한다:
 //! 받는 쪽이 옮기면 내 파일이 파일을 잃는다. 실제 기기에서 확인한 Windows만 한다. 다른 OS의 화면은 줄을 끌 수 없게 둔다.
 
+use std::collections::HashSet;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -18,9 +19,12 @@ const START_LIMIT: Duration = Duration::from_secs(2);
 /// 놓거나 그만둘 때까지 기다린다. 그동안 창의 메시지는 OS의 끌기 고리가 돌린다
 pub async fn start<R: Runtime>(
     app: AppHandle<R>,
-    path: PathBuf,
+    mut paths: Vec<PathBuf>,
     picture: Option<DragPicture>,
 ) -> Result<(), AppError> {
+    // 같은 파일을 두 번 받은 기록을 함께 골랐을 수 있다
+    let mut seen = HashSet::new();
+    paths.retain(|p| seen.insert(p.clone()));
     let asked = Instant::now();
     let (tx, rx) = tokio::sync::oneshot::channel();
     // 메인 스레드가 멈춘 드라이브를 기다리지 않게 다른 스레드에서 먼저 만져 본다. 그 호출은 돌아오지 않을 수 있어 런타임의
@@ -28,19 +32,19 @@ pub async fn start<R: Runtime>(
     std::thread::Builder::new()
         .name("file-drag".into())
         .spawn(move || {
-            if std::fs::metadata(&path).is_err() {
-                let _ = tx.send(Err(AppError::file_missing(&path)));
+            if let Some(gone) = paths.iter().find(|p| std::fs::metadata(p).is_err()) {
+                let _ = tx.send(Err(AppError::file_missing(gone)));
                 return;
             }
             let picture = picture.and_then(|p| p.decode());
             // 메인 스레드에 넘기지 못하면 `tx`가 버려져 아래에서 오류가 된다
             let _ = app.run_on_main_thread(move || {
                 let r = if asked.elapsed() < START_LIMIT {
-                    run(&path, picture.as_ref())
+                    run(&paths, picture.as_ref())
                 } else {
                     Ok(())
                 };
-                let _ = tx.send(r.map_err(|e| failed(&path, &e)));
+                let _ = tx.send(r.map_err(|e| failed(&paths, &e)));
             });
         })
         .map_err(|e| AppError::internal(format!("파일 끌기: {e}")))?;
@@ -49,9 +53,9 @@ pub async fn start<R: Runtime>(
 }
 
 /// 그새 파일이 없어진 것이면 그렇게 말한다. 그 밖의 까닭은 로그에 남긴다(경로는 적지 않는다)
-fn failed(path: &Path, e: &io::Error) -> AppError {
-    if matches!(path.try_exists(), Ok(false)) {
-        return AppError::file_missing(path);
+fn failed(paths: &[PathBuf], e: &io::Error) -> AppError {
+    if let Some(gone) = paths.iter().find(|p| matches!(p.try_exists(), Ok(false))) {
+        return AppError::file_missing(gone);
     }
     tracing::warn!(error = %e, "파일 끌기를 시작하지 못했다");
     AppError::internal(format!("파일 끌기: {e}"))
@@ -106,19 +110,19 @@ impl DragPicture {
 }
 
 #[cfg(not(windows))]
-fn run(_: &Path, _: Option<&Bitmap>) -> io::Result<()> {
+fn run(_: &[PathBuf], _: Option<&Bitmap>) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
 /// 끌기가 끝날 때까지 막는다. 창이 있는 메인 스레드에서 부른다. 그새 단추를 뗐으면 아무 일도 하지 않는다.
 #[cfg(windows)]
-fn run(path: &Path, picture: Option<&Bitmap>) -> io::Result<()> {
-    win::run(path, picture).map_err(io::Error::from)
+fn run(paths: &[PathBuf], picture: Option<&Bitmap>) -> io::Result<()> {
+    win::run(paths, picture).map_err(io::Error::from)
 }
 
 #[cfg(windows)]
 mod win {
-    use std::path::Path;
+    use std::path::PathBuf;
     use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
     use std::time::{Duration, Instant};
 
@@ -135,9 +139,11 @@ mod win {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
     };
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        BHID_DataObject, CLSID_DragDropHelper, IDragSourceHelper, IShellItem,
-        SHCreateItemFromParsingName, SHDRAGIMAGE, SHDoDragDrop,
+        BHID_DataObject, CLSID_DragDropHelper, IDragSourceHelper, ILFree, IShellItem,
+        SHCreateItemFromParsingName, SHCreateShellItemArrayFromIDLists, SHDRAGIMAGE, SHDoDragDrop,
+        SHGetIDListFromObject,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GUITHREADINFO, GetClassNameW, GetGUIThreadInfo, GetSystemMetrics, PostMessageW,
@@ -153,20 +159,20 @@ mod win {
     /// OLE 끌기가 마우스를 쥐는 창
     const OLE_DRAG_WINDOW: &str = "CLIPBRDWNDCLASS";
 
-    pub(super) fn run(path: &Path, picture: Option<&Bitmap>) -> Result<()> {
+    pub(super) fn run(paths: &[PathBuf], picture: Option<&Bitmap>) -> Result<()> {
         if !main_button_down() {
             return Ok(());
         }
         // SAFETY: 이 스레드에서만 쓰고, 성공했을 때만 짝을 맞춰 푼다. 메인 스레드는 STA다
         unsafe { OleInitialize(None)? };
-        let r = drag(path, picture);
+        let r = drag(paths, picture);
         // SAFETY: 위 OleInitialize가 성공했다
         unsafe { OleUninitialize() };
         r
     }
 
-    fn drag(path: &Path, picture: Option<&Bitmap>) -> Result<()> {
-        let data = data_object(path)?;
+    fn drag(paths: &[PathBuf], picture: Option<&Bitmap>) -> Result<()> {
+        let data = data_object(paths)?;
         // 그림을 못 붙이면 Windows가 기본 그림을 보인다
         if let Some(Err(e)) = picture.map(|p| attach(p, &data)) {
             tracing::warn!(error = %e, "끌기 그림을 붙이지 못했다");
@@ -178,14 +184,31 @@ mod win {
         r.map(|_| ())
     }
 
-    pub(super) fn data_object(path: &Path) -> Result<IDataObject> {
-        // 셸은 `/`가 섞인 경로를 거부한다(E_INVALIDARG)
-        let path = native_separators(path.to_path_buf());
-        // SAFETY: 넘긴 문자열은 호출 동안 살아 있고, 돌려받은 것은 참조를 세는 COM 객체다
-        unsafe {
-            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(&*path), None)?;
-            item.BindToHandler(None, &BHID_DataObject)
+    /// 셸이 만든 항목 번호 목록. 버리면 푼다
+    struct Pidl(*mut ITEMIDLIST);
+
+    impl Drop for Pidl {
+        fn drop(&mut self) {
+            // SAFETY: 셸이 준 것을 한 번만 푼다
+            unsafe { ILFree(Some(self.0)) };
         }
+    }
+
+    /// 파일들의 폴더가 서로 달라도 된다. 순서는 넘긴 그대로다
+    pub(super) fn data_object(paths: &[PathBuf]) -> Result<IDataObject> {
+        let mut pidls = Vec::with_capacity(paths.len());
+        for path in paths {
+            // 셸은 `/`가 섞인 경로를 거부한다(E_INVALIDARG)
+            let path = native_separators(path.clone());
+            // SAFETY: 넘긴 문자열은 호출 동안 살아 있고, 받은 목록은 `Pidl`이 푼다
+            unsafe {
+                let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(&*path), None)?;
+                pidls.push(Pidl(SHGetIDListFromObject(&item)?));
+            }
+        }
+        let list: Vec<*const ITEMIDLIST> = pidls.iter().map(|p| p.0.cast_const()).collect();
+        // SAFETY: `pidls`가 호출이 끝날 때까지 살아 있다. 돌려받은 것은 참조를 세는 COM 객체다
+        unsafe { SHCreateShellItemArrayFromIDLists(&list)?.BindToHandler(None, &BHID_DataObject) }
     }
 
     pub(super) fn attach(p: &Bitmap, data: &IDataObject) -> Result<()> {
@@ -320,9 +343,11 @@ mod tests {
     fn a_file_that_vanished_is_missing_not_broken() {
         let dir = tempfile::tempdir().unwrap();
         let e = io::Error::from(io::ErrorKind::InvalidInput);
-        let code = |p: &Path| failed(p, &e).code;
-        assert_eq!(code(&dir.path().join("a.mp4")), ErrorCode::FileMissing);
-        assert_eq!(code(dir.path()), ErrorCode::Internal);
+        let here = dir.path().to_path_buf();
+        let gone = dir.path().join("a.mp4");
+        let code = |p: &[PathBuf]| failed(p, &e).code;
+        assert_eq!(code(std::slice::from_ref(&here)), ErrorCode::Internal);
+        assert_eq!(code(&[here, gone]), ErrorCode::FileMissing);
     }
 
     fn picture(width: u32, height: u32, rgba: &[u8]) -> DragPicture {
@@ -360,7 +385,7 @@ mod tests {
     /// 끌어 줄 자료에 파일 경로가 든다(탐색기가 주는 것과 같은 `CF_HDROP`). 그림도 붙는다.
     #[cfg(windows)]
     #[test]
-    fn the_data_names_the_file_and_takes_a_picture() {
+    fn the_data_names_every_file_and_takes_a_picture() {
         use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
         use windows::Win32::System::Ole::{CF_HDROP, OleInitialize, ReleaseStgMedium};
         use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
@@ -368,10 +393,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("[12월] 시험 ~ (1).mp4");
         std::fs::write(&file, b"x").unwrap();
+        // 채널마다 폴더가 다른 파일도 한 번에 나간다
+        let other = dir.path().join("다른 채널").join("녹화.mp4");
+        std::fs::create_dir(other.parent().unwrap()).unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        let files = [file.clone(), other];
         // SAFETY: 이 시험 스레드에서만 쓴다. 받은 자료는 읽은 뒤 푼다
         unsafe {
             OleInitialize(None).unwrap();
-            let data = win::data_object(&file).unwrap();
+            let data = win::data_object(&files).unwrap();
             win::attach(&picture(1, 1, &[1, 2, 3, 255]).decode().unwrap(), &data).unwrap();
             let mut medium = data
                 .GetData(&FORMATETC {
@@ -382,15 +412,25 @@ mod tests {
                     tymed: TYMED_HGLOBAL.0 as u32,
                 })
                 .unwrap();
-            let mut name = [0u16; 1024];
-            let n = DragQueryFileW(HDROP(medium.u.hGlobal.0), 0, Some(&mut name)) as usize;
+            let drop = HDROP(medium.u.hGlobal.0);
+            let got: Vec<PathBuf> = (0..DragQueryFileW(drop, u32::MAX, None))
+                .map(|i| {
+                    let mut name = [0u16; 1024];
+                    let n = DragQueryFileW(drop, i, Some(&mut name)) as usize;
+                    PathBuf::from(String::from_utf16_lossy(&name[..n]))
+                })
+                .collect();
             ReleaseStgMedium(&mut medium);
-            let got = std::path::PathBuf::from(String::from_utf16_lossy(&name[..n]));
-            assert_eq!(got.file_name(), file.file_name());
+            let names = |l: &[PathBuf]| -> Vec<_> {
+                l.iter()
+                    .map(|p| p.file_name().unwrap().to_owned())
+                    .collect()
+            };
+            assert_eq!(names(&got), names(&files));
         }
-        assert!(win::data_object(&dir.path().join("없는 파일.mp4")).is_err());
+        assert!(win::data_object(&[file.clone(), dir.path().join("없는 파일.mp4")]).is_err());
         // 명령줄에 `D:/영상`처럼 적은 폴더로 받은 파일
         let mixed = file.to_str().unwrap().replace('\\', "/");
-        win::data_object(Path::new(&mixed)).unwrap();
+        win::data_object(&[PathBuf::from(mixed)]).unwrap();
     }
 }

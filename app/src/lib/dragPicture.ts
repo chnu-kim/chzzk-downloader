@@ -1,6 +1,7 @@
 // 줄을 끄는 동안 커서를 따라다닐 그림(app.md 구현 중 변경 1010): 장면 그림과 제목. 색과 글꼴은 그 줄의 것을 읽는다.
 // 셸이 Windows 끌기에 붙이므로 화면 요소가 아니라 픽셀로 넘긴다. 커서는 그림의 왼쪽 위에 놓인다.
 import type { DragPicture } from './api';
+import { formatCount } from './format/duration';
 
 /** 장면을 이만큼만 기다린다. 늦으면 자리만 그린다: 그림 때문에 끌기가 늦어지지 않는다 */
 const IMAGE_WAIT_MS = 120;
@@ -10,6 +11,8 @@ const PAD = 8;
 const MAX_TEXT = 180;
 /** 그림자가 번질 자리 */
 const SHADOW = 16;
+/** 개수를 적는 동그라미의 높이 */
+const BADGE = 20;
 
 /** 그림에 옮길 수 있게(CORS) 다시 읽는다. 방금 화면에 그린 주소라 앱의 저장소에서 온다 */
 async function load(src: string): Promise<HTMLImageElement | null> {
@@ -18,6 +21,21 @@ async function load(src: string): Promise<HTMLImageElement | null> {
   img.src = src;
   const late = new Promise<null>((done) => setTimeout(done, IMAGE_WAIT_MS, null));
   return Promise.race([img.decode().then(() => img, () => null), late]);
+}
+
+/** 카드의 오른쪽 위 모서리에 걸친 개수. 글자색과 바탕색을 뒤집어 둔다 */
+function badge(c: CanvasRenderingContext2D, x: number, count: number, bg: string, fg: string, font: string) {
+  c.font = font;
+  const text = formatCount(count);
+  const w = Math.max(BADGE, Math.ceil(c.measureText(text).width) + PAD * 1.5);
+  c.beginPath();
+  c.roundRect(x - w + BADGE / 2, -BADGE / 2, w, BADGE, BADGE / 2);
+  c.fillStyle = bg;
+  c.fill();
+  c.fillStyle = fg;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(text, x - w / 2 + BADGE / 2, 0.5);
 }
 
 /** 폭에 맞게 뒤를 줄인다 */
@@ -35,7 +53,7 @@ function base64(bytes: Uint8ClampedArray): string {
 }
 
 /** 그리지 못하면 null이다. 그때는 Windows가 기본 그림을 보인다 */
-export async function dragPicture(row: HTMLElement, title: string): Promise<DragPicture | null> {
+export async function dragPicture(row: HTMLElement, title: string, count = 1): Promise<DragPicture | null> {
   try {
     const thumb = row.querySelector<HTMLElement>('[data-thumb]');
     const name = row.querySelector<HTMLElement>('.title, .job-title');
@@ -112,6 +130,7 @@ export async function dragPicture(row: HTMLElement, title: string): Promise<Drag
     c.fillStyle = text.color;
     c.textBaseline = 'middle';
     c.fillText(label, PAD + tw + PAD, h / 2);
+    if (count > 1) badge(c, w, count, text.color, box.backgroundColor, `${text.fontWeight} ${getComputedStyle(row).fontSize} ${text.fontFamily}`);
 
     const { data, width, height } = c.getImageData(0, 0, canvas.width, canvas.height);
     return { width, height, rgba: base64(data) };

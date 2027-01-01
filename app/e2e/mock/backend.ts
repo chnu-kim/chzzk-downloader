@@ -243,6 +243,8 @@ export type Scenario = {
    * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다. 열쇠가 `{폴더}/{이름}`이면 그 폴더의 검사에만 쓴다(f5)
    */
   outputs?: Record<string, Partial<OutputCheck>>;
+  /** check_output이 주는 저장 드라이브의 남은 공간. 없으면 모른다(null) */
+  freeBytes?: number;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
   pickFolder?: string | null;
   /** pick_folder가 돌아오지 않는다(폴더 창이 열린 채인 모습, f5 묻는 중 [받기] 바쁨 장면) */
@@ -987,8 +989,10 @@ export function install(scenario: Scenario = {}): E2EController {
     // 셸 흉내: 다른 파일로 바뀌었거나 제때 확인하지 못했으면 그대로 연다
     drag_output: () => null,
     drag_library_file: (a) => {
-      const r = recordAt(a.id as number);
-      if (['missing', 'driveMissing'].includes(libraryState(r.id))) throw err('fileMissing', { payload: { type: 'path', path: r.output } });
+      for (const id of a.ids as number[]) {
+        const r = recordAt(id);
+        if (['missing', 'driveMissing'].includes(libraryState(r.id))) throw err('fileMissing', { payload: { type: 'path', path: r.output } });
+      }
       return null;
     },
     open_library_file: (a) => {
@@ -1258,6 +1262,7 @@ export function install(scenario: Scenario = {}): E2EController {
         partial: null,
         duplicateJobId: dup?.id ?? null,
         conflictNames: [],
+        freeBytes: scenario.freeBytes ?? null,
         ...over,
       };
       // 셸 흉내(chat.md §4.4): 시나리오가 이름을 주지 않았으면 같은 이름의 영상 하나가 겹친다(채팅 파일은 흉내 내지 않는다)

@@ -1283,6 +1283,14 @@ impl App {
     pub fn take_auto_update_check(&self, st: &AuthStatus) -> bool {
         auto_check_due(st) && self.auth.as_ref().is_some_and(|a| a.take_first_online())
     }
+
+    /// 켜 둔 지 하루가 지나 다시 확인할 차례인가(worker.md 구현 중 변경 145). 1초 틱이 부른다
+    pub fn take_update_recheck(&self) -> bool {
+        self.auth.as_ref().is_some_and(|a| {
+            self.updates
+                .take_recheck(&a.status(), crate::jobs::now_secs())
+        })
+    }
 }
 
 impl App {

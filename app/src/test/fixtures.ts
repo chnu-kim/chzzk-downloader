@@ -165,6 +165,7 @@ export function check(over: Partial<OutputCheck> = {}): OutputCheck {
     partial: null,
     duplicateJobId: null,
     conflictNames: [],
+    freeBytes: null,
     ...over,
   };
 }

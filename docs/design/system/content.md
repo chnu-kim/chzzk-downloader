@@ -472,6 +472,8 @@
 | (신설, DC-35 C-35-1) `action.changeFolder` | 변경…(오류 알림 안) | **저장 폴더 변경…**(오류 알림 안에는 앞 문맥이 없어 바꿀 대상을 라벨에 담는다) | §5.1·§5.2, ADR-0057 |
 | `filename.ext` | .mp4 | 삭제(코드 상수) | §2 |
 | `conflict.exists` | 같은 이름의 파일이 이미 있어요. | **같은 이름의 파일이 이미 있어요**(제목) | §6.1 |
+| (신설) `lowSpace.title` / `lowSpace.need` / `lowSpace.free` | — | `title` **저장 공간이 부족할 수 있어요** / `need` **필요한 공간: {size}** / `free` **남은 공간: {size}** | 막지 않는 경고라 `diskFull`처럼 단정하지 않는다(W4). 두 줄은 NSIS·Steam 한국어판의 이름표 짝을 따랐다 |
+| (신설) `action.retryAll` | — | **모두 다시 시도** | 완료되지 않음 묶음의 머리. MEGAsync 한국어판 실패 탭의 단추와 같다 |
 | `conflict.number`·`conflict.overwrite` | 번호 붙여 새로 저장 / 덮어쓰기 | **번호 붙이기** / **덮어쓰기**(고르면 [다운로드]가 D7을 연다) | §4(저장), `patterns.md` §4 |
 | `conflict.partial` | 이전에 완료되지 않은 파일이 있어요 ({size}). 이어서 받아요. | `conflict.partial.title` **완료되지 않은 파일이 있어요** / `conflict.partial.body` **{size}까지 다운로드했어요. 이어서 다운로드하면 멈춘 곳부터 이어가요.** | §6.5 괄호, §3.2 |
 | `conflict.partial.continue` | 이어서 받기 | **이어서 다운로드** | §4 |

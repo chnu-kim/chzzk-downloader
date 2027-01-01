@@ -16,6 +16,7 @@
   import { formatFileSize, sizeBaseOf } from '../../format/bytes';
   import type { Wall } from '../../format/date';
   import { groupByDay } from '../../library/group';
+  import { RangePicker } from '../../pickRange';
   import { fileErrorCopy, files } from '../../stores/files.svelte';
   import { library } from '../../stores/library.svelte';
   import { platform } from '../../stores/platform.svelte';
@@ -152,6 +153,22 @@
     }
   }
 
+  const ranges = new RangePicker<number>();
+  const pick = (id: number, on: boolean, range: boolean) =>
+    ranges.pick(
+      picked,
+      records.map((r) => r.id),
+      id,
+      on,
+      range,
+    );
+
+  // 고른 줄을 끌면 고른 파일이 함께 나간다. 고르지 않은 줄을 끌면 그것만이다(탐색기와 같다). 없는 줄 아는 파일은 뺀다: 그림에 적는 수도 준다
+  const movable = $derived(
+    chosen.filter((r) => !['missing', 'different', 'driveMissing'].includes(library.fileState(r.id) ?? '')).map((r) => r.id),
+  );
+  const dragged = (id: number) => (movable.includes(id) ? movable : [id]);
+
   // ---- 동작과 초점 ----
   /** 그 줄의 단추. 없으면 다음 줄, 앞 줄, 제목 차례 */
   function nearest(id: number, order: readonly number[]): HTMLElement | null {
@@ -168,7 +185,7 @@
     files.openFile([id], { opener, returnTo: () => nearest(id, order) });
   }
 
-  const reveal = (id: number) => show(id, api.revealLibraryFile);
+  const reveal = (id: number) => show([id], () => api.revealLibraryFile(id));
 
   let forgetting = false;
   async function forget(...recs: readonly LibraryRecordDto[]) {
@@ -188,14 +205,14 @@
     }
   }
 
-  async function show(id: number, call: (id: number) => Promise<void>) {
+  async function show(ids: readonly number[], call: () => Promise<void>) {
     try {
-      await call(id);
+      await call();
     } catch (e) {
       toasts.push(fileErrorCopy(e as AppError).title, 'danger');
     }
     // 그새 파일이 없어졌으면 폴더가 대신 열린다
-    void library.recheck([id]);
+    void library.recheck(ids);
   }
 </script>
 
@@ -211,10 +228,14 @@
           see={seeRow}
           onopen={(el) => open(r.id, el)}
           onreveal={() => void reveal(r.id)}
-          ondragout={(picture) => show(r.id, (id) => api.dragLibraryFile(id, picture))}
+          ondragout={(picture) => {
+            const ids = dragged(r.id);
+            return show(ids, () => api.dragLibraryFile(ids, picture));
+          }}
+          dragCount={picked.has(r.id) ? dragged(r.id).length : 1}
           onforget={() => void forget(r)}
           picked={picked.has(r.id)}
-          onpick={(on) => (on ? picked.add(r.id) : picked.delete(r.id))}
+          onpick={(on, range) => pick(r.id, on, range)}
           onlost={() => nearest(r.id, records.map((x) => x.id))?.focus()}
         />
       {/each}

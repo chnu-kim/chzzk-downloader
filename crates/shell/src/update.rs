@@ -11,6 +11,7 @@ use chzzk_core::Secret;
 use crate::auth::{AuthPhase, AuthService, AuthStatus, Clock, WorkerApi, WorkerBase};
 use crate::consts::{UPDATE_NOTES_LINE_MAX_GRAPHEMES, UPDATE_NOTES_MAX_LINES};
 use crate::dto::{UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent};
+use crate::jobs::now_secs;
 use crate::notify::{clean_display_text, clip_graphemes};
 
 /// 확인 요청 시간 제한(D10). 다운로드 전체에는 걸지 않는다(크기에 따라 길다)
@@ -215,7 +216,14 @@ pub fn auto_check_due(st: &AuthStatus) -> bool {
 pub struct Updates {
     available: Mutex<Option<UpdateInfoDto>>,
     installing: AtomicBool,
+    /// 켜 둔 동안 다시 확인할 시각(유닉스 초). 첫 확인 전에는 없다
+    next_auto: Mutex<Option<u64>>,
 }
+
+/// 확인하고 나서 다시 확인하기까지(초). Sparkle의 기본값과 같은 하루다
+const RECHECK_SECS: u64 = 24 * 60 * 60;
+/// 확인하지 못했을 때(초)
+const RECHECK_FAILED_SECS: u64 = 60 * 60;
 
 /// 설치 가드: 어떤 끝에서도 `installing`을 푼다
 struct InstallingGuard<'a>(&'a AtomicBool);
@@ -238,6 +246,24 @@ enum Found {
 impl Updates {
     fn cache(&self) -> MutexGuard<'_, Option<UpdateInfoDto>> {
         self.available.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn next_auto(&self) -> MutexGuard<'_, Option<u64>> {
+        self.next_auto.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// 켜 둔 동안 다시 확인할 차례인가. 벽시계로 재서 절전한 시간도 든다. 참이면 답이 올 때까지 또 참이 되지 않는다
+    pub fn take_recheck(&self, st: &AuthStatus, now: u64) -> bool {
+        if !auto_check_due(st) || self.installing.load(Ordering::SeqCst) {
+            return false;
+        }
+        let mut next = self.next_auto();
+        // 시계를 뒤로 돌려 다음 시각이 하루보다 멀어졌으면 기다리지 않는다
+        let due = next.is_some_and(|at| now >= at || at - now > RECHECK_SECS);
+        if due {
+            *next = Some(now + RECHECK_FAILED_SECS);
+        }
+        due
     }
 
     /// 캐시(update_available)
@@ -290,6 +316,11 @@ impl Updates {
                 (UpdateCheckDto::Available { info }, "available")
             }
         };
+        let wait = match &dto {
+            UpdateCheckDto::Offline | UpdateCheckDto::Failed => RECHECK_FAILED_SECS,
+            _ => RECHECK_SECS,
+        };
+        *self.next_auto() = Some(now_secs() + wait);
         match &dto {
             UpdateCheckDto::Available { info } => {
                 tracing::info!(result, version = %info.version, "업데이트 확인")

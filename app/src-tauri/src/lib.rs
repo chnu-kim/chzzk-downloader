@@ -316,7 +316,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
 
 /// 시간대별 속도 제한(f7 DC-F7.3): `RATE_WINDOW_TICK`마다 지금 현지 시각으로 합계 상한을 다시 맞춘다.
 /// 경계를 지나면 다음 틱(1초 안)에 받는 중인 작업에도 반영된다. 오프셋을 아직 못 받았으면 저장값 그대로다.
-/// 같은 1초 틱이 예약 판정도 한다(f7 DC-F7.1·F7.7: 시각이 온 예약을 풀고, 유예를 넘긴 예약은 일시정지)
+/// 같은 1초 틱이 새 버전을 다시 확인할 차례도 보고, 예약 판정도 한다(f7 DC-F7.1·F7.7: 시각이 온 예약을 풀고, 유예를 넘긴 예약은 일시정지)
 pub fn spawn_rate_window<R: Runtime>(handle: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         let mut iv = tokio::time::interval(chzzk_shell::services::RATE_WINDOW_TICK);
@@ -326,6 +326,12 @@ pub fn spawn_rate_window<R: Runtime>(handle: AppHandle<R>) {
             if let Some(app) = handle.try_state::<App>() {
                 app.apply_rate_limits();
                 app.tick_schedules();
+                if app.take_update_recheck() {
+                    let h = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        auto_update_check(h).await;
+                    });
+                }
             }
         }
     });
@@ -387,8 +393,8 @@ fn emit_auto_resume_settled<R: Runtime>(h: &AppHandle<R>) {
     }
 }
 
-/// 세션 확인 성공 직후 한 번(D8): 찾으면 캐시하고 `update-available`을 main 창에 보낸다. 찾았으면 그 정보.
-/// 실패는 셸이 로그만 남기고, 이 실행에서는 다시 확인하지 않는다(수동 확인은 된다)
+/// 세션 확인 성공 직후 한 번(D8), 그 뒤로 켜 둔 동안 하루에 한 번: 찾으면 캐시하고 `update-available`을 main 창에 보낸다. 찾았으면 그 정보.
+/// 실패는 셸이 로그만 남기고 한 시간 뒤 다시 확인한다
 pub async fn auto_update_check<R: Runtime>(h: AppHandle<R>) -> Option<UpdateInfoDto> {
     let app = h.try_state::<App>()?;
     match app

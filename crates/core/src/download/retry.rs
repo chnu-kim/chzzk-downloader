@@ -132,6 +132,17 @@ pub(crate) fn is_connection_failure(e: &Error) -> bool {
     matches!(e, Error::Network(_))
 }
 
+/// 잠시 뒤 다시 하면 될 수 있는 서버 응답인가(408·429·5xx).
+pub(crate) fn is_busy_server(e: &Error) -> bool {
+    matches!(
+        e,
+        Error::HttpStatus {
+            status: 408 | 429 | 500..=599,
+            ..
+        }
+    )
+}
+
 /// 미디어 요청 실패의 분류.
 #[derive(Debug)]
 pub enum Failure {

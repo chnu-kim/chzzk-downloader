@@ -2124,3 +2124,59 @@ async fn audit_logs_gone_segment_gap() {
     assert_eq!(field(&gaps[0], "count"), "1");
     assert!(audit.of("refresh").is_empty());
 }
+
+/// 서명이 만료된 순간 방송 정보 조회가 잠깐 500이어도 녹화는 이어진다.
+#[tokio::test]
+async fn refresh_survives_a_busy_server() {
+    let s = Stream::start(
+        |n| match n {
+            0..3 => window(n as u64, 3, false),
+            3 => Pl::Status(403),
+            _ => window(3, 3, true),
+        },
+        |n| {
+            if (1..8).contains(&n) {
+                Detail::Status(500)
+            } else {
+                Detail::Open(1)
+            }
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let r = record(&s, &out, None).await.unwrap();
+    assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
+    assert_eq!(recorded_msns(&out), [0, 1, 2, 3, 4, 5]);
+}
+
+/// 조용할 때 한 조회가 실패하면 그만두지 않고 계속 읽는다. 그사이 온 조각을 놓치지 않는다.
+#[tokio::test]
+async fn idle_check_failure_keeps_recording() {
+    let s = Stream::start(
+        |n| {
+            if n < 12 {
+                window(0, 2, false)
+            } else {
+                window(1, 3, true)
+            }
+        },
+        |n| {
+            if n == 0 {
+                Detail::Open(1)
+            } else {
+                Detail::Status(500)
+            }
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let r = record(&s, &out, None).await.unwrap();
+    assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
+    assert_eq!(recorded_msns(&out), [0, 1, 2, 3]);
+    assert!(
+        s.details.load(Ordering::SeqCst) > 1,
+        "조용할 때 조회해야 한다"
+    );
+}

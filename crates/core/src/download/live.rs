@@ -38,7 +38,7 @@ use super::{DownloadOutcome, Job, LiveEnd, LiveEndReason, MAX_CONCURRENCY, finis
 use crate::error::{Error, Unsupported};
 use crate::hls::{self, LiveSnapshot};
 use crate::model::{PlaybackKind, Quality, Source};
-use crate::progress::LiveProgress;
+use crate::progress::{LiveProgress, Phase};
 
 /// 세그먼트 수 기준 checkpoint 주기.
 const CHECKPOINT_SEGMENTS: u32 = 16;
@@ -241,6 +241,8 @@ pub(crate) async fn run(
     let mut last_cp = Instant::now();
     let mut since_cp = 0u32;
     let mut idle_since = TokioInstant::now();
+    // 조용할 때 한 조회가 연달아 실패한 횟수
+    let mut idle_flaky = 0u32;
     let mut back_streak = 0u32;
     // 같은 방송으로 재조회했고, 그 뒤 세그먼트가 있는 playlist를 아직 보지 못했다(실측 사건 `after_refresh`).
     let mut after_refresh = false;
@@ -388,6 +390,7 @@ pub(crate) async fn run(
         }
         if got_any {
             idle_since = TokioInstant::now();
+            idle_flaky = 0;
         }
 
         if expired {
@@ -413,9 +416,19 @@ pub(crate) async fn run(
             log_refresh(audit::CAUSE_IDLE);
             match until_stop!(stop, refresh_free(job, &mut feed, &tracks)) {
                 None => break 'poll LiveEndReason::Stopped,
+                // 조회만 실패했다. 지금 주소는 살아 있을 수 있으니 계속 읽고, 다음 조용한 때에 다시 본다
+                Some(Err(e)) if is_server_trouble(&e) => {
+                    idle_flaky += 1;
+                    if idle_flaky > MAX_FLAKY {
+                        return Err(e);
+                    }
+                    job.report.phase(Phase::Downloading);
+                    idle_since = TokioInstant::now();
+                }
                 Some(r) => match r?.end() {
                     None => {
                         idle_since = TokioInstant::now();
+                        idle_flaky = 0;
                         after_refresh = true;
                     }
                     Some(end) => break 'poll end,
@@ -495,6 +508,11 @@ fn is_transient(e: &Error) -> bool {
     )
 }
 
+/// 재조회가 서버 쪽 사정으로 실패했는가. 연결 실패는 `Job::resolve`가 이미 오래 기다렸으므로 뺀다.
+fn is_server_trouble(e: &Error) -> bool {
+    matches!(e, Error::HttpStatus { .. } | Error::Parse { .. })
+}
+
 /// 실측 사건: 재조회를 시작한다(`live_audit`).
 fn log_refresh(cause: &'static str) {
     tracing::info!(target: audit::LOG_TARGET, event = "refresh", cause);
@@ -515,8 +533,31 @@ fn report(job: &mut Job<'_>, bytes: u64, st: &Recording) {
     });
 }
 
-/// 서명 주소가 만료되었거나 한참 조용해서 다시 조회한다.
+/// 서명 주소가 만료되어 다시 조회한다. 새 주소 없이는 더 받을 수 없으므로 서버 오류면 기다리며 다시 한다.
+/// 연달아 `MAX_FLAKY`번을 넘으면 그 오류로 끝낸다. 실패한 조회는 재조회 예산에 세지 않는다.
 async fn refresh(
+    job: &mut Job<'_>,
+    feed: &mut Feed,
+    tracks: &[Quality],
+) -> Result<Refreshed, Error> {
+    let before = job.refreshes;
+    let mut flaky = 0u32;
+    loop {
+        match refresh_once(job, feed, tracks).await {
+            Err(e) if is_server_trouble(&e) && flaky < MAX_FLAKY => {
+                tracing::info!(flaky, error = %e, "방송 정보를 다시 조회하지 못했다. 기다렸다 다시 한다");
+                job.refreshes = before;
+                let wait = job.chzzk.config().retry.delay(flaky);
+                flaky += 1;
+                job.sleep(wait).await?;
+            }
+            r => return r,
+        }
+    }
+}
+
+/// 다시 조회해 같은 방송이면 새 주소로 바꾼다.
+async fn refresh_once(
     job: &mut Job<'_>,
     feed: &mut Feed,
     tracks: &[Quality],
@@ -640,7 +681,7 @@ async fn refresh_free(
     tracks: &[Quality],
 ) -> Result<Refreshed, Error> {
     let before = job.refreshes;
-    let r = refresh(job, feed, tracks).await;
+    let r = refresh_once(job, feed, tracks).await;
     job.refreshes = before;
     r
 }

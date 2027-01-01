@@ -1784,3 +1784,28 @@ async fn download_resolved_reresolves_on_403() {
     assert_eq!(events.last().refreshes, 1);
     assert_eq!(resolve_requests(&server).await, (2, 2));
 }
+
+/// 영상 정보 조회가 잠깐 503이면 다시 묻고 받는다.
+#[tokio::test]
+async fn busy_info_server_is_retried() {
+    let body = test_bytes(5000, 2);
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/service/v2/videos/{VOD_NO}")))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(2)
+        .mount(&server)
+        .await;
+    setup(&server).await;
+    Mock::given(method("GET"))
+        .and(path(MEDIA_PATH))
+        .respond_with(RangeBody(body.clone()))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    download(config(&server), &out, &Events::default())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), body);
+}

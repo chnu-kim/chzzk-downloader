@@ -519,3 +519,65 @@ async fn segmented_playlist_outage_recovers() {
     // 단절 중 빠른 5회 + 인내 재시도가 있었다.
     assert!(proxy.refused() >= 6, "{}", proxy.refused());
 }
+
+/// 새 주소를 받은 직후 오래 끊겼다가 돌아와 또 403이면 인증 문제로 보지 않고 한 번 더 조회한다.
+#[tokio::test]
+async fn address_expired_during_outage_is_asked_again() {
+    let body = test_bytes(50_000, 3);
+    let server = MockServer::start().await;
+    let proxy = GateProxy::start(*server.address());
+    mount_pd_info(&server).await;
+    let mpd = ResponseTemplate::new(200).set_body_raw(
+        pd_mpd(
+            QUALITY,
+            720,
+            &format!("{}{MEDIA_PATH}?_lsu_sa_=sig", proxy.url()),
+        ),
+        "application/dash+xml",
+    );
+    let at = || path(format!("/neonplayer/vodplay/v2/playback/{VOD_VIDEO_ID}"));
+    Mock::given(method("GET"))
+        .and(at())
+        .respond_with(mpd.clone())
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(at())
+        .respond_with(ThenOutage {
+            gate: proxy.gate(),
+            outage: Duration::from_millis(600),
+            template: mpd.clone(),
+        })
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(at())
+        .respond_with(mpd)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(MEDIA_PATH))
+        .respond_with(ResponseTemplate::new(403))
+        .up_to_n_times(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(MEDIA_PATH))
+        .respond_with(RangeBody(body.clone()))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let events = Events::default();
+    let r = run(
+        cfg(&proxy.url(), 1500),
+        pd_request(&out),
+        CancellationToken::new(),
+        &events,
+    )
+    .await;
+    assert_eq!(completed_bytes(r, &out), body);
+    assert!(phase_order(&events).contains(&Phase::WaitingNetwork));
+}

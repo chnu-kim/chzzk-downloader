@@ -1887,6 +1887,28 @@ pub enum LibraryRemoveStage {
     Commit,
 }
 
+/// `trash_library_files`가 기록 하나를 어떻게 했는가.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryTrashDto {
+    pub id: u64,
+    /// 없으면 휴지통으로 보내고 기록도 지웠다. 있으면 파일이 그대로다
+    pub failure: Option<TrashFailure>,
+}
+
+/// 파일을 휴지통으로 보내지 못한 까닭.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TrashFailure {
+    /// 그 자리에 없거나 다른 영상의 파일이다
+    Missing,
+    /// 이 앱이 그 자리에 받고 있거나 다른 프로그램이 쓰고 있다
+    Busy,
+    /// 휴지통이 없는 드라이브이거나 휴지통보다 큰 파일이다
+    NoTrash,
+    Failed,
+}
+
 /// `check_library_files`가 본 파일 하나.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

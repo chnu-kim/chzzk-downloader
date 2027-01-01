@@ -75,6 +75,7 @@ describe('aria-disabled에는 aria-describedby(T13.4, DC-13 ③)', () => {
 // 이유 없는 비활성을 숨긴 것이다: disabled로 보이게 두거나(DC-13 ②) 이 목록에 근거와 함께 적는다
 /** 숨김을 허용한 자리: [파일, 조건 글자, 까닭] */
 const HIDE_ALLOWED: [string, string, string][] = [
+  ['lib/components/files/FileList.svelte', 'movable.length > 0', '목록 머리 [휴지통으로 이동]: 고른 것이 모두 찾을 수 없는 파일이면 보낼 것이 없다(app.md 구현 중 변경 1013)'],
 ];
 /** 단추를 감싼 {#if 조건}의 조건이 "쓸 대상이 있다"인가 */
 const EMPTY_GUARD = /\bhas[A-Z]\w*|\.length\b|[cC]ount\b|>\s*0\b|>=\s*1\b|\.size\b/;

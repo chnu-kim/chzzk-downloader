@@ -26,6 +26,7 @@
   import Checkbox from '../ui/Checkbox.svelte';
   import Surface from '../ui/Surface.svelte';
   import FileRow from './FileRow.svelte';
+  import TrashDialog from './TrashDialog.svelte';
 
   interface Props {
     /** 거르고 차례대로 놓은 것 */
@@ -205,6 +206,34 @@
     }
   }
 
+  // ---- 휴지통 ----
+  let trashing: readonly LibraryRecordDto[] = $state.raw([]);
+  let asking = $state(false);
+  let moving = $state(false);
+  let orderAtAsk: number[] = [];
+  function askTrash(recs: readonly LibraryRecordDto[]) {
+    if (moving || recs.length === 0) return;
+    orderAtAsk = records.map((r) => r.id);
+    trashing = recs;
+    asking = true;
+  }
+  async function trash() {
+    if (moving) return;
+    moving = true;
+    const recs = trashing;
+    try {
+      await library.trash(recs);
+      const left = new Set(library.records?.map((r) => r.id));
+      for (const r of recs) if (!left.has(r.id)) picked.delete(r.id);
+    } catch (e) {
+      toasts.push(fileErrorCopy(e).title, 'danger');
+    } finally {
+      moving = false;
+      asking = false;
+    }
+  }
+  const afterTrash = () => nearest(trashing[0]?.id ?? -1, orderAtAsk)?.focus();
+
   async function show(ids: readonly number[], call: () => Promise<void>) {
     try {
       await call();
@@ -234,6 +263,7 @@
           }}
           dragCount={picked.has(r.id) ? dragged(r.id).length : 1}
           onforget={() => void forget(r)}
+          ontrash={() => askTrash([r])}
           picked={picked.has(r.id)}
           onpick={(on, range) => pick(r.id, on, range)}
           onlost={() => nearest(r.id, records.map((x) => x.id))?.focus()}
@@ -249,6 +279,9 @@
     {#if chosen.length > 0}
       <span class="picked num">{t('list.selected', { n: formatCount(chosen.length) })}</span>
       <Button variant="ghost" size="sm" aria-describedby="{uid}-remove-help" onclick={() => void forget(...chosen)}>{t('action.remove')}</Button>
+      {#if movable.length > 0}
+        <Button variant="ghost" size="sm" onclick={() => askTrash(chosen.filter((r) => movable.includes(r.id)))}>{t('file.trash')}</Button>
+      {/if}
       <span id="{uid}-remove-help" class="sr-only">{t('list.removeSelected.help')}</span>
     {/if}
   </div>
@@ -264,6 +297,7 @@
   {/if}
   {#if more}<div {@attach sentinel}></div>{/if}
 </div>
+<TrashDialog open={asking} records={trashing} busy={moving} onconfirm={() => void trash()} onclose={() => (asking = false)} returnFocus={afterTrash} />
 
 <style>
   .list,

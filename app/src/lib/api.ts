@@ -32,6 +32,7 @@ import type {
   LibraryFileDto,
   LibraryRecordDto,
   LibraryRemoveStage,
+  LibraryTrashDto,
   MyChannelDto,
   OnExisting,
   OutputCheck,
@@ -224,6 +225,8 @@ export const channelLiveStatus = (channelId: string) => call<ChannelLiveStatusDt
 export const listLibrary = () => call<LibraryRecordDto[]>('list_library');
 /** 받은 기록 지우기(파일은 둔다). `hold`로 목록에서 빼고, `undo`로 되돌리거나 `commit`으로 지운다. 없는 번호도 성공이다 */
 export const removeLibraryRecord = (id: number, stage: LibraryRemoveStage) => call<void>('remove_library_record', { id, stage });
+/** 받은 파일을 휴지통으로 보내고 기록도 지운다. `failure`가 있는 것은 파일도 기록도 그대로다 */
+export const trashLibraryFiles = (ids: number[]) => call<LibraryTrashDto[]>('trash_library_files', { ids });
 /** 받은 파일이 지금 있는지. 한 번에 200개까지다 */
 export const checkLibraryFiles = (ids: number[]) => call<LibraryFileDto[]>('check_library_files', { ids });
 /** 파일을 골라 기록에 다시 잇는다. `title`은 고르는 창의 제목이고, 고르기를 취소하면 `null`이다 */

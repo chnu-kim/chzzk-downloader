@@ -24,6 +24,7 @@ pub mod sink;
 pub mod smoke;
 pub mod status;
 pub mod thumb_protocol;
+pub mod trash;
 pub mod update_io;
 pub mod watch_protocol;
 pub mod webview_win;
@@ -276,6 +277,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::channel_live_status,
             commands::list_library,
             commands::remove_library_record,
+            commands::trash_library_files,
             commands::check_library_files,
             commands::relink_library_file,
             commands::scan_library_folder,

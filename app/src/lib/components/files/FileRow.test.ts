@@ -13,7 +13,7 @@ const now = { y: 2026, mo: 12, d: 28, h: 12, mi: 0 };
 const base = rec(1, { title: '금요일 밤', channelName: '별마루', drive: 'E:' });
 
 function show(state: LibraryFileState | null, record = base) {
-  const props = { record, state, now, onopen: vi.fn(), onreveal: vi.fn(), ondragout: vi.fn(async () => {}), onforget: vi.fn(), picked: false, onpick: vi.fn(), onlost: vi.fn() };
+  const props = { record, state, now, onopen: vi.fn(), onreveal: vi.fn(), ondragout: vi.fn(async () => {}), onforget: vi.fn(), ontrash: vi.fn(), picked: false, onpick: vi.fn(), onlost: vi.fn() };
   return { ...render(FileRow, props), props };
 }
 const folderName = () => t('a11y.file.reveal', { title: '금요일 밤', what: t('files.whole'), action: revealLabel(platform.os) });
@@ -94,6 +94,23 @@ describe('FileRow', () => {
     await userEvent.click(screen.getByRole('button', { name: t('a11y.more', { title: '금요일 밤' }) }));
     await userEvent.click(screen.getByRole('menuitem', { name: t(key) }));
     expect(props.onforget).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['present', true],
+    [null, true],
+    ['missing', false],
+    ['different', false],
+    ['driveMissing', false],
+  ] as const)('%s: 파일이 있을 때만 휴지통으로 보낼 수 있다', async (state, can) => {
+    const { props } = show(state);
+    await userEvent.click(screen.getByRole('button', { name: t('a11y.more', { title: '금요일 밤' }) }));
+    const item = screen.queryByRole('menuitem', { name: t('file.trash') });
+    expect(item !== null).toBe(can);
+    if (!item) return;
+    await userEvent.click(item);
+    expect(props.ontrash).toHaveBeenCalledOnce();
+    expect(props.onforget).not.toHaveBeenCalled();
   });
 
   it('크기를 모르면 비운다', () => {

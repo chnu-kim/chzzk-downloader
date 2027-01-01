@@ -18,8 +18,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
+use chzzk_core::chat::SubtitleFormat;
+use chzzk_core::chat::collect::RECORD_EXT;
 use chzzk_core::fsutil::map_io_error;
-use chzzk_core::naming::{RangeTail, is_audio_output, range_suffix, split_range_suffix};
+use chzzk_core::naming::{
+    RangeTail, is_audio_output, range_suffix, sibling_path, split_range_suffix,
+};
 use chzzk_core::{ContentRef, Platform, PlaybackKind, ReadTags, TimeRange};
 use icu_normalizer::ComposingNormalizerBorrowed;
 
@@ -29,7 +33,9 @@ pub use probe::{Disk, Entries, Entry, EntryKind, FileProbe, FileStat};
 
 use crate::app::Reveal;
 use crate::backend::Backend;
-use crate::dto::{LibraryFileDto, LibraryFileState, RelinkResultDto, ScanResultDto};
+use crate::dto::{
+    LibraryFileDto, LibraryFileState, LibraryTrashDto, RelinkResultDto, ScanResultDto, TrashFailure,
+};
 use crate::error::AppError;
 use crate::jobs::now_secs;
 use crate::library::{Library, LibraryRecord, Origin, Relink};
@@ -619,6 +625,64 @@ impl<B: Backend> LibraryFiles<B> {
                 Err(AppError::file_missing(path.parent().unwrap_or(&path)))
             }
         }
+    }
+
+    // ----- 휴지통 -----
+
+    /// 기록들의 파일을 `send`로 하나씩 휴지통에 보낸다. 하나가 안 돼도 나머지는 한다. 기록은 여기서 지우지 않는다.
+    /// 기록의 파일이 틀림없이 그 자리에 있을 때만 보낸다: 그새 다른 영상이 놓였거나 확인하지 못했으면 두고 까닭을 준다.
+    pub fn trash(
+        &self,
+        ids: &[u64],
+        send: &dyn Fn(&Path) -> Result<(), TrashFailure>,
+    ) -> Result<Vec<LibraryTrashDto>, AppError> {
+        self.library()?.require_writable()?;
+        // 같은 파일을 가리키는 기록을 함께 골랐을 수 있다
+        let mut sent = HashSet::new();
+        Ok(ids
+            .iter()
+            .map(|&id| LibraryTrashDto {
+                id,
+                failure: self.trash_one(id, send, &mut sent).err(),
+            })
+            .collect())
+    }
+
+    fn trash_one(
+        &self,
+        id: u64,
+        send: &dyn Fn(&Path) -> Result<(), TrashFailure>,
+        sent: &mut HashSet<String>,
+    ) -> Result<(), TrashFailure> {
+        let rec = self.record(id).map_err(|_| TrashFailure::Missing)?;
+        let path = rec.output.clone();
+        require_media(&path).map_err(|_| TrashFailure::Failed)?;
+        if sent.contains(&output_key(&path)) {
+            return Ok(());
+        }
+        match self.states(std::slice::from_ref(&rec))[0] {
+            LibraryFileState::Present => {}
+            LibraryFileState::Unknown => return Err(TrashFailure::Failed),
+            _ => return Err(TrashFailure::Missing),
+        }
+        if self.inner.manager.writes_to(&path) {
+            return Err(TrashFailure::Busy);
+        }
+        send(&path)?;
+        sent.insert(output_key(&path));
+        // 채팅 기록이 있을 때만 자막도 이 앱이 만든 것으로 본다: 사용자가 만든 자막일 수 있다
+        let chat = [SubtitleFormat::Ass, SubtitleFormat::Srt]
+            .iter()
+            .flat_map(|s| crate::output::chat_paths(&path, *s));
+        let chat: HashSet<PathBuf> = chat.filter(|p| p.is_file()).collect();
+        if chat.contains(&sibling_path(&path, RECORD_EXT)) {
+            // 영상은 이미 갔다. 남은 것은 로그로만 알린다
+            let left = chat.iter().filter(|p| send(p).is_err()).count();
+            if left > 0 {
+                tracing::warn!(left, "채팅 파일을 휴지통으로 보내지 못했다");
+            }
+        }
+        Ok(())
     }
 
     // ----- 다시 잇기 -----

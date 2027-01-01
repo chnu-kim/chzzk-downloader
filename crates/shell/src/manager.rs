@@ -1218,6 +1218,15 @@ impl<B: Backend> DownloadManager<B> {
         ))
     }
 
+    /// 이 자리에 받고 있거나 받을 작업이 있는가
+    pub fn writes_to(&self, output: &Path) -> bool {
+        let key = output_key(output);
+        let st = self.inner.lock();
+        st.jobs
+            .values()
+            .any(|j| j.uses_output() && output_key(&j.rec.output) == key)
+    }
+
     /// 일시정지. `running` → `pausing` → (태스크가 끝나면) `paused`, `queued` → `paused`. `.part`는 남는다.
     /// 이미 멈춘 작업에는 아무것도 하지 않는다.
     /// 생방송은 일시정지가 없다(이어 붙일 수 없다): 상태와 무관하게 `invalidInput`(마무리는 `stop_job`).

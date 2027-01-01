@@ -38,12 +38,14 @@
     dragCount?: number;
     /** 기록만 지운다. 파일은 둔다 */
     onforget: () => void;
+    /** 파일을 휴지통으로 보낸다 */
+    ontrash: () => void;
     picked: boolean;
     onpick: (on: boolean, range: boolean) => void;
     /** 초점이 있던 단추가 상태가 바뀌어 없어졌다 */
     onlost: () => void;
   }
-  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, dragCount = 1, onforget, picked, onpick, onlost }: Props = $props();
+  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, dragCount = 1, onforget, ontrash, picked, onpick, onlost }: Props = $props();
 
   const uid = $props.id();
   const title = $derived(titleOf(record));
@@ -108,7 +110,10 @@
     {/if}
     <Menu
       label={t('a11y.more', { title })}
-      items={[{ id: 'forget', label: t(isRecording(record) ? 'file.forget.recording' : 'file.forget'), onclick: onforget }]}
+      items={[
+        { id: 'forget', label: t(isRecording(record) ? 'file.forget.recording' : 'file.forget'), onclick: onforget },
+        ...(lost || file === 'driveMissing' ? [] : [{ id: 'trash', label: t('file.trash'), separated: true, onclick: ontrash }]),
+      ]}
     />
   </div>
 </li>

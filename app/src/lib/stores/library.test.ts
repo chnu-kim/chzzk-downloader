@@ -8,6 +8,7 @@ vi.mock('../api', () => ({
   listLibrary: vi.fn(),
   removeLibraryRecord: vi.fn(),
   checkLibraryFiles: vi.fn(),
+  trashLibraryFiles: vi.fn(),
   onLibraryChanged: vi.fn(async (cb: () => void) => {
     changed = cb;
     return () => {
@@ -214,6 +215,31 @@ describe('파일 확인', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(api.checkLibraryFiles.mock.calls.map(([ids]) => ids)).toEqual([[1]]);
     expect([1, 2, 3].map((id) => s.fileState(id))).toEqual(['present', null, null]);
+  });
+});
+
+describe('휴지통으로 보내기', () => {
+  it('보낸 것만 목록에서 빠지고, 못 보낸 것은 까닭마다 몇 개인지 알린다', async () => {
+    const s = await open([rec(1), rec(2), rec(3), rec(4)]);
+    api.trashLibraryFiles.mockResolvedValueOnce([
+      { id: 1, failure: null },
+      { id: 2, failure: 'noTrash' },
+      { id: 3, failure: 'missing' },
+      { id: 4, failure: 'failed' },
+    ]);
+    await s.trash(s.records!);
+    expect(s.records?.map((r) => r.id)).toEqual([2, 3, 4]);
+    expect(toasts.visible.map((x) => x.message).sort()).toEqual(
+      [t('toast.trashed', { title: '영상 1' }), t('toast.trash.noTrash', { n: '1' }), t('toast.trash.failed', { n: '2' })].sort(),
+    );
+    expect(toasts.visible.some((x) => x.undo)).toBe(false);
+  });
+
+  it('통째로 거부되면 오류를 던지고 목록은 그대로다', async () => {
+    const s = await open([rec(1)]);
+    api.trashLibraryFiles.mockRejectedValueOnce({ code: 'settings' });
+    await expect(s.trash(s.records!)).rejects.toMatchObject({ code: 'settings' });
+    expect(s.records).toHaveLength(1);
   });
 });
 

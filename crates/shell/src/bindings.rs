@@ -16,10 +16,10 @@ use crate::dto::{
     ChannelLiveStatusDto, ChannelVideosDto, CloseRequestedPayload, CompletionBatchDto,
     CrashReportDecision, CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest,
     FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, KeepAwakePayload,
-    LegacyImportDto, LibraryFileDto, LibraryRecordDto, LibraryRemoveStage, MyChannelDto,
-    OutputCheck, RelinkResultDto, ResolvedDto, ScanResultDto, SettingsDto, SettingsPatch,
-    UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent, WatchOpenDto, WebPage,
-    WindowFocusPayload,
+    LegacyImportDto, LibraryFileDto, LibraryRecordDto, LibraryRemoveStage, LibraryTrashDto,
+    MyChannelDto, OutputCheck, RelinkResultDto, ResolvedDto, ScanResultDto, SettingsDto,
+    SettingsPatch, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent,
+    WatchOpenDto, WebPage, WindowFocusPayload,
 };
 use crate::error::AppError;
 
@@ -82,6 +82,7 @@ pub fn export(dir: &Path) -> io::Result<()> {
     ChannelLiveStatusDto::export_all(&cfg).map_err(ts_err)?;
     LibraryRecordDto::export_all(&cfg).map_err(ts_err)?;
     LibraryRemoveStage::export_all(&cfg).map_err(ts_err)?;
+    LibraryTrashDto::export_all(&cfg).map_err(ts_err)?;
     LibraryFileDto::export_all(&cfg).map_err(ts_err)?;
     RelinkResultDto::export_all(&cfg).map_err(ts_err)?;
     ScanResultDto::export_all(&cfg).map_err(ts_err)?;

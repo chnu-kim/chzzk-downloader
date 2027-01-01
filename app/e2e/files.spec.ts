@@ -298,6 +298,72 @@ test('홈에서 찾은 말로 내 파일을 찾고, 돌아가면 홈의 찾는 �
   await expect(tab(app)).toBeFocused();
 });
 
+/** 창이 떠오르는 움직임이 끝날 때까지 */
+const settled = (page: App['page']) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+
+test('파일을 휴지통으로 보낸다: 먼저 묻고, 그만두면 그대로다', async ({ app }, info) => {
+  await open(app, { library: FEW });
+  const { page } = app;
+  const more = row(app, 2).getByRole('button', { name: t('a11y.more', { title: '산책하며 이야기하기' }) });
+  const dialog = page.getByRole('alertdialog');
+  const ask = async () => {
+    await more.click();
+    await page.getByRole('menuitem', { name: t('file.trash') }).click();
+    await expect(dialog).toContainText('산책하며 이야기하기');
+  };
+  await more.click();
+  await settled(page);
+  await info.attach('trash-menu', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.keyboard.press('Escape');
+  await ask();
+  await expect(dialog.getByRole('button', { name: t('dialog.cancel.keepPaused') })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(row(app, 2)).toBeVisible();
+  await expect(more).toBeFocused();
+  expect(await app.args('trash_library_files')).toEqual([]);
+  await ask();
+  await settled(page);
+  await info.attach('trash-one', { body: await page.screenshot(), contentType: 'image/png' });
+  await dialog.getByRole('button', { name: t('file.trash') }).click();
+  await expect(row(app, 2)).toHaveCount(0);
+  await expect(page.getByText(t('toast.trashed', { title: '산책하며 이야기하기' })).first()).toBeVisible();
+  await expect(fileButton(app, 1)).toBeFocused();
+  expect(await app.args('trash_library_files')).toEqual([{ ids: [2] }]);
+});
+
+test('골라서 휴지통으로 보낸다: 없는 파일은 세지 않고, 못 보낸 파일은 남아 까닭을 말한다', async ({ app }, info) => {
+  await open(app, { library: FEW, libraryFiles: { 2: 'missing' }, trash: { 3: 'noTrash' } });
+  const { page } = app;
+  await expect(lost(app, 2)).toBeVisible();
+  const total = await rows(app).count();
+  await page.getByRole('checkbox', { name: t('list.selectAll') }).click();
+  await page.getByRole('button', { name: t('file.trash') }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText(t('dialog.trashMany.title', { n: String(total - 1) }));
+  await settled(page);
+  await info.attach('trash-many', { body: await page.screenshot(), contentType: 'image/png' });
+  await dialog.getByRole('button', { name: t('file.trash') }).click();
+  await expect(rows(app)).toHaveCount(2);
+  await expect(row(app, 2)).toBeVisible();
+  await expect(row(app, 3)).toBeVisible();
+  await expect(page.getByText(t('toast.trash.noTrash', { n: '1' })).first()).toBeVisible();
+  await settled(page);
+  await info.attach('trash-left', { body: await page.screenshot(), contentType: 'image/png' });
+});
+
+test('마지막 파일까지 휴지통으로 보내면 창이 닫히고 초점이 남는다', async ({ app }) => {
+  await open(app, { library: FEW });
+  const { page } = app;
+  await page.getByRole('checkbox', { name: t('list.selectAll') }).click();
+  await page.getByRole('button', { name: t('file.trash') }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: t('file.trash') }).click();
+  await expect(rows(app)).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await tab(app).click();
+});
+
 test('기록을 지우고 되돌린다', async ({ app }) => {
   await open(app, { library: FEW, libraryFiles: { 2: 'missing' } });
   await lost(app, 2).click();

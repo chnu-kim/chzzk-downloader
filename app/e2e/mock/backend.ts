@@ -36,6 +36,8 @@ import type {
   LibraryFileState,
   LibraryRecordDto,
   LibraryRemoveStage,
+  LibraryTrashDto,
+  TrashFailure,
   LiveEndDto,
   MyChannelDto,
   OnExisting,
@@ -187,6 +189,7 @@ export type Scenario = {
       | 'channel_live_status'
       | 'list_library'
       | 'remove_library_record'
+      | 'trash_library_files'
       | 'check_library_files'
       | 'relink_library_file'
       | 'scan_library_folder'
@@ -222,6 +225,8 @@ export type Scenario = {
   library?: LibraryRecordDto[];
   /** 기록 번호 → 파일 상태. 없으면 덮인 기록은 different, 작업의 `files`가 없어진 기록은 missing, 나머지는 present */
   libraryFiles?: Record<number, LibraryFileState>;
+  /** 기록 번호 → 휴지통으로 보내지 못하는 까닭. 없으면 보낸다 */
+  trash?: Record<number, TrashFailure>;
   /** relink_library_file 결과. 없으면 `null`(고르기 취소). `linked`면 그 기록과 앞에서부터 `others`개의 missing 기록이 present가 된다 */
   relink?: RelinkResultDto | null;
   /** scan_library_folder 결과. 없으면 `null`(고르기 취소). `records`는 찾아서 목록에 더할 기록(답에는 싣지 않는다) */
@@ -951,6 +956,22 @@ export function install(scenario: Scenario = {}): E2EController {
       }
       await libraryChanged();
       return null;
+    },
+    trash_library_files: async (a): Promise<LibraryTrashDto[]> => {
+      takeFail('trash_library_files');
+      const done = (a.ids as number[]).map((id) => ({
+        id,
+        failure: scenario.trash?.[id] ?? (libraryState(id) === 'present' ? null : ('missing' as const)),
+      }));
+      const gone = new Set(done.filter((d) => d.failure === null).map((d) => d.id));
+      for (const r of records) {
+        if (!gone.has(r.id) || r.jobId == null || jobs.get(r.jobId)?.status !== 'completed') continue;
+        jobs.delete(r.jobId);
+        send({ type: 'removed', id: r.jobId });
+      }
+      records = records.filter((r) => !gone.has(r.id));
+      await libraryChanged();
+      return done;
     },
     check_library_files: (a): LibraryFileDto[] => {
       takeFail('check_library_files');

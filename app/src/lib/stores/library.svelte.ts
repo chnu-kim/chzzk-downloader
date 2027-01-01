@@ -1,9 +1,10 @@
 // 받은 기록(channel-library.md §5). 셸의 `library.json`이 원천이고 여기는 그 사본과 "파일이 지금 있는가"를 갖는다.
 // 못 읽었으면 `records`가 빈 목록이 아니라 null이다: 빈 목록은 "받은 것이 없다"는 말이 된다.
 import * as api from '../api';
-import type { AppError, ContentRef, LibraryFileState, LibraryRecordDto } from '../bindings';
-import { t } from '../copy/ko';
+import type { AppError, ContentRef, LibraryFileState, LibraryRecordDto, TrashFailure } from '../bindings';
+import { t, type CopyKey } from '../copy/ko';
 import { clipGraphemes } from '../format/display';
+import { formatCount } from '../format/duration';
 import { isRecording } from '../library/status';
 import { LIBRARY_RELOAD_MS, NOTIFY_TITLE_MAX_GRAPHEMES } from '../timing';
 import { fileErrorCopy } from './files.svelte';
@@ -12,6 +13,14 @@ import { toasts } from './toast.svelte';
 
 /** 셸 `check_library_files`가 한 번에 받는 수 */
 const CHECK_MAX = 200;
+
+/** 파일이 그새 없어진 것은 줄에 '찾을 수 없음'으로 나타나므로 까닭을 따로 말하지 않는다 */
+const TRASH_FAILED: Record<TrashFailure, CopyKey> = {
+  noTrash: 'toast.trash.noTrash',
+  busy: 'toast.trash.busy',
+  missing: 'toast.trash.failed',
+  failed: 'toast.trash.failed',
+};
 
 /** 기록을 콘텐츠로 찾는 열쇠. 녹화는 들어가지 않는다 */
 function contentKey(ref: ContentRef): string {
@@ -202,6 +211,33 @@ export class LibraryStore {
       // 도중에 거부돼도 이미 뺀 것은 되돌릴 수 있어야 한다
       if (held.length > 0) this.#removed(held);
     }
+  }
+
+  /** 파일을 휴지통으로 보내고 기록도 지운다. 보내지 못한 것은 그대로 두고 까닭을 알린다. 통째로 거부되면 오류를 던진다 */
+  async trash(recs: readonly LibraryRecordDto[]): Promise<void> {
+    const done = await api.trashLibraryFiles(recs.map((r) => r.id));
+    const gone = new Set<number>();
+    const kept: number[] = [];
+    const failed = new Map<CopyKey, number>();
+    for (const { id, failure } of done) {
+      if (failure === null) {
+        gone.add(id);
+        continue;
+      }
+      kept.push(id);
+      const key = TRASH_FAILED[failure];
+      failed.set(key, (failed.get(key) ?? 0) + 1);
+    }
+    this.records = this.records?.filter((r) => !gone.has(r.id)) ?? null;
+    if (gone.size > 0) {
+      const one = gone.size === 1 ? recs.find((r) => gone.has(r.id)) : undefined;
+      toasts.push(
+        one ? t('toast.trashed', { title: clipGraphemes(one.title, NOTIFY_TITLE_MAX_GRAPHEMES) }) : t('toast.trashedMany', { n: formatCount(gone.size) }),
+        'success',
+      );
+    }
+    for (const [key, n] of failed) toasts.push(t(key, { n: formatCount(n) }), 'danger');
+    if (kept.length > 0) void this.recheck(kept);
   }
 
   #removed(recs: readonly LibraryRecordDto[]) {

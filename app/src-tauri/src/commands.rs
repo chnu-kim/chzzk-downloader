@@ -16,10 +16,10 @@ use chzzk_shell::dto::{
     AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, ChannelClipsDto,
     ChannelLiveStatusDto, ChannelVideosDto, CrashReportDecision, CrashReportResolved, EditorsDto,
     EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent,
-    LegacyImportDto, LibraryFileDto, LibraryRecordDto, LibraryRemoveStage, MyChannelDto,
-    OnExisting, OutputCheck, RelinkResultDto, ResolvedDto, ScanResultDto, SettingsDto,
-    SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WatchOpenDto,
-    WebPage,
+    LegacyImportDto, LibraryFileDto, LibraryRecordDto, LibraryRemoveStage, LibraryTrashDto,
+    MyChannelDto, OnExisting, OutputCheck, RelinkResultDto, ResolvedDto, ScanResultDto,
+    SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
+    WatchOpenDto, WebPage,
 };
 use chzzk_shell::manager::QUIT_TIMEOUT;
 use chzzk_shell::{App, AppError, JobId};
@@ -582,6 +582,26 @@ pub async fn remove_library_record(
     stage: LibraryRemoveStage,
 ) -> Res<()> {
     state.library_remove(id, stage).await
+}
+
+/// 받은 기록들의 파일을 휴지통으로 보내고 기록도 지운다. 파일마다 결과를 준다: 보내지 못한 것은 파일도 기록도 그대로다
+#[tauri::command]
+pub async fn trash_library_files<R: Runtime>(
+    app: AppHandle<R>,
+    ids: Vec<u64>,
+) -> Res<Vec<LibraryTrashDto>> {
+    // 멈춘 드라이브에서는 돌아오지 않을 수 있어 런타임의 스레드를 쓰지 않는다
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let h = app.clone();
+    std::thread::Builder::new()
+        .name("library-trash".into())
+        .spawn(move || {
+            let _ = tx.send(h.state::<App>().files.trash(&ids, &crate::trash::send));
+        })
+        .map_err(|e| internal("휴지통", e))?;
+    let done = rx.await.map_err(|e| internal("휴지통", e))??;
+    app.state::<App>().forget_trashed(&done).await;
+    Ok(done)
 }
 
 /// 받은 파일이 지금 있는지(한 번에 200개까지)

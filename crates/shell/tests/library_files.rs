@@ -16,7 +16,7 @@ use chzzk_shell::app::Reveal;
 use chzzk_shell::chat::ChatPhase;
 use chzzk_shell::dto::OnExisting;
 use chzzk_shell::dto::{EnqueueRequest, JobEvent, JobStatus, LibraryFileState, RelinkResultDto};
-use chzzk_shell::dto::{ScanResultDto, TimeRangeDto};
+use chzzk_shell::dto::{ScanResultDto, TimeRangeDto, TrashFailure};
 use chzzk_shell::library::{LIBRARY_VERSION, LibraryRecord, LiveInfo, Origin};
 use chzzk_shell::library_files::{
     Disk, Entries, FileProbe, FileStat, LibraryFiles, Limits, MAX_FILE_CHECKS,
@@ -442,6 +442,72 @@ async fn check_answers_in_order_and_has_a_limit() {
     assert!(lab.files.check(&vec![1; MAX_FILE_CHECKS]).is_ok());
     let e = lab.files.check(&vec![1; MAX_FILE_CHECKS + 1]).unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// 틀림없이 그 기록의 파일일 때만 휴지통으로 보낸다. 하나가 안 돼도 나머지는 하고, 채팅 기록이 있을 때만 채팅 파일도 보낸다.
+#[tokio::test(start_paused = true)]
+async fn only_a_file_that_is_surely_there_goes_to_the_trash() {
+    use TrashFailure::*;
+    let t = TempDir::new().unwrap();
+    let at = |n: &str| t.path().join(format!("{n}.mp4"));
+    let body = video(1, "제목", 10);
+    let other = video(2, "제목", 500);
+    let len = body.len();
+    let names = [
+        "있음",
+        "없음",
+        "다른 영상",
+        "막힘",
+        "자막만",
+        "휴지통 없음",
+        "있음",
+    ];
+    for n in names {
+        match n {
+            "없음" => {}
+            "다른 영상" => put(&at(n), &other),
+            _ => put(&at(n), &body),
+        }
+    }
+    for n in ["있음.ass", "있음.srt", "있음.chat.jsonl", "자막만.srt"] {
+        put(&t.path().join(n), b"x");
+    }
+    let lab = Lab::with(LIMITS, names.map(|n| record(1, at(n), len)));
+    lab.probe.denied.lock().unwrap().insert(at("막힘"));
+    let sent = Mutex::new(Vec::new());
+    let send = |p: &Path| {
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        if name.starts_with("휴지통 없음") {
+            return Err(NoTrash);
+        }
+        sent.lock().unwrap().push(name);
+        std::fs::remove_file(p).map_err(|_| Failed)
+    };
+    let ids: Vec<u64> = (1..=8).collect();
+    let got = lab.files.trash(&ids, &send).unwrap();
+    assert_eq!(
+        got.iter().map(|d| (d.id, d.failure)).collect::<Vec<_>>(),
+        [
+            (1, None),
+            (2, Some(Missing)),
+            (3, Some(Missing)),
+            (4, Some(Failed)),
+            (5, None),
+            (6, Some(NoTrash)),
+            (7, None),
+            (8, Some(Missing)),
+        ]
+    );
+    let mut sent = sent.into_inner().unwrap();
+    assert_eq!(sent.remove(0), "있음.mp4");
+    sent.sort();
+    assert_eq!(
+        sent,
+        ["있음.ass", "있음.chat.jsonl", "있음.srt", "자막만.mp4"]
+    );
+    for n in ["다른 영상.mp4", "막힘.mp4", "자막만.srt", "휴지통 없음.mp4"] {
+        assert!(t.path().join(n).is_file(), "{n}");
+    }
 }
 
 /// 드라이브를 빼면 파일이 없는 것이 아니고, 꽂으면 돌아온다.

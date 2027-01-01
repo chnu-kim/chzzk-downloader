@@ -303,7 +303,10 @@ impl Job {
             JobStatus::Paused | JobStatus::Failed | JobStatus::Interrupted | JobStatus::Skipped => {
                 true
             }
-            JobStatus::Completed => restart && !self.is_live() && !self.rec.output.is_file(),
+            JobStatus::Completed => {
+                // 디스크가 답하지 않으면 파일이 없다고 하지 않는다
+                restart && !self.is_live() && crate::probe::is_file(&self.rec.output) == Some(false)
+            }
             JobStatus::Queued | JobStatus::Running | JobStatus::Pausing => false,
         }
     }
@@ -510,7 +513,7 @@ fn refresh_siblings(st: &mut State, rec: &JobRecord) {
             continue;
         }
         let before = j.rec.partial_bytes;
-        j.rec.refresh_partial();
+        j.rec.refresh_partial_soon();
         let now = j.rec.partial_bytes;
         let mut touched = now != before;
         if saved && now.is_none() && j.rec.on_existing == OnExisting::Overwrite {
@@ -575,6 +578,12 @@ impl Unrecorded {
             Err(_) => file.unrecorded = self.lock().clone(),
         }
     }
+}
+
+/// 마무리할 생방송 조각이 있는가. 디스크가 제때 답하지 않으면 없는 것으로 본다(사용자가 이어받을 수 있다).
+fn live_media_ready_soon(rec: &JobRecord) -> bool {
+    let r = rec.clone();
+    crate::probe::ask(&rec.output, move || crate::jobs::live_media_ready(&r)).unwrap_or(false)
 }
 
 /// 완료 작업의 파일 자리를 바꾼다. 받다 만 채팅이 있으면 그 자리가 `output`에서 나오므로 그대로 두고 `false`다.
@@ -945,7 +954,7 @@ impl<B: Backend> DownloadManager<B> {
                 }
                 ScheduleVerdict::Missed => {
                     job.rec.set_status(JobStatus::Paused, now);
-                    job.rec.refresh_partial();
+                    job.rec.refresh_partial_soon();
                 }
             }
             changed.push(job.dto());
@@ -1248,7 +1257,7 @@ impl<B: Backend> DownloadManager<B> {
                 // 사용자가 멈춘 예약은 놓친 예약("예약 시각 지남" = paused + 예약 시각)과 구별되게 예약을 지운다(app.md 190 ③)
                 job.rec.scheduled_at = None;
                 job.admit_on_start = false;
-                job.rec.refresh_partial();
+                job.rec.refresh_partial_soon();
             }
             _ => return Ok(()),
         }
@@ -1473,7 +1482,7 @@ impl<B: Backend> DownloadManager<B> {
             return Ok(());
         };
         let video_no = chat_target(&job.rec)?;
-        if !job.rec.output.is_file() {
+        if crate::probe::is_file(&job.rec.output) != Some(true) {
             return Err(AppError::invalid_input(
                 "영상 파일이 없어 채팅을 받을 수 없습니다",
             ));
@@ -1622,7 +1631,7 @@ impl<B: Backend> DownloadManager<B> {
             // `.part`가 없는 생방송은 자동으로 다시 시작하지 않는다: 지금 방송 중인 다른 방송을 옛 제목·시각의
             // 파일로 녹화하게 된다. 받은 영상 조각이 있으면 그것을 마무리하는 것이라 줄 세운다.
             // init만 든 `.part`는 코어가 지우고 지금 방송을 새로 녹화하므로(download/mod.rs) 줄 세우지 않는다(core.md 61 M3)
-            && (!j.is_live() || crate::jobs::live_media_ready(&j.rec))
+            && (!j.is_live() || live_media_ready_soon(&j.rec))
     }
 
     /// 자동 이어받기 채팅 후보(`resume_interrupted_where`의 채팅 거르기)를 줄 세우지 않고 돌려준다. 값은 (작업, 그 채팅의
@@ -1658,9 +1667,9 @@ impl<B: Backend> DownloadManager<B> {
             && j.rec.status == JobStatus::Completed
             // 완료된 영상 파일이 지워졌으면 `start_chat`처럼 받지 않는다(빈 폴더에 채팅만 놓지 않는다,
             // Codex PR #141 3차 ③). `interrupted`로 남아 파일이 돌아오면 다음 이어받기가 줄 세운다
-            && j.rec.output.is_file()
-            && c.phase == ChatPhase::Interrupted)
-            .then_some((c.on_existing, c.restart))
+            && c.phase == ChatPhase::Interrupted
+            && crate::probe::is_file(&j.rec.output) == Some(true))
+        .then_some((c.on_existing, c.restart))
     }
 
     /// `resume_interrupted`와 같고, 작업의 컨텐츠와 소유 채널 ID가 `keep`을 통과한 것만 줄 세운다
@@ -1891,7 +1900,7 @@ impl<B: Backend> DownloadManager<B> {
                         // 태스크 종료를 기다리지 못한 경우(런타임 종료). 멈춘 것으로 둔다
                         job.rec.set_status(JobStatus::Paused, now_secs());
                     }
-                    job.rec.refresh_partial();
+                    job.rec.refresh_partial_soon();
                     // 멈춘 채팅은 일시정지로 남기고 받은 부분을 다시 센다(지우기를 다시 누를 수 있다)
                     let video_no = video_no_of(&job.rec.content);
                     // 대기 중이던 채팅도 위에서 줄에서 뺐으니 일시정지로 둔다(대기로 남으면 영영 돌지 않는다, Codex PR #141 2차 ④)
@@ -2084,7 +2093,7 @@ impl<B: Backend> DownloadManager<B> {
             for job in st.jobs.values_mut() {
                 if job.busy() && !job.removing {
                     job.rec.set_status(JobStatus::Interrupted, now_secs());
-                    job.rec.refresh_partial();
+                    job.rec.refresh_partial_soon();
                     // 태스크가 아직 돈다: 그 `finish`가 올 때까지 슬롯·경로를 차지하고 새로 시작하지 않는다(80).
                     // 핸들을 돌려줘 `remove`가 옛 태스크의 끝을 기다린 뒤 `.part`를 지우게 한다
                     job.detached = Some(job.run);
@@ -2478,6 +2487,16 @@ impl<B: Backend> Inner<B> {
     fn finish(self: &Arc<Self>, id: JobId, run: u64, end: End) {
         let mut completed = None;
         let mut recorded = false;
+        // 받은 부분은 잠금 밖에서 읽는다: 저장 드라이브가 끊겨 실패했으면 이 읽기가 수십 초 걸린다
+        let left = if matches!(end, End::Done(DownloadOutcome::Completed { .. })) {
+            (None, None)
+        } else {
+            let rec = self.lock().jobs.get(&id).map(|j| j.rec.clone());
+            rec.map_or((None, None), |mut r| {
+                r.refresh_partial();
+                (r.partial_bytes, r.partial_total_bytes)
+            })
+        };
         let mut st = self.lock();
         if let Some(job) = st.jobs.get_mut(&id) {
             if job.run != run {
@@ -2554,7 +2573,8 @@ impl<B: Backend> Inner<B> {
                         r.chat = None;
                     }
                     // 받는 동안 같은 이름의 파일이 생겼으면 코어가 `.part`를 남긴다("덮어쓰고 받기"로 이어받는다).
-                    r.refresh_partial();
+                    r.partial_bytes = left.0;
+                    r.partial_total_bytes = left.1;
                     job.last_progress = None;
                 }
                 End::Cancelled => match stop {
@@ -2569,28 +2589,33 @@ impl<B: Backend> Inner<B> {
                             },
                             now,
                         );
-                        r.refresh_partial();
+                        r.partial_bytes = left.0;
+                        r.partial_total_bytes = left.1;
                     }
                     Some(StopReason::Quit) => {
                         r.set_status(JobStatus::Interrupted, now);
-                        r.refresh_partial();
+                        r.partial_bytes = left.0;
+                        r.partial_total_bytes = left.1;
                     }
                     Some(StopReason::Remove) | None => {
                         r.set_status(JobStatus::Failed, now);
                         r.last_error = Some(AppError::internal("멈춘 이유 없이 취소되었습니다"));
-                        r.refresh_partial();
+                        r.partial_bytes = left.0;
+                        r.partial_total_bytes = left.1;
                     }
                 },
                 End::Error(e) => {
                     let stage = stage_of(job.last_progress.as_ref());
                     r.set_status(JobStatus::Failed, now);
                     r.last_error = Some(AppError::from(&e).at(stage));
-                    r.refresh_partial();
+                    r.partial_bytes = left.0;
+                    r.partial_total_bytes = left.1;
                 }
                 End::Failed(e) => {
                     r.set_status(JobStatus::Failed, now);
                     r.last_error = Some(e);
-                    r.refresh_partial();
+                    r.partial_bytes = left.0;
+                    r.partial_total_bytes = left.1;
                 }
             }
             let dto = job.dto();
@@ -2650,7 +2675,7 @@ impl<B: Backend> Inner<B> {
             }
             // 기다리는 동안 영상 파일이 지워졌으면 받지 않는다(`start_chat`·자동 이어받기와 같은 판정, 빈 자리에
             // 채팅만 놓지 않는다). `interrupted`로 두어 파일이 돌아오면 다음 이어받기·[⋯]가 받는다(app.md 구현 중 변경 86-5)
-            if !st.jobs[&id].rec.output.is_file() {
+            if crate::probe::is_file(&st.jobs[&id].rec.output) != Some(true) {
                 self.chat_video_gone(st, id);
                 continue;
             }

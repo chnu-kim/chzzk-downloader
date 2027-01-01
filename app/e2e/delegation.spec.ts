@@ -309,3 +309,25 @@ test('D11 사용 허가가 없는 채널의 거부 화면에 편집자 안내 �
   await app.open({ auth: { ...me, state: 'denied', channelName: '테스트 채널' } });
   await expect(app.page.getByText(t('auth.denied.editorHint'))).toBeVisible();
 });
+
+test('웹에서 넘긴 채널로 앱이 열리면 맡은 채널을 보인다(ADR-1001)', async ({ app }) => {
+  await app.open({ auth: withDelegated, openChannel: C3 });
+  await expect(app.page.locator('[data-account-button]')).toContainText('맡긴 채널');
+});
+
+test('내 목록에 없는 채널이면 내 채널 그대로다', async ({ app }) => {
+  await app.open({ auth: withDelegated, openChannel: B2 });
+  await expect.poll(async () => (await app.cmds()).includes('take_open_channel')).toBe(true);
+  await expect(app.page.locator('[data-account-button]')).toHaveText(/내 채널/);
+});
+
+test('보낸 초대를 취소하면 줄과 단추가 사라지고 초점은 [초대 주소 만들기]로 간다', async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: me, editors: editorsDto({ pendingInviteUntil: NOW + 5 * 86400 }) });
+  await openSettings(page);
+  await app.axe('보낸 초대가 있는 계정 설정');
+  await page.getByRole('button', { name: t('editors.invite.cancel') }).click();
+  await expect(page.locator('.toast-card').getByText(t('editors.invite.cancelled'))).toBeVisible();
+  await expect(page.getByRole('button', { name: t('editors.invite.cancel') })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: t('editors.invite.make') })).toBeFocused();
+});

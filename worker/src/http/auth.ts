@@ -12,23 +12,21 @@ import type { ChzzkApp, ChzzkDeps } from "../core/chzzk";
 import { authorizeRedirect, identify } from "../core/chzzk";
 import type { Config } from "../config";
 import type { LogLevel } from "../core/log";
-import { clearCookie, hasCookieName, readCookie, setCookie } from "../core/cookies";
+import { clearCookie, flowCookieValue, hasCookieName, readFlowCookie, setCookie } from "../core/cookies";
 import { entryContext } from "../core/entry";
 import { isLoopbackPort, loopbackUrl } from "../core/loopback";
 import { isId, isSecret, isToken, sha256B64url, sha256Hex } from "../core/token";
 import type { Ctx } from "../routes";
-import { CHANNEL_ID } from "../store/allowlist";
 import { redeemEvent } from "../store/login-log";
-import type { ConsumeResult, FinishResult, InviteOutcome, LoginLogHint } from "../store/types";
+import type { ConsumeResult, FinishResult, LoginLogHint } from "../store/types";
 import { COPY } from "./copy";
-import { type FlashKind, flashCookie } from "./flash";
+import { flashCookie } from "./flash";
 import { inviteGonePage } from "./invite-view";
 import { busyPage, type DoneR, donePage, linkGonePage, linkUsedPage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, TERMS_PATH, termsGonePage, termsPage } from "./pages";
 import { oneField, readForm, readJsonObject, sameOriginPost } from "./request";
 import { errorJson, iso, json } from "./respond";
 import { tokenBundleJson } from "./session";
 import { termsState } from "./terms-state";
-import { type DoneLocation, doneLocation } from "./web-session";
 
 // 호출 때 전역을 찾는 화살표여야 테스트의 스파이가 보인다(바로 넘기면 만든 시점의 함수가 고정된다)
 const CHZZK_DEPS: ChzzkDeps = { fetch: (url, init) => fetch(url, init) };
@@ -155,7 +153,7 @@ export async function webStart(req: Request, ctx: Ctx): Promise<Response> {
 }
 
 /**
- * POST /invite/:token/start (quiet 경로, 106): 초대 페이지의 [치지직으로 로그인]. 로그인이 곧 수락이다(delegation.md §5.1).
+ * POST /invite/:token/start (quiet 경로, 106): 초대 페이지의 [치지직으로 로그인]. 로그인한 뒤 초대 화면으로 돌아와 확인한다(ADR-1001).
  * 세션이 없는 POST라서 webStart와 같은 Origin·Sec-Fetch-Site 검사만 하고, IP 스로틀·흐름 상한 32도 같은 맵을 쓴다.
  * 열 수 없는 초대는 흐름을 만들지 않는다. 토큰이 URL에 있어 ctx.log를 부르지 않는다
  */
@@ -165,7 +163,7 @@ export async function inviteStart(req: Request, ctx: Ctx): Promise<Response> {
   const token = ctx.params.token ?? "";
   if (!isToken("invite", token)) return gone();
   const r = await ctx.store.startWebInvite(await sha256Hex(token), req.headers.get("CF-Connecting-IP"), ctx.config.startRate10m, ctx.config.adminChannelIds, ctx.now);
-  if (r.ok) return toChzzk(authorizeRedirect(chzzkApp(ctx.config), r.state), setCookie(ctx.cookies, "flow", r.binder));
+  if (r.ok) return toChzzk(authorizeRedirect(chzzkApp(ctx.config), r.state), setCookie(ctx.cookies, "flow", flowCookieValue(r.binder, token)));
   switch (r.code) {
     case "gone":
       return gone();
@@ -195,13 +193,13 @@ async function callbackInner(req: Request, ctx: Ctx): Promise<Response> {
   const state = q.get("state");
   // state 형식 밖은 DO를 부르지 않는다: 사유는 done이 남긴다(구현 중 변경 43 (자))
   if (!isSecret(state)) return toDone("failed", "state_format");
-  const cookie = readCookie(req.headers.get("Cookie"), ctx.cookies.flow);
-  const binderHash = isToken("flow", cookie) ? await sha256Hex(cookie) : null;
+  const cookie = readFlowCookie(req.headers.get("Cookie"), ctx.cookies);
+  const binderHash = cookie === null ? null : await sha256Hex(cookie.binder);
   // 실패(state·binder)는 consume이 남긴다
   const k = await ctx.store.consume(await sha256Hex(state), binderHash, ctx.now);
   if (!k.ok) return toDone("failed");
   try {
-    return await settle(ctx, k, code, state);
+    return await settle(ctx, k, code, state, cookie?.invite ?? null);
   } catch (e) {
     // state는 이미 소비됐다: 흐름을 닫지 않으면 앱은 만료까지 pending만 본다. 한 번 더 failed(user)로 닫아 본다
     // (이미 닫혔으면 gone이라 아무것도 바꾸지 않는다, 구현 중 변경 28). 이 finish가 internal 이벤트를 남긴다
@@ -222,7 +220,7 @@ async function callbackInner(req: Request, ctx: Ctx): Promise<Response> {
 }
 
 // consume 뒤: code 검사 → 교환 → finish → 303. 결과 이벤트는 finish가 남긴다(실패 사유는 힌트로 넘긴다)
-async function settle(ctx: Ctx, k: Extract<ConsumeResult, { ok: true }>, code: string | null, state: string): Promise<Response> {
+async function settle(ctx: Ctx, k: Extract<ConsumeResult, { ok: true }>, code: string | null, state: string, invite: string | null): Promise<Response> {
   const admins = ctx.config.adminChannelIds;
   const flowKind = k.kind;
   const { gate } = termsState(ctx.now);
@@ -244,49 +242,27 @@ async function settle(ctx: Ctx, k: Extract<ConsumeResult, { ok: true }>, code: s
     };
     return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "failed", code: id.failCode }, admins, ctx.now, hint, gate));
   }
-  return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "user", channelId: id.channelId, channelName: id.channelName }, admins, ctx.now, { flowKind }, gate));
-}
-
-/**
- * 웹 로그인 성공 뒤 목적지. invite가 없으면 지금까지의 동작(알림 loggedIn), 모르는 값(배포 중 Worker·DO 판이 엇갈림)도 같다.
- * accepted는 그 수락이 맺은 위임의 주인을 주소에 싣는다(106 (차) ③). 주인이 없거나 형식 밖이면 모르는 모양으로 본다
- */
-function webDestination(invite: InviteOutcome | undefined, owner: string | undefined): { location: "/me" | DoneLocation; flash: FlashKind | null } {
-  switch (invite) {
-    case "accepted":
-      return typeof owner === "string" && CHANNEL_ID.test(owner) ? { location: doneLocation(owner), flash: null } : { location: "/me", flash: "loggedIn" };
-    case "own":
-      return { location: "/me", flash: "inviteOwn" };
-    case "full":
-      return { location: "/me", flash: "inviteFull" };
-    case "already":
-      return { location: "/me", flash: "alreadyEditor" };
-    case "gone":
-      return { location: "/me", flash: "inviteGone" };
-    default:
-      return { location: "/me", flash: "loggedIn" };
-  }
+  return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "user", channelId: id.channelId, channelName: id.channelName }, admins, ctx.now, { flowKind }, gate), invite);
 }
 
 /**
  * finish 결과 → 303. r은 outcome이 아니라 DO가 정한 결과를 따른다(port NULL 옛 앱 흐름은 취소여도 failed, 구현 중 변경 89 (바)).
  * 모르는 모양(배포 중 Worker·DO 판이 엇갈린 경우)은 예외 대신 failed로 끝낸다(구현 중 변경 89 (타))
  */
-function afterFinish(ctx: Ctx, f: FinishResult): Response {
+function afterFinish(ctx: Ctx, f: FinishResult, invite: string | null = null): Response {
   switch (f?.type) {
     case "loopback":
       return toLoopback(ctx, f);
     case "web": {
       // 웹 로그인은 세션 쿠키를 심고 F를 지운다(콜백이 state를 이미 소비했다). 다음 GET /가 한 번 알림을 보인다(flash).
-      // 초대에서 시작한 로그인은 결과에 따라 목적지와 알림이 갈린다(106 §5.3). 로그인 자체는 늘 성공이라 세션 쿠키는 늘 심는다
-      const to = webDestination(f.invite, f.inviteOwner);
+      // 초대에서 시작한 로그인은 초대 화면으로 돌아간다(ADR-1001): 확인·내 채널의 초대·한도·쓸 수 없음은 그 화면이 가른다
       const headers: [string, string][] = [
-        ["Location", to.location],
+        ["Location", invite === null ? "/me" : `/invite/${invite}`],
         ["Referrer-Policy", "no-referrer"],
         ["Set-Cookie", setCookie(ctx.cookies, "session", f.cookieToken)],
         ["Set-Cookie", clearCookie(ctx.cookies, "flow")],
       ];
-      if (to.flash !== null) headers.push(["Set-Cookie", flashCookie(ctx.cookies, to.flash)]);
+      if (invite === null) headers.push(["Set-Cookie", flashCookie(ctx.cookies, "loggedIn")]);
       return new Response(null, { status: 303, headers });
     }
     case "terms":
@@ -303,8 +279,8 @@ function afterFinish(ctx: Ctx, f: FinishResult): Response {
 // ---- 이용약관 동의(ADR-0802) ----
 
 const flowBinder = async (req: Request, ctx: Ctx): Promise<string | null> => {
-  const c = readCookie(req.headers.get("Cookie"), ctx.cookies.flow);
-  return isToken("flow", c) ? await sha256Hex(c) : null;
+  const c = readFlowCookie(req.headers.get("Cookie"), ctx.cookies);
+  return c === null ? null : await sha256Hex(c.binder);
 };
 
 /** GET /auth/terms: F 쿠키의 동의 대기 흐름. URL에 값이 없다 */
@@ -336,7 +312,7 @@ export async function termsPost(req: Request, ctx: Ctx): Promise<Response> {
     return v === null || v.flowId !== flow ? termsGonePage(ctx.config) : termsPage(ctx.config, v, ctx.now, answered);
   }
   const f = await ctx.store.answerTerms(flow, binder, choice === "agree", ctx.config.adminChannelIds, ctx.now, gate);
-  return f.type === "gone" ? termsGonePage(ctx.config) : afterFinish(ctx, f);
+  return f.type === "gone" ? termsGonePage(ctx.config) : afterFinish(ctx, f, readFlowCookie(req.headers.get("Cookie"), ctx.cookies)?.invite ?? null);
 }
 
 // ---- 완료 페이지 ----
@@ -351,11 +327,11 @@ export async function done(req: Request, ctx: Ctx): Promise<Response> {
   const whyLevel = r === "failed" && why !== null ? DONE_WHY.get(why) : undefined;
   if (why !== null && whyLevel !== undefined) ctx.log("auth.login.failed", { level: whyLevel, reason: why });
   const header = req.headers.get("Cookie");
-  const flowCookie = readCookie(header, ctx.cookies.flow);
-  const view = isToken("flow", flowCookie) ? await ctx.store.doneView(await sha256Hex(flowCookie), ctx.now, ctx.config.adminChannelIds) : null;
+  const binder = await flowBinder(req, ctx);
+  const view = binder !== null ? await ctx.store.doneView(binder, ctx.now, ctx.config.adminChannelIds) : null;
   // 콜백을 새로고침하거나 뒤로 가면 여기로 온다: 동의를 기다리는 흐름이 있으면 그 화면으로 돌려보낸다
   const { gate } = termsState(ctx.now);
-  if (view === null && gate !== null && isToken("flow", flowCookie) && (await ctx.store.termsView(await sha256Hex(flowCookie), ctx.config.adminChannelIds, gate, ctx.now)) !== null) return toTerms();
+  if (view === null && gate !== null && binder !== null && (await ctx.store.termsView(binder, ctx.config.adminChannelIds, gate, ctx.now)) !== null) return toTerms();
   // 흐름을 찾은 F는 지우지 않고 흐름 만료(FLOW_MAX_AGE)까지 둔다(사이트 개편 5회차 done-page-refresh-loses-context):
   // 새로고침·뒤로·탭 복원에서도 같은 결과 판(채널·거부 이유·확인 값·흐름 종류)을 다시 그린다. 초대 청구 거부 판의 [초대 취소] 증거도 이것이다(106 (차) ②).
   // 흐름을 찾지 못한 F(형식 밖·중복·만료)는 값과 상관없이 지운다(남은 F로는 아무것도 할 수 없다, 구현 중 변경 28)
@@ -373,8 +349,8 @@ export async function claimCancel(req: Request, ctx: Ctx): Promise<Response> {
     return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body, { nav: { kind: "auth" }, links: [NEXT.help] });
   }
   const header = req.headers.get("Cookie");
-  const flowCookie = readCookie(header, ctx.cookies.flow);
-  const ok = isToken("flow", flowCookie) && (await ctx.store.cancelClaim(await sha256Hex(flowCookie), ctx.now));
+  const binder = await flowBinder(req, ctx);
+  const ok = binder !== null && (await ctx.store.cancelClaim(binder, ctx.now));
   const headers: [string, string][] = [["Location", "/me"]];
   if (hasCookieName(header, ctx.cookies.flow)) headers.push(["Set-Cookie", clearCookie(ctx.cookies, "flow")]);
   headers.push(["Set-Cookie", flashCookie(ctx.cookies, ok ? "inviteCancelled" : "alreadyDone")]);

@@ -15,7 +15,7 @@ import { log } from "../core/log";
 import { isHexHash, isId, isSecret, newId, newSecret, newToken, sha256Hex, type TokenKind } from "../core/token";
 import { CHANNEL_ID, admission, adminView, allow, allowDenied, audit, clip, disallow, disallowTarget, dismissDenied, setAutoAllowCap } from "./allowlist";
 import { Db } from "./db";
-import { acceptInvite, completeClaimed, createInvite, delegationsOf, editorsOf, inviteOpen, invitedBy, inviteView, leaveDelegation, recentDelegationFor, removeEditor, tracedClaims } from "./delegation";
+import { acceptInvite, cancelInvite, completeClaimed, createInvite, delegationsOf, editorsOf, inviteOpen, invitedBy, inviteView, leaveDelegation, recentDelegationFor, removeEditor, tracedClaims } from "./delegation";
 import {
   CLIENT_MAX,
   FLOW_CAP,
@@ -532,6 +532,11 @@ export class AuthStore extends DurableObject<Env> {
     const adm = adminsOf(admins);
     if (!CHANNEL_ID.test(editorLoginId) || !CHANNEL_ID.test(ownerChannelId) || adm === null) return null;
     return this.write(now, () => recentDelegationFor(this.db, editorLoginId, ownerChannelId, adm, now));
+  }
+
+  async cancelInvite(ownerChannelId: string, now: number): Promise<boolean> {
+    if (!CHANNEL_ID.test(ownerChannelId)) return false;
+    return this.write(now, () => cancelInvite(this.db, ownerChannelId));
   }
 
   async removeEditor(ownerChannelId: string, editorChannelId: string, now: number): Promise<RemoveResult> {

@@ -645,6 +645,10 @@ body:has(.auth-card) {
   font-size: var(--text-display);
   line-height: var(--leading-display);
 }
+/* 채널 이름이 든 제목은 두 줄이 되기 쉽다: 뒷말(‘편집자 등록 완료’)을 한 덩어리로 두어 끝 낱말 하나만 떨어지지 않게 한다 */
+.auth-card > h1 > .title-tail {
+  display: inline-block;
+}
 .auth-card > h1,
 .auth-card > p {
   text-align: center;
@@ -1948,6 +1952,13 @@ ol.hangul {
 /* ---------- 휴대폰(600 미만) ---------- */
 
 @media (max-width: 599px) {
+  /* 단추가 둘인 줄(맡은 채널)은 단추를 이름 아래로 내린다 */
+  .item-card:has(> .btn) {
+    flex-wrap: wrap;
+  }
+  .item-card:has(> .btn) > .item-text {
+    flex-basis: 100%;
+  }
   /* UI 셸의 입력 칸과 버튼은 휴대폰에서 36(표 동작·큰 버튼과 같은 높이 하나, 5회차 mobile-thin-full-width-buttons) */
   .page-ui .field,
   .page-ui .btn {

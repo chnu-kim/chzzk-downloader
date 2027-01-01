@@ -4,6 +4,7 @@
 // 아직 없으면 기본 줄까지 3회. /download = 두 줄의 latest.json + 줄마다 SHA256SUMS로 4회 이하.
 // 맥의 버전·파일·해시는 맥 줄에서, 나머지는 기본 줄에서 온다. 맥 줄이 없으면 모두 기본 줄이다(분리 전과 같다).
 // latest.json은 isolate 캐시 5분, 공지는 /notice와 같은 캐시 5분, SHA256SUMS는 /releases와 같은 캐시다.
+import { canOpenApp } from "../core/app-link";
 import { entryContext } from "../core/entry";
 import { LATEST_KEYS, type ReleaseLine } from "../core/keys";
 import { artifactFile, detectedOs, LANDING_FILES, type LandingFile, type LandingId, landingRows, type LatestView, parseLatestView } from "../core/landing";
@@ -172,7 +173,7 @@ export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
   const allowed = typeof v.allowed === "boolean" ? v.allowed : null;
   // 옛 DO(확인 값 필드 없음)의 응답은 null로 받는다
   const eraseCode = typeof v.eraseCode === "object" && v.eraseCode !== null && typeof v.eraseCode.code === "string" ? v.eraseCode : null;
-  const member = { now: ctx.now, csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors, allowed, eraseCode };
+  const member = { now: ctx.now, openApp: canOpenApp(entryContext(req.headers)), csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors, allowed, eraseCode };
   return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member });
 }
 

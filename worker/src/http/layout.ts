@@ -109,8 +109,6 @@ function flashNotice(kind: FlashKind): SafeHtml {
       return notice({ tone: "info", body: COPY.inviteOwn, banner: true, id: "flash", role: "status" });
     case "inviteFull":
       return notice({ tone: "warning", body: COPY.inviteFull, banner: true, id: "flash", role: "status" });
-    case "inviteGone":
-      return notice({ tone: "warning", body: COPY.inviteGone, banner: true, id: "flash", role: "status" });
     case "alreadyEditor":
       return notice({ tone: "info", body: COPY.alreadyEditor, banner: true, id: "flash", role: "status" });
     case "inviteCancelled":

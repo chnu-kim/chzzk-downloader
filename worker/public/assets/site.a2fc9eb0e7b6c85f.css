@@ -1343,6 +1343,9 @@ body:has(.auth-card) {
   font-size: var(--text-display);
   line-height: var(--leading-display);
 }
+.auth-card > h1 > .title-tail {
+  display: inline-block;
+}
 .auth-card > h1,
 .auth-card > p {
   text-align: center;
@@ -2526,6 +2529,12 @@ ol.hangul {
 }
 
 @media (max-width: 599px) {
+  .item-card:has(> .btn) {
+    flex-wrap: wrap;
+  }
+  .item-card:has(> .btn) > .item-text {
+    flex-basis: 100%;
+  }
   .page-ui .field,
   .page-ui .btn {
     min-height: var(--control-h-lg);

@@ -6,7 +6,7 @@
 // 예외 하나: 앱이 수령(redeem ok)한 흐름은 now + 2분으로 앞당긴다(허용 채널의 로그인이 끝난 뒤라 슬롯 순환과 무관, 구현 중 변경 28 (마)).
 import { CHANNEL_ID, NAME_MAX, admission, autoAdmit, autoAdmitCheck, clip, recordDenied, touchAllowedName, touchLastLogin } from "./allowlist";
 import type { Db } from "./db";
-import { acceptInvite, claimInvite, claimedInviteOwner, completeClaimed, firstClaimedInvite, inviteView, tracedClaims } from "./delegation";
+import { claimInvite, claimedInviteOwner, completeClaimed, firstClaimedInvite, inviteView, tracedClaims } from "./delegation";
 import { activate, insertUnclaimed, insertWeb, type TokenPair } from "./sessions";
 import { consentState, recordConsent } from "./terms";
 import type {
@@ -18,7 +18,6 @@ import type {
   FinishSettled,
   FlowKind,
   FlowStatus,
-  InviteOutcome,
   LoginFailCode,
   LoginOutcome,
   LoginPageView,
@@ -269,17 +268,9 @@ export function finish(
     return logged(app("ok"));
   }
   const expiresAt = insertWeb(db, { id: issued.sessionId, channelId: outcome.channelId, channelName: name, cookieHash: issued.cookie.hash, csrf: issued.csrf }, now);
-  let invite: InviteOutcome | undefined;
-  let inviteOwner: string | undefined;
-  if (row.invite_hash !== null) {
-    const a = acceptInvite(db, row.invite_hash, outcome.channelId, name, admins, now);
-    invite = a.ok ? "accepted" : a.code === "not_allowed" ? "gone" : a.code;
-    if (a.ok) inviteOwner = a.ownerChannelId;
-  }
+  // 초대에서 시작했어도 여기서 수락하지 않는다: 초대 화면으로 돌아가 [편집자 되기]를 눌러야 편집자가 된다(ADR-1001)
   db.run("DELETE FROM flow WHERE id = ?", row.id);
-  const web = { type: "web", cookieToken: issued.cookie.token, csrf: issued.csrf, expiresAt } as const;
-  if (invite === undefined) return logged(web);
-  return logged(inviteOwner === undefined ? { ...web, invite } : { ...web, invite, inviteOwner });
+  return logged({ type: "web", cookieToken: issued.cookie.token, csrf: issued.csrf, expiresAt });
 }
 
 type WaitingRow = { id: string; channel_id: string; channel_name: string | null; invite_hash: string | null };

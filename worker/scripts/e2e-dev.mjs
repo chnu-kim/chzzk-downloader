@@ -1112,7 +1112,7 @@ const scenarios = [
       must((await meOf(S.dlg.b2A)).editors.length === 0, "그만둔 뒤에도 주인의 editors가 남았다");
       must((await meOf(S.dlg.c3A)).delegatedChannels.length === 0, "그만둔 뒤에도 c3의 delegatedChannels가 남았다");
 
-      // 2. 로그인 = 수락
+      // 2. 로그인 → 확인 화면 → [편집자 되기]
       const t2 = await makeInvite();
       fakeServer.fake.state.account = "c3";
       const jarC = new CookieJar();
@@ -1121,22 +1121,30 @@ const scenarios = [
       isStatus(page2, 200, "비로그인 초대 페이지");
       const cb2 = await authorizeToCallback(await browserPost(jarC, page2, `${t2.path}/start`, {}, { ip: IP_DLG_C3B }));
       const callback2 = await openCallback(cb2, jarC);
-      isStatus(callback2, 303, "초대 콜백(수락)");
-      must(new URL(callback2.headers.get("location") ?? "", E2E_ORIGIN).pathname === `/me/delegations/done/${ID("b2")}`, "수락 콜백이 그 주인의 완료 페이지로 보내지 않았다");
-      must(jarC.has("cdl_s") && !jarC.has("cdl_f") && !jarC.has("cdl_flash"), "수락 콜백의 쿠키가 세션 하나뿐이 아니다");
+      isStatus(callback2, 303, "초대 콜백");
+      must(new URL(callback2.headers.get("location") ?? "", E2E_ORIGIN).pathname === t2.path, "초대 콜백이 초대 화면으로 돌려보내지 않았다");
+      must(jarC.has("cdl_s") && !jarC.has("cdl_f") && !jarC.has("cdl_flash"), "초대 콜백의 쿠키가 세션 하나뿐이 아니다");
+      must((await meOf(S.dlg.b2A)).editors.length === 0, "로그인만 했는데 편집자가 됐다");
+      const confirm2 = await browserGet(jarC, t2.path);
+      isStatus(confirm2, 200, "로그인 뒤 확인 페이지");
+      const acc2 = await browserPost(jarC, confirm2, `${t2.path}/accept`, { csrf: pageCsrf(confirm2, "로그인 뒤 확인 페이지") });
+      isStatus(acc2, 303, "로그인 뒤 수락 POST");
+      must(new URL(acc2.headers.get("location") ?? "", E2E_ORIGIN).pathname === `/me/delegations/done/${ID("b2")}`, "수락이 그 주인의 완료 페이지로 보내지 않았다");
       const done = await browserGet(jarC, `/me/delegations/done/${ID("b2")}`);
       isStatus(done, 200, "완료 페이지");
-      for (const t of [FAKE_ACCOUNTS.b2.channelName, "편집자 등록 완료", 'action="/me/delegations/leave"', `name="owner" value="${ID("b2")}"`]) must(done.html.includes(t), `완료 페이지에 ${t}가 없다`);
+      for (const t of [FAKE_ACCOUNTS.b2.channelName, "편집자 등록 완료", 'href="/download"']) must(done.html.includes(t), `완료 페이지에 ${t}가 없다`);
       must(!done.html.includes("<script>alert(1)</script>"), "완료 페이지에 c3 이름이 이스케이프되지 않고 나왔다");
       must((await meOf(S.dlg.b2A)).editors.some((e) => e.channelId === ID("c3") && e.status === "active"), "수락 뒤 주인의 editors에 활성 c3가 없다");
 
       // 3. 웹 그만두기(두 번)
-      const csrf = pageCsrf(done, "완료 페이지");
-      const out = await browserPost(jarC, done, "/me/delegations/leave", { csrf, owner: ID("b2") });
+      const mine = await browserGet(jarC, "/me");
+      must(mine.html.includes(`name="owner" value="${ID("b2")}"`), "내 계정에 그만두기 폼이 없다");
+      const csrf = pageCsrf(mine, "내 계정");
+      const out = await browserPost(jarC, mine, "/me/delegations/leave", { csrf, owner: ID("b2") });
       isStatus(out, 303, "웹 그만두기");
       must(new URL(out.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me", "웹 그만두기가 /me로 보내지 않았다");
       must((await browserGet(jarC, "/me")).html.includes("편집자를 그만두었습니다."), "그만둔 뒤 내 기기에 알림이 없다");
-      isStatus(await browserPost(jarC, done, "/me/delegations/leave", { csrf, owner: ID("b2") }), 303, "웹 그만두기 다시");
+      isStatus(await browserPost(jarC, mine, "/me/delegations/leave", { csrf, owner: ID("b2") }), 303, "웹 그만두기 다시");
       must((await browserGet(jarC, "/me")).html.includes("이미 처리되었습니다."), "다시 그만둔 뒤 내 기기에 이미 처리됨 알림이 없다");
       must((await meOf(S.dlg.b2A)).editors.length === 0, "웹으로 그만둔 뒤에도 주인의 editors가 남았다");
 

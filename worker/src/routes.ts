@@ -16,7 +16,7 @@ import { asset } from "./http/assets";
 import { adminAllow, adminAutoAllow, adminDeniedAllow, adminDeniedDismiss, adminDisallow, adminDisallowConfirm, adminPage, adminRevokeSession } from "./http/admin";
 import { authRedeem, authStart, callback, claimCancel, done, inviteStart, loginContinue, loginPageGet, pollGone, termsGet, termsPost, webStart } from "./http/auth";
 import { adminCrash, crashPost } from "./http/crash";
-import { delegationsLeave, editorsInvite, editorsRemove } from "./http/editors";
+import { delegationsLeave, editorsInvite, editorsInviteCancel, editorsRemove } from "./http/editors";
 import { delegationDone, delegationLeave, inviteAccept, inviteGet } from "./http/invite";
 import { health } from "./http/health";
 import { renderNotFound } from "./http/docs-view";
@@ -136,6 +136,7 @@ export const ROUTES: readonly Route[] = [
   { method: "GET", pattern: "/me/delegations/done/:owner", auth: "web", handler: delegationDone, quiet: true },
   { method: "POST", pattern: "/me/delegations/leave", auth: "web", handler: delegationLeave },
   { method: "POST", pattern: "/api/editors/invite", auth: "app", handler: editorsInvite },
+  { method: "POST", pattern: "/api/editors/invite/cancel", auth: "app", handler: editorsInviteCancel },
   { method: "POST", pattern: "/api/editors/remove", auth: "app", handler: editorsRemove },
   { method: "POST", pattern: "/api/delegations/leave", auth: "app", handler: delegationsLeave },
   // 거부 페이지의 [초대 취소](106 (차) ②). 세션 없이 F 쿠키가 증거다. 경로는 pages.ts CLAIM_CANCEL_PATH와 같다

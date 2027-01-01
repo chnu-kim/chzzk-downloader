@@ -205,7 +205,7 @@ describe("자동 허가", () => {
     expect(await rows(stub, "denied")).toEqual([]);
   });
 
-  it("S14 초대 웹 흐름 + 자동 허가는 같은 finish 안에서 invite accepted", async () => {
+  it("S14 초대 웹 흐름 + 자동 허가: 로그인만 되고 초대는 그대로다(확인 화면에서 받는다, ADR-1001)", async () => {
     const stub = freshStub();
     await stub.allow(B2, "", A1, T0, ADMINS);
     const inv = await stub.createInvite(B2, "주인", ADMINS, T0);
@@ -215,7 +215,9 @@ describe("자동 허가", () => {
     const k = await stub.consume(await sha(s.state), await sha(s.binder), T0);
     if (!k.ok) throw new Error("consume");
     const f = await stub.finish(k.flowId, { type: "user", channelId: D4, channelName: "편집자" }, ADMINS, T0, undefined, null);
-    expect(f).toMatchObject({ type: "web", invite: "accepted", inviteOwner: B2 });
+    expect(f).toMatchObject({ type: "web" });
+    expect(await query(stub, "SELECT owner_channel_id FROM delegation")).toEqual([]);
+    expect(await query(stub, "SELECT owner_channel_id, claimed_channel_id FROM invite")).toEqual([{ owner_channel_id: B2, claimed_channel_id: null }]);
     expect(await query(stub, "SELECT added_by FROM allowlist WHERE channel_id = ?", D4)).toEqual([{ added_by: "auto" }]);
   });
 

@@ -234,7 +234,6 @@ describe("htmlPage 골격", () => {
       delegationLeft: COPY.delegationLeft,
       inviteOwn: COPY.inviteOwn,
       inviteFull: COPY.inviteFull,
-      inviteGone: COPY.inviteGone,
       alreadyEditor: COPY.alreadyEditor,
       inviteCancelled: COPY.inviteCancelled,
       autoAllowSaved: COPY.autoAllowSaved,

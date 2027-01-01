@@ -31,6 +31,9 @@ allow = [
   "Zlib",
 ]
 confidence-threshold = 0.93
+# tiny-keccak(CC0-1.0, 권리 포기라 지킬 조건이 없다): tauri-plugin-deep-link가 Linux에서 .desktop을 쓰는 rust-ini의 전이 의존성이고
+# 컴파일 때만 도는 매크로(const-random) 안에서 쓰인다. 허용 목록을 넓히지 않고 이 crate만 연다(app.md 구현 중 변경 1008)
+exceptions = [{ crate = "tiny-keccak", allow = ["CC0-1.0"] }]
 
 # 워크스페이스 crate(publish = false)는 라이선스 필드가 없다
 [licenses.private]

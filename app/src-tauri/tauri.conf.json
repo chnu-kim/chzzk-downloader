@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "VOD 클립 다운로더",
-  "version": "0.28.2",
+  "version": "0.29.0",
   "identifier": "io.github.chnu-kim.chzzk-downloader",
   "build": {
     "frontendDist": "../dist",
@@ -71,6 +71,11 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["vod-clip-downloader"]
+      }
+    },
     "updater": {
       "requireSignedVersion": true,
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlDMkFFQTI5MTY1NTM0NDgKUldSSU5GVVdLZW9xbkZ0R253cmUvSkd6ZmpSTzY0RkM1dmhRRFZxejU2TXVBOVRSeHpnd2k4RGoK"

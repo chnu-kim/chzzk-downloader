@@ -45,7 +45,7 @@ describe('tauri.conf.json 불변식', () => {
     expect(tpl).toContain(`Name=${conf.productName}\n`);
     // 나머지 항목은 번들러가 채우는 변수(Handlebars)다. 서비스 이름·`chzzk`는 템플릿에 직접 쓰지 않는다
     expect(tpl).not.toMatch(/chzzk|치지직|naver/i);
-    for (const v of ['categories', 'exec', 'icon']) expect(tpl).toContain(`{{${v}}}`);
+    for (const v of ['categories', 'exec', 'icon', 'exec_arg', 'mime_type']) expect(tpl).toContain(`{{${v}}}`);
   });
 
   it('프런트 빌드 연결', () => {

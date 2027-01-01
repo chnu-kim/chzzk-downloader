@@ -82,6 +82,7 @@ const member: MemberModel = {
     { id: "t".repeat(16), kind: "app", client: "app/0.1.2 macos", createdAt: FIXED_NOW - 86_400_000, lastSeenAt: FIXED_NOW - 7_200_000 },
   ],
   // 편집자 절(me-no-delegation-view): 맡은 채널 하나, 내 채널의 편집자 한 명
+  openApp: true,
   delegated: [{ channelId: "c3".padStart(32, "0"), channelName: "합성 주인 채널", since: FIXED_NOW - 86_400_000 * 2 }],
   editors: 1,
   allowed: true,
@@ -183,7 +184,7 @@ export const PAGES: readonly PageDef[] = [
   // 실제 핸들러와 같은 함수·같은 머리글(초대 판은 흐름 밖에서 닿는 입구라 공개 머리글, 로그인했으면 member)
   { name: "invite-gone", build: () => inviteGonePage(config, ANON_NAV) },
   { name: "invite-full", build: () => inviteFullPage(config, MEMBER_NAV) },
-  { name: "delegation-done", build: () => renderDelegationDone(config, { ownerName: "합성채널", ownerChannelId: B2, me: "합성 편집자", csrf: CSRF, entry: MAC, nav: MEMBER_NAV }) },
+  { name: "delegation-done", build: () => renderDelegationDone(config, { ownerName: "합성채널", ownerChannelId: B2, entry: MAC, nav: MEMBER_NAV }) },
   { name: "docs-home", build: () => renderDocsHome(config) },
   { name: "doc", build: () => renderDoc(config, pick(DOCS, (d) => d.slug === "install", "docs/install")) },
   { name: "help", build: () => renderHelp(config) },

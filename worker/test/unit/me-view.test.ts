@@ -10,7 +10,7 @@ import type { MySessionView } from "../../src/store/types";
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
 const CSRF = "C".repeat(43);
 const dev = (id: string, o: Partial<MySessionView> = {}): MySessionView => ({ id, kind: "web", client: null, createdAt: Date.UTC(2030, 0, 1), lastSeenAt: Date.UTC(2030, 0, 1), ...o });
-const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], delegated: null, editors: null, allowed: true, eraseCode: null, now: Date.UTC(2030, 0, 1, 3), ...o });
+const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, openApp: false, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], delegated: null, editors: null, allowed: true, eraseCode: null, now: Date.UTC(2030, 0, 1, 3), ...o });
 const anon: MeModel = { now: Date.UTC(2026, 11, 28), nav: { kind: "anon" }, flash: null, member: null };
 const authed = (m: Partial<MemberModel> = {}, o: { channelName?: string; isAdmin?: boolean } = {}): MeModel => ({
   now: Date.UTC(2030, 0, 1, 3),
@@ -141,6 +141,14 @@ describe("내 계정 화면(2026-12-25 재설계)", () => {
   it("관리 화면 버튼은 관리자에게만", async () => {
     expect(count(mainOf(await render(authed({}, { isAdmin: true }))), /href="\/admin"/g)).toBe(1);
     expect(await render(authed())).not.toContain('href="/admin"');
+  });
+
+  it("맡은 채널의 [앱으로 열기]는 앱을 열 수 있는 기기에서만 있고 그만두기 앞이다", async () => {
+    const owner = "b2".padStart(32, "0");
+    const delegated = [{ channelId: owner, channelName: "주인", since: Date.UTC(2030, 0, 1) }];
+    const t = await render(authed({ delegated, editors: 0, openApp: true }));
+    expect(t).toContain(`<a class="btn" href="vod-clip-downloader://channel/${owner}" aria-label="${COPY.meEditors.openA11y("주인")}">${COPY.openAppShort}</a><form`);
+    expect(await render(authed({ delegated, editors: 0 }))).not.toContain("vod-clip-downloader:");
   });
 
   it("편집자: 맡은 채널마다 카드(이름이 없으면 채널 ID, 이스케이프), 없으면 안내 문장", async () => {

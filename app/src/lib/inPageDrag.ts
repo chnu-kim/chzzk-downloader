@@ -10,6 +10,8 @@ export function trackInPageDrags(target: Window = window): void {
   if (installed) return;
   installed = true;
   target.addEventListener('dragstart', () => (inPage = true), true);
+  // 파일 끌기로 바꾼 것(fileDrag.ts)은 창 안 끌기가 아니고 `dragend`도 오지 않는다
+  target.addEventListener('dragstart', (e) => e.defaultPrevented && (inPage = false));
   target.addEventListener('dragend', () => (inPage = false), true);
   target.addEventListener('pointerdown', () => (inPage = false), true);
 }

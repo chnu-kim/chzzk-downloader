@@ -13,6 +13,7 @@ vi.mock('../../api', () => ({
   editorsList: vi.fn(),
   editorsInvite: vi.fn(),
   editorsRemove: vi.fn(),
+  editorsInviteCancel: vi.fn(),
   delegationsLeave: vi.fn(),
   authRetry: vi.fn(),
 }));

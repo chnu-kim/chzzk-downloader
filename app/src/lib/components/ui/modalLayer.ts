@@ -60,6 +60,12 @@ export function modalLayer(el: HTMLElement, opts: ModalLayerOptions = {}): () =>
     touched.delete(el);
     el.remove();
     recompute();
+    if (stack.length === 0 && waiting.size > 0) {
+      const runs = [...waiting];
+      waiting.clear();
+      // 층을 걷은 쪽의 상태 바꾸기와 포커스 복귀가 끝난 뒤
+      queueMicrotask(() => runs.forEach((run) => run()));
+    }
     // opener가 body면 연 요소가 없는 것과 같다: WKWebView는 마우스로 누른 버튼이 포커스를 받지 않아 activeElement가 body로 남는다
     if (opener?.isConnected && (opener !== document.body || !opts.returnFocus)) {
       opener.focus();
@@ -67,6 +73,13 @@ export function modalLayer(el: HTMLElement, opts: ModalLayerOptions = {}): () =>
       if (document.activeElement !== opener) opts.returnFocus?.();
     } else opts.returnFocus?.();
   };
+}
+
+const waiting = new Set<() => void>();
+
+/** 열린 모달 층이 모두 닫힌 뒤 한 번 부른다. 같은 함수를 여러 번 맡겨도 한 번이다 */
+export function afterModalLayers(run: () => void) {
+  waiting.add(run);
 }
 
 /** 열린 모달 층의 수(0이면 모달이 없다) */

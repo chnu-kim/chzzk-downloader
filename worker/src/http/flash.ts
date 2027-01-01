@@ -12,7 +12,6 @@ export const FLASH_KINDS = [
   "delegationLeft",
   "inviteOwn",
   "inviteFull",
-  "inviteGone",
   "alreadyEditor",
   "inviteCancelled",
   "autoAllowSaved",

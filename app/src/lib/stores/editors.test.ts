@@ -9,6 +9,7 @@ vi.mock('../api', () => ({
   editorsList: vi.fn(),
   editorsInvite: vi.fn(),
   editorsRemove: vi.fn(),
+  editorsInviteCancel: vi.fn(),
   delegationsLeave: vi.fn(),
 }));
 
@@ -279,6 +280,47 @@ describe('실패 줄(EZ9·EZ11)', () => {
     await editors.createInvite();
     expect(editors.inviteError).toBe(t('editors.invite.failed'));
     expect(editors.invite).toBeNull();
+  });
+});
+
+describe('보낸 초대 취소', () => {
+  it('거두면 알리고 새로 읽는다. 늦게 온 옛 목록은 버린다', async () => {
+    await open(list({ pendingInviteUntil: 1_760_600_000 }));
+    vi.mocked(api.editorsInviteCancel).mockResolvedValue(true);
+    vi.mocked(api.editorsList).mockResolvedValue(list({ pendingInviteUntil: null }));
+    const push = vi.spyOn(toasts, 'push');
+    expect(await editors.cancelInvite()).toBe(true);
+    expect(editors.dto!.pendingInviteUntil).toBeNull();
+    expect(push).toHaveBeenCalledWith(t('editors.invite.cancelled'), 'success');
+  });
+
+  it('그 사이 누가 수락했으면 취소했다고 하지 않고 그 편집자를 보인다', async () => {
+    await open(list({ editors: [], pendingInviteUntil: 1_760_600_000 }));
+    vi.mocked(api.editorsInviteCancel).mockResolvedValue(false);
+    vi.mocked(api.editorsList).mockResolvedValue(list({ pendingInviteUntil: null }));
+    const push = vi.spyOn(toasts, 'push').mockClear();
+    expect(await editors.cancelInvite()).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+    expect(editors.editors.length).toBeGreaterThan(0);
+  });
+
+  it('실패하면 초대가 남아 있고 이유를 보인다', async () => {
+    await open(list({ pendingInviteUntil: 1_760_600_000 }));
+    vi.mocked(api.editorsInviteCancel).mockRejectedValue(appError('network'));
+    await editors.cancelInvite();
+    expect(editors.dto!.pendingInviteUntil).toBe(1_760_600_000);
+    expect(editors.inviteError).toBe(t('editors.invite.cancelFailed'));
+  });
+
+  it('창으로 돌아오면 다시 읽되 방금 읽었으면 묻지 않는다', async () => {
+    await open(list());
+    const n = vi.mocked(api.editorsList).mock.calls.length;
+    editors.refreshIfStale();
+    expect(api.editorsList).toHaveBeenCalledTimes(n);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000);
+    editors.refreshIfStale();
+    now.mockRestore();
+    expect(api.editorsList).toHaveBeenCalledTimes(n + 1);
   });
 });
 

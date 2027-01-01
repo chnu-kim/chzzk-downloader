@@ -8,6 +8,8 @@ pub mod auth_io;
 pub mod cli;
 mod cli_copy;
 pub mod commands;
+pub mod deep_link;
+mod drag_out;
 #[cfg(feature = "e2e")]
 pub mod e2e;
 mod logging;
@@ -255,6 +257,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::update_install,
             commands::editors_list,
             commands::editors_invite,
+            commands::editors_invite_cancel,
             commands::editors_remove,
             commands::delegations_leave,
             commands::ownership_recheck,
@@ -265,6 +268,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::watch_close,
             commands::open_content_page,
             commands::list_channels,
+            commands::take_open_channel,
             commands::list_channel_videos,
             commands::list_channel_clips,
             commands::channel_live_status,
@@ -273,6 +277,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::check_library_files,
             commands::relink_library_file,
             commands::scan_library_folder,
+            commands::drag_library_file,
+            commands::drag_output,
             commands::open_library_file,
             commands::reveal_library_file,
             commands::link_channel_library,
@@ -903,6 +909,9 @@ fn setup<R: Runtime>(
         spawn_auth_tasks(app.handle().clone(), auth);
     }
     app.manage(Quitting::default());
+    if !isolated && smoke.is_none() {
+        deep_link::listen(app.handle());
+    }
     let (notifier, rx) = Notifier::new();
     app.manage(notifier);
     // Linux·BSD: 첫 알림 전에 동작 리스너를 둬 띄운 알림이 추적되게 한다(포커스를 얻으면 완료 알림을 지우려고, 개정 16)
@@ -990,10 +999,13 @@ pub fn run() {
     // single-instance는 반드시 첫 플러그인이어야 한다. 두 번째 실행은 기존 창에 포커스만 준다.
     // `--smoke`는 쓰지 않는다: 이미 떠 있는 앱에 포커스만 주고 끝나면 스모크가 아무것도 증명하지 못한다.
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    // 그 실행이 앱 여는 주소를 들고 왔으면 플러그인이 콜백보다 먼저 deep-link로 넘긴다(deep_link.rs).
     let builder = if !isolated {
-        builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            focus_main(app);
-        }))
+        builder
+            .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+                focus_main(app);
+            }))
+            .plugin(tauri_plugin_deep_link::init())
     } else {
         builder
     };
@@ -1030,6 +1042,7 @@ pub fn run() {
     // 받기 전 미리보기 `<video>`가 읽는 사용자 정의 주소(preview.md PV2). 상태가 없으면 503(fail closed)
     let app = thumb_protocol::register(watch_protocol::register(builder))
         .manage(ShowGate::default())
+        .manage(deep_link::PendingChannel::default())
         // 아래 플러그인은 Rust에서만 부른다. capabilities에 플러그인 권한을 주지 않는다.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

@@ -380,6 +380,17 @@ pub async fn open_output(state: State<'_, App>, id: JobId) -> Res<()> {
     open_file(path).await
 }
 
+/// 완료한 작업의 파일을 창 밖으로 끌어 놓는다(Windows). 놓거나 그만두면 끝난다
+#[tauri::command]
+pub async fn drag_output<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    id: JobId,
+) -> Res<()> {
+    let path = state.open_target(id)?;
+    crate::drag_out::start(app, path).await
+}
+
 /// 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): `check_output`이 "있다"고 돌려준 기존 파일만 연다.
 #[tauri::command]
 pub async fn open_existing_output(state: State<'_, App>, path: String) -> Res<()> {
@@ -500,6 +511,12 @@ pub async fn open_content_page(io: State<'_, AuthIoState>, content: ContentRef) 
 #[tauri::command]
 pub async fn list_channels(state: State<'_, App>) -> Res<Vec<MyChannelDto>> {
     state.list_channels()
+}
+
+/// 웹 화면의 [VOD 클립 다운로더로 열기]가 넘긴 채널을 한 번 가져간다(deep_link.rs). 없으면 `None`
+#[tauri::command]
+pub fn take_open_channel(pending: State<'_, crate::deep_link::PendingChannel>) -> Option<String> {
+    pending.take()
 }
 
 /// 채널의 영상 전부. 본인도 맡은 채널도 아니면 셸이 거부한다. 못 불러오면 저장해 둔 목록에 `error`를 붙여 준다
@@ -645,6 +662,13 @@ pub async fn open_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()
         |_, path| crate::open_file::open(&path).map_err(|e| internal("파일 열기", e)),
     )
     .await
+}
+
+/// 받은 기록의 파일을 창 밖으로 끌어 놓는다(Windows)
+#[tauri::command]
+pub async fn drag_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()> {
+    let path = off_runtime(app.clone(), move |_, s| s.files.open_target(id)).await?;
+    crate::drag_out::start(app, path).await
 }
 
 /// 받은 기록의 파일을 탐색기에서 보인다. 파일이 없으면 폴더를 연다
@@ -823,6 +847,12 @@ pub async fn editors_list(state: State<'_, App>) -> Res<EditorsDto> {
 #[tauri::command]
 pub async fn editors_invite(state: State<'_, App>) -> Res<InviteDto> {
     state.editors_invite().await
+}
+
+/// 보낸 초대 취소
+#[tauri::command]
+pub async fn editors_invite_cancel(state: State<'_, App>) -> Res<bool> {
+    state.editors_invite_cancel().await
 }
 
 /// 편집자 빼기(편집자의 로그인 채널 ID)

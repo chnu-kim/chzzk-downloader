@@ -25,7 +25,7 @@ Worker가 그리는 페이지는 한 골격(`htmlPage`, worker.md §4 공통·�
 | 옛 앱 안내 | `GET`·`POST /auth/login/<예약 handle>` | 앱 | 없음 | 루프백 전 앱(v0.1.1 이하)이 여는 200 안내 페이지 `outdatedApp`(§6.2). DO를 부르지 않는다(`worker.md` 88 (가) "옛 앱 미끼"·89 (가)) |
 | 로그인 결과 | `GET /auth/done` | 앱 | 없음 | 웹 흐름의 denied·cancelled·failed와 앱 흐름의 grant 없는 failed(§6.1). 웹 ok는 303 ~~`/`~~ `/me`(§15-39), 앱 흐름의 결과는 앱 수신기가 그린다(§6.5) |
 | 안내·오류 | 4xx·5xx | 앱 | — | 상태별 제목(§6). "안내" 하나로 뭉치지 않는다 |
-| 편집자 초대 | `GET /invite/:token` | 앱 | 웹 세션 선택 | 비로그인은 고지 네 줄 + [치지직으로 로그인], 로그인했으면 [편집자 되기] 확인(delegation.md §5.2). 상태별 제목 `invite.own.title`·`invite.gone.title`·`invite.full.title`. quiet·noindex |
+| 편집자 초대 | `GET /invite/:token` | 앱 | 웹 세션 선택 | 비로그인은 한 문장 + [치지직으로 로그인], 로그인하면 [편집자 되기] 확인(§15-68). 상태별 제목 `invite.own.title`·`invite.gone.title`·`invite.full.title`. quiet·noindex |
 | 편집자 완료 | `GET /me/delegations/done/:owner`(quiet) | 앱 | 웹 세션 | `inviteDone.title` + [편집자 그만두기](테두리, 확인 없음, 303 + flash). 수락이 303 주소에 실은 그 주인과 최근 2분 안에 맺은 위임만(worker.md 106 (차) ③) |
 | 관리 | `GET /admin` | 앱 | 관리자 | 표 5개와 폼(§7·§8) |
 | 차단 확인(예전의 허가 빼기) | `GET /admin/…/disallow`(신설) | 앱 | 관리자 | D54의 유일한 확인 페이지(§7.3). 허가·차단 어디에도 없는 채널도 연다 |
@@ -273,7 +273,7 @@ flash 종류(아홉: `inviteCancelled` 추가)와 `seeOther` 위치(쿼리 없�
 |---|---|---|---|---|
 | 치지직으로 로그인 | 랜딩(비로그인) | primary | — | 그 페이지의 다음 단계 |
 | {OS}용 다운로드 | 랜딩(허용) | primary(링크 버튼, lg) | — | 유일한 채움 |
-| 치지직으로 로그인(초대) | 초대 페이지(비로그인) | primary | — | 그 페이지의 다음 단계, 로그인 = 수락 |
+| 치지직으로 로그인(초대) | 초대 페이지(비로그인) | primary | — | 그 페이지의 다음 단계. 로그인 뒤 확인으로 간다(§15-68) |
 | 편집자 되기 | 초대 확인 페이지 | primary | 이 페이지가 확인 한 번 | 이미 로그인된 브라우저에서만 |
 | 편집자 그만두기 | 편집자 완료 페이지 | secondary(neutral) | 없음 + flash | 되돌릴 수 있다(새 초대) |
 | 계속 | 로그인 확인 | primary | — | `A-WORKER` §3.1 결함 해소 |
@@ -633,3 +633,5 @@ g-web §4.2 G1~G7(세션 없는 POST 무안내, 재삭제 404, 성공 피드백 
 67. **영상도 정적 자산에 둔다(2026-12-31, 사용자 승인, worker.md 구현 중 변경 142).** 65의 "영상 넷은 Worker에 남는다"에서 바이트를 싣는 곳만 바꾼다. 영상의 주소·화질·부분 응답(206)·캐시 기간은 그대로다.
     - **어디에**: `worker-gen`이 `worker/public/clips/`에 해시 붙은 이름으로 쓴다. 페이지가 가리키는 주소는 여전히 `/assets/`이고, 그 자리에는 파일이 없어 Worker가 답한다. 같은 주소에 두면 Worker를 거치지 않아 Safari가 재생하지 못한다.
     - **검사**: 바이트와 해시는 `worker-gen --check`, 실제 부분 응답은 `worker-e2e`의 `staticAssets`가 본다.
+
+68. **편집자 초대를 좁은 판으로 바꾸고 로그인 뒤 확인을 둔다(2027-01-01, 사용자 결정, ADR-1001, worker.md 구현 중 변경 143).** 초대 화면 여섯이 `.auth-card`를 쓴다. §2 표의 초대 행과 §5의 "로그인 = 수락"을 대체한다. 제목은 "‘채널’ 채널의" 뒤의 말을 한 덩어리(`.title-tail`)로 두어 끝 낱말만 떨어지지 않게 한다. 앱을 여는 단추는 평범한 링크(`core/app-link.ts`)라 스크립트와 CSP가 그대로다.

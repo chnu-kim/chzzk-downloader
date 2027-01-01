@@ -1344,6 +1344,9 @@ body:has(.auth-card) {
   font-size: var(--text-display);
   line-height: var(--leading-display);
 }
+.auth-card > h1 > .title-tail {
+  display: inline-block;
+}
 .auth-card > h1,
 .auth-card > p {
   text-align: center;
@@ -2527,6 +2530,12 @@ ol.hangul {
 }
 
 @media (max-width: 599px) {
+  .item-card:has(> .btn) {
+    flex-wrap: wrap;
+  }
+  .item-card:has(> .btn) > .item-text {
+    flex-basis: 100%;
+  }
   .page-ui .field,
   .page-ui .btn {
     min-height: var(--control-h-lg);
@@ -2824,4 +2833,4 @@ ol.hangul {
   font-weight: var(--weight-strong);
 }
 `;
-export const SITE_CSS_HASH = "a946cc3d0d3d190a";
+export const SITE_CSS_HASH = "a2fc9eb0e7b6c85f";

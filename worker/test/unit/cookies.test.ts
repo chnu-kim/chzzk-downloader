@@ -1,6 +1,6 @@
 // core/cookies(docs/design/worker.md §6.2): 프로토콜로 가르는 이름·Secure, 정확한 Set-Cookie, 읽기의 닫힌 판정.
 import { describe, expect, it } from "vitest";
-import { clearCookie, cookieSpec, FLASH_MAX_AGE, FLOW_MAX_AGE, hasCookieName, readCookie, SESSION_MAX_AGE, setCookie } from "../../src/core/cookies";
+import { clearCookie, cookieSpec, FLASH_MAX_AGE, FLOW_MAX_AGE, flowCookieValue, hasCookieName, readCookie, readFlowCookie, SESSION_MAX_AGE, setCookie } from "../../src/core/cookies";
 
 const V = "cdw_" + "A".repeat(43);
 
@@ -96,5 +96,17 @@ describe("hasCookieName(지울지만 정한다)", () => {
     [null, false],
   ] as const)("%j → %s", (h, want) => {
     expect(hasCookieName(h, "cdl_f")).toBe(want);
+  });
+});
+
+describe("흐름 쿠키에 잇는 초대 토큰(ADR-1001)", () => {
+  const dev = cookieSpec("http://localhost:8787");
+  const F = `cdf_${"a".repeat(43)}`;
+  const I = `cdi_${"b".repeat(43)}`;
+  it("쓰고 읽은 값이 같다", () => {
+    for (const invite of [null, I]) expect(readFlowCookie(setCookie(dev, "flow", flowCookieValue(F, invite)).split(";")[0] ?? "", dev)).toEqual({ binder: F, invite });
+  });
+  it.each([["binder만 형식 밖", `cdx_${"a".repeat(43)}`], ["초대 쪽이 잘림", F + I.slice(0, -1)], ["초대 쪽이 다른 종류", F + F], ["초대만", I], ["뒤에 더 붙음", `${F}${I}x`]])("%s → null", (_n, v) => {
+    expect(readFlowCookie(`cdl_f=${v}`, dev)).toBeNull();
   });
 });

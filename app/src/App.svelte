@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { onAutoResumeSettled, onCompletionBatch, onMenuAbout, onMenuSettings, onWindowFocus, setLocalOffset } from './lib/api';
+  import { onAutoResumeSettled, onCompletionBatch, onMenuAbout, onMenuSettings, onOpenChannel, onWindowFocus, setLocalOffset } from './lib/api';
   import { applyWindowActive } from './lib/appearance';
   import AfterDoneDialog from './lib/components/app/AfterDoneDialog.svelte';
   import AppBanners from './lib/components/app/AppBanners.svelte';
@@ -32,6 +32,7 @@
   import { jobs } from './lib/stores/jobs.svelte';
   import { library } from './lib/stores/library.svelte';
   import { nav } from './lib/stores/nav.svelte';
+  import { openLinkedChannel } from './lib/stores/openChannel';
   import { platform } from './lib/stores/platform.svelte';
   import { power } from './lib/stores/power.svelte';
   import { resolver } from './lib/stores/resolve.svelte';
@@ -169,13 +170,15 @@
     // macOS 메뉴(platform.md §7): "설정…"은 설정 화면으로, "…에 관하여"는 설정의 정보 절로. 로그인 화면이 잠겨 있으면
     // 화면을 바꾸지 않는다(`ui.view`는 잠금과 무관하지만 App이 LoginView만 그리고, 풀리면 그 화면으로 열린다)
     const offs: (() => void)[] = [];
+    // 다운로드 창이나 대화상자가 떠 있는 동안은 무시한다: 창 뒤의 화면이 바뀌어 초안이 사라진다(range-editor.md RE15)
+    const busy = () => ui.downloadOpen || modalLayerDepth() > 0;
     const listen = (p: Promise<() => void>) =>
       void p.then((f) => {
         if (gone) f();
         else offs.push(f);
       });
-    // 다운로드 창이나 대화상자가 떠 있는 동안은 무시한다: 창 뒤의 화면이 바뀌어 초안이 사라진다(range-editor.md RE15)
-    const busy = () => ui.downloadOpen || modalLayerDepth() > 0;
+    // 웹 화면의 [VOD 클립 다운로더로 열기]
+    listen(onOpenChannel(() => void openLinkedChannel()));
     listen(onMenuSettings(() => !busy() && ui.goSettings()));
     listen(onMenuAbout(() => !busy() && ui.goSettings({ about: true })));
     // 받은 기록이 바뀌었다는 알림. 처음 읽기는 로그인이 풀린 뒤(command가 게이트 뒤)
@@ -270,6 +273,8 @@
     const l = auth.locked;
     if (u && !wasUnlocked) void untrack(() => settings.load());
     if (u && !wasUnlocked) void untrack(() => afterDone.load());
+    // 이 주소로 켜졌거나 로그인 전에 받은 채널
+    if (u && !wasUnlocked) void untrack(() => openLinkedChannel());
     if (u && !wasUnlocked) void untrack(() => library.reload());
     // 로그인한 사용자만 업데이트를 본다(update_*는 게이트 허용 목록 밖이고 disabled 빌드에는 업데이트가 없다)
     if (u && !wasUnlocked && auth.signedIn) void untrack(() => update.sync());

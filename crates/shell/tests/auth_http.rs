@@ -768,6 +768,19 @@ async fn h2_invite_post_empty_object() {
 }
 
 #[tokio::test]
+async fn h2b_cancel_invite_reads_the_flag() {
+    let (server, _, api) = setup().await;
+    mount(
+        &server,
+        "/api/editors/invite/cancel",
+        json_resp(200, r#"{"cancelled":false}"#),
+    )
+    .await;
+    assert!(!api.cancel_invite(&at()).await.unwrap());
+    assert_eq!(last_body(&server).await, json!({}));
+}
+
+#[tokio::test]
 async fn h3_remove_and_leave_bodies() {
     let (server, _, api) = setup().await;
     mount(&server, "/api/editors/remove", ResponseTemplate::new(204)).await;

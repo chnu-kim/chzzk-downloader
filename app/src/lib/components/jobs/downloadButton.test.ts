@@ -127,6 +127,9 @@ describe('뜨는 목록', () => {
     await tick();
     expect(panel()).toBeNull();
     await reopen();
+    // 목록의 파일을 창 밖으로 끄는 동안에는 그대로 있다
+    await fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'] } });
+    expect(panel()).not.toBeNull();
     await fireEvent.dragEnter(document.body);
     expect(panel()).toBeNull();
   });

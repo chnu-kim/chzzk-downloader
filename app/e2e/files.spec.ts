@@ -224,7 +224,7 @@ test('파일이 있는 줄도 [⋯]에서 기록을 지우고 되돌린다', asy
   await open(app, { library: FEW });
   await expect(row(app, 4)).toBeVisible();
   await row(app, 4).locator('[aria-haspopup="menu"]').click();
-  await app.page.getByRole('menuitem').click();
+  await app.page.getByRole('menuitem', { name: t('file.forget') }).click();
   await expect(row(app, 4)).toHaveCount(0);
   await expect.poll(() => app.args('remove_library_record')).toEqual([{ id: 4, stage: 'hold' }]);
   await app.page.getByRole('button', { name: t('action.undo') }).click();

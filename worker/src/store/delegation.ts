@@ -207,12 +207,17 @@ export function createInvite(db: Db, o: { ownerLoginId: string; ownerName: strin
   return { ok: true, token: o.invite.token, expiresAt: now + INVITE_TTL_MS };
 }
 
-/** 초대 페이지가 보는 상태. 쓰기 0(무효 초대도 지우지 않는다: 보기만 하는 요청은 상태를 바꾸지 않는다) */
+/**
+ * 초대 페이지가 보는 상태. 쓰기 0(무효 초대도 지우지 않는다: 보기만 하는 요청은 상태를 바꾸지 않는다).
+ * 허가를 기다리는 편집자가 청구한 초대는 로그인하지 않은 사람에게 그대로 열린다: 그 편집자는 웹 세션이 없고, 다음 날 같은 주소로
+ * 다시 로그인해야 한다. 로그인한 사람은 청구한 채널일 수 없으므로 쓸 수 없는 초대다(worker.md 구현 중 변경 146)
+ */
 export function inviteView(db: Db, hash: string, viewerLoginId: string | null, admins: readonly string[], now: number): InviteView | null {
   const r = inviteByHash(db, hash);
-  if (r === null || !inviteValid(r, admins, now) || r.claimed_channel_id !== null) return null;
+  if (r === null || !inviteValid(r, admins, now) || (r.claimed_channel_id !== null && viewerLoginId !== null)) return null;
   const s = ownerSide(db, r.owner_channel_id, admins, now);
-  const ownerFull = s.active.length + s.pending.length >= EDITORS_MAX;
+  // 이 초대를 청구한 편집자는 기다리는 편집자로 이미 세어져 있다
+  const ownerFull = s.active.length + s.pending.filter((p) => p.tokenHash !== r.token_hash).length >= EDITORS_MAX;
   let relation: InviteView["relation"] = ownerFull ? "full" : "open";
   if (viewerLoginId !== null) {
     const adm = admission(db, viewerLoginId, admins);
@@ -224,7 +229,7 @@ export function inviteView(db: Db, hash: string, viewerLoginId: string | null, a
   return { ownerChannelId: r.owner_channel_id, ownerName: r.owner_name ?? "", expiresAt: r.expires_at, relation };
 }
 
-/** startWebInvite가 쓴다: 지금 열 수 있는(미청구·유효) 초대인가 */
+/** startWebInvite가 쓴다: 지금 로그인을 시작할 수 있는 초대인가 */
 export function inviteOpen(db: Db, hash: string, admins: readonly string[], now: number): boolean {
   return inviteView(db, hash, null, admins, now) !== null;
 }
@@ -287,6 +292,9 @@ export function claimInvite(db: Db, hash: string, channelId: string, name: strin
   db.run("UPDATE invite SET claimed_channel_id = ?, claimed_name = ?, claimed_at = ?, expires_at = ? WHERE token_hash = ?", channelId, cleaned, now, now + INVITE_CLAIMED_KEEP_MS, hash);
   return { ok: true, ownerName: r.owner_name ?? "" };
 }
+
+/** 그 해시의 초대를 보낸 주인의 판정용 ID */
+export const inviteOwnerId = (db: Db, hash: string): string | null => inviteByHash(db, hash)?.owner_channel_id ?? null;
 
 /** 그 채널의 청구 중 흔적이 있는 것의 해시. 허가가 거부 기록을 지우기 전에 같은 트랜잭션에서 읽어 completeClaimed에 넘긴다 */
 export function tracedClaims(db: Db, channelId: string): string[] {

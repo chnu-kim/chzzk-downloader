@@ -78,6 +78,8 @@ export type FinishResult =
       readonly cookieToken: string;
       readonly csrf: string;
       readonly expiresAt: number;
+      /** 이 로그인으로 기다리던 초대가 이루어진 주인의 판정용 ID. Worker는 완료 화면으로 보낸다 */
+      readonly joined?: string;
     }
   | { readonly type: "denied"; readonly invitePending?: string }
   | { readonly type: "cancelled" }

@@ -2153,18 +2153,22 @@ async fn refresh_survives_a_busy_server() {
 /// 조용할 때 한 조회가 실패하면 그만두지 않고 계속 읽는다. 그사이 온 조각을 놓치지 않는다.
 #[tokio::test]
 async fn idle_check_failure_keeps_recording() {
+    // 새 조각은 조회가 실패한 뒤에 온다. 읽은 횟수로 정하면 타이머가 촘촘한 OS에서 조용해지기 전에 끝난다
+    let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = failed.clone();
     let s = Stream::start(
-        |n| {
-            if n < 12 {
-                window(0, 2, false)
-            } else {
+        move |_| {
+            if seen.load(Ordering::SeqCst) {
                 window(1, 3, true)
+            } else {
+                window(0, 2, false)
             }
         },
-        |n| {
+        move |n| {
             if n == 0 {
                 Detail::Open(1)
             } else {
+                failed.store(true, Ordering::SeqCst);
                 Detail::Status(500)
             }
         },

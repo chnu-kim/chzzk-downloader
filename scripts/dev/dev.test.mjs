@@ -44,6 +44,19 @@ test('fresh: 규칙 문서가 옛 판이거나 커밋이 뒤처지면 실패한�
   assert.match(r.stderr, /1개 뒤처졌다/);
 });
 
+test('fresh: 만들다 둔 브랜치와 커밋 전의 변경을 알리고, 그것만으로는 실패하지 않는다', (t) => {
+  const { git, put, run } = repo(t);
+  git('switch', '-qc', 'feat/half');
+  put('a.txt', 'a');
+  git('add', 'a.txt');
+  git('commit', '-qm', 'half');
+  put('b.txt', 'b');
+  const r = run('fresh.mjs');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /브랜치 feat\/half: 이 PC에만 있는 커밋 \d+개/);
+  assert.match(r.stdout, /커밋하지 않은 파일 1개/);
+});
+
 test('commit: 적은 경로만 BOM 없이 커밋하고 master에는 하지 않는다', (t) => {
   const { git, put, run } = repo(t);
   put('a.txt', 'a');

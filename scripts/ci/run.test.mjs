@@ -89,6 +89,9 @@ test('classify: 홈페이지 원천·생성기는 앱을, 앱 문구 규칙·검
     [['design/copy/terms.json', 'design/ui.css', 'scripts/design/spec-check.mjs', 'scripts/design/tokens.mjs'], on(false, false, false)],
     [['design/naming/template.json'], on(true, true, false)],
     [['design/format/ago.json'], on(true, true, false)],
+    // 작업할 때만 부르는 도구는 아무 영역도 켜지 않는다. 다른 코드가 섞이면 그 영역은 켜진다(구현 중 변경 152)
+    [['.claude/skills/start-work/SKILL.md', 'scripts/dev/dev.test.mjs', 'scripts/dev/fresh.mjs'], on(false, false, false)],
+    [['scripts/dev/x.sh', 'app/src/App.svelte'], on(true, true, false)],
     [['scripts/design/shots.mjs'], on(true, true, true)],
     [['scripts/design/icons.mjs'], on(false, false, true)],
     [['release/notes/9.9.9.md'], on(true, true, false)],

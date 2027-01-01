@@ -58,6 +58,8 @@ const LIVE_SAVE_DELAYS: [Duration; 4] = [
 /// 남아 그런 호출이 쌓이지 않는다
 const MAX_FRAMES: usize = 2;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(15);
+/// 장면을 만들 자리를 기다리는 시간
+const FRAME_QUEUE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAIN_LABEL: &str = "main";
 
 /// 그림이 무엇의 것인가.
@@ -469,8 +471,12 @@ impl ThumbService {
         }
         let output = record.output.clone();
         let permits = self.inner.frames.clone();
+        // 앞선 장면을 기다린 시간은 이 파일의 제한 시간에 넣지 않는다. 드라이브가 멈춰 자리가 안 나면 그만둔다
+        let permit = tokio::time::timeout(FRAME_QUEUE_TIMEOUT, permits.acquire_owned())
+            .await
+            .ok()?
+            .ok()?;
         let made = tokio::time::timeout(FRAME_TIMEOUT, async move {
-            let permit = permits.acquire_owned().await.ok()?;
             let (tx, rx) = tokio::sync::oneshot::channel();
             std::thread::Builder::new()
                 .name("library-frame".into())
@@ -789,6 +795,11 @@ impl ThumbService {
                 }
             }
         });
+    }
+
+    /// 기록에 다른 자리의 파일을 이었다. 앞선 파일에서 만든 장면을 버린다.
+    pub async fn on_record_relinked(&self, id: u64) {
+        self.drop_kept(&ThumbKey::File(id)).await;
     }
 
     /// 기록을 지웠다. 같은 영상의 다른 기록이 없으면 남긴 그림도 지운다.

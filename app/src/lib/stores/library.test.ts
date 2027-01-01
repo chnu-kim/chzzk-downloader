@@ -301,3 +301,21 @@ describe('기록 지우기', () => {
     expect(s.records?.map((r) => r.id)).toEqual([1]);
   });
 });
+
+describe('로그인 화면에서 누른 되돌리기', () => {
+  it('거절되면 로그인한 뒤 먼저 되돌리고 목록을 읽는다', async () => {
+    const s = await open([rec(1)]);
+    await s.forget(rec(1));
+    api.removeLibraryRecord.mockRejectedValueOnce(appError('notLoggedIn'));
+    toasts.undoLatest();
+    await flush();
+    api.removeLibraryRecord.mockClear();
+    api.listLibrary.mockClear();
+    await s.unlocked();
+    expect(api.removeLibraryRecord.mock.calls).toEqual([[1, 'undo']]);
+    expect(api.removeLibraryRecord.mock.invocationCallOrder[0]).toBeLessThan(api.listLibrary.mock.invocationCallOrder[0]);
+    api.removeLibraryRecord.mockClear();
+    await s.unlocked();
+    expect(api.removeLibraryRecord).not.toHaveBeenCalled();
+  });
+});

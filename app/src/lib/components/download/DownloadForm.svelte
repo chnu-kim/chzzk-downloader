@@ -546,6 +546,11 @@
     }
     if (!check || !(ready || askable)) return;
     if (!(await verify(byKey))) return;
+    // 다시 확인하는 사이 화질이나 이름을 바꿨다: 그 검사가 온 뒤 이어진다
+    if (!ready && pending) {
+      waiting = true;
+      return;
+    }
     if (settings.dto?.askDownloadFolder) await askThenGo(byKey);
     else proceed();
   }

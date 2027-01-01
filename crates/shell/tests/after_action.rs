@@ -1240,3 +1240,17 @@ fn power_action_error_display_names_each_kind() {
         "요청 실패: OS 호출: 코드 0x00000005"
     );
 }
+
+/// 대기 작업을 지워도 나머지가 나중에 끝나면 발동한다: 표지는 다음 관찰 한 번만 막는다.
+#[test]
+fn removal_blocks_only_the_next_observation() {
+    let mut m = AfterActionMachine::new();
+    m.set_choice(AfterAction::ShutDown, ALL, &[]).unwrap();
+    assert_eq!(m.observe(&[job(1, Running), job(2, Queued)]), None);
+    m.note_removed(&job(2, Queued));
+    assert_eq!(m.observe(&[job(1, Running)]), None);
+    assert_eq!(
+        m.observe(&[job(1, Completed)]),
+        Some(AfterActionEvent::Prepare(PowerOp::ShutDown))
+    );
+}

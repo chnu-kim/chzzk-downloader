@@ -1384,7 +1384,9 @@ async fn g20b_server_expiry_earlier_than_ttl_wins() {
     let e = Env::new(h(1), None);
     let now = e.now();
     let mut r = start_ok(&base());
-    r.expires_at = now + mins(3);
+    // PC 시계가 서버보다 20분 빨라도 서버가 준 3분이 그대로다
+    r.server_now = Some(now - mins(20));
+    r.expires_at = now - mins(17);
     e.api.push_start(Reply::Now(Ok(r)));
     assert!(matches!(e.svc.begin_login().await, BeginLogin::Started(_)));
     let deadline = e.svc.status().pending.unwrap().expires_at;

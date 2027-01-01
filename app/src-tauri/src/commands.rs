@@ -620,7 +620,9 @@ pub async fn relink_library_file<R: Runtime>(
             return Ok(None);
         };
         let path = picked.into_path().map_err(|e| internal("파일 경로", e))?;
-        s.files.relink(id, &path).map(Some)
+        let linked = s.files.relink(id, &path)?;
+        tauri::async_runtime::block_on(s.thumbs.on_record_relinked(id));
+        Ok(Some(linked))
     })
     .await
 }

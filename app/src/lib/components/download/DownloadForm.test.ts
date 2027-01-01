@@ -492,6 +492,20 @@ describe('겹친 동작', () => {
     expect(d.enqueued()).toEqual([]);
   });
 
+  it('다시 확인하는 동안 화질을 바꾸면 그 화질로 이어서 넣는다', async () => {
+    const view = d.fresh();
+    const { user } = await d.openDialog(view);
+    await d.ready();
+    const give = hold('resolve');
+    await user.keyboard(submitKey);
+    await waitFor(() => expect(d.sent('resolve')).toHaveLength(1));
+    await pickQuality(user, 1);
+    d.on('resolve', () => view);
+    give(view);
+    await waitFor(() => expect(d.enqueued()).toHaveLength(1));
+    expect(d.enqueued()[0]).toMatchObject({ qualityId: view.qualities[1].id });
+  });
+
   it('넣기에 실패했을 때도 겹쳐 누른 키가 저절로 다시 넣지 않는다', async () => {
     const { user } = await d.openDialog();
     await d.ready();

@@ -73,7 +73,8 @@
     if (!auth.unlocked || !modKey(e)) return;
     // 다운로드 창(구간 편집 화면)이나 대화상자가 떠 있으면 모두 거른다: 창 뒤의 화면이 바뀌어 초안이 사라진다(RE15)
     if (ui.downloadOpen || modalLayerDepth() > 0) return;
-    const k = e.key.toLowerCase();
+    // 한글 자판에서 key가 영문자가 아니면 물리 키로 본다(refreshKey와 같다)
+    const k = (/^[\x21-\x7e]$/.test(e.key) ? e.key : e.code.replace(/^Key/, '')).toLowerCase();
     // Mod+Z: 보이는 되돌리기 토스트 가운데 가장 최근 것의 [되돌리기](ADR-0033, DC-08 8-4, DC-60 ⑥). 기다리는·보류된 장은 아니다. 글을 치는 칸 안에서는 브라우저의 글 되돌리기다(가로채지 않는다).
     // 되돌릴 것이 없으면 기본 동작을 막지 않는다
     if (k === 'z' && !e.shiftKey && !e.altKey && !e.repeat) {

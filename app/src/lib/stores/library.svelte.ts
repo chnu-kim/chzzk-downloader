@@ -218,13 +218,27 @@ export class LibraryStore {
     });
   }
 
+  /** 로그인 화면에 있는 동안 거절된 마무리. 셸은 로그인 전에는 기록을 고치지 않는다 */
+  #owed = new Map<number, 'undo' | 'commit'>();
+
+  /** 로그인했다: 밀린 마무리부터 하고 목록을 읽는다 */
+  async unlocked(): Promise<void> {
+    const owed = [...this.#owed];
+    this.#owed.clear();
+    for (const [id, stage] of owed) await api.removeLibraryRecord(id, stage).catch(() => {});
+    await this.reload();
+  }
+
   async #settle(ids: readonly number[], stage: 'undo' | 'commit') {
     let failed: unknown;
     for (const id of ids) {
       try {
         await api.removeLibraryRecord(id, stage);
       } catch (e) {
-        failed ??= e;
+        const locked = (e as AppError).code === 'notLoggedIn';
+        if (locked) this.#owed.set(id, stage);
+        // 지우기는 로그인한 뒤에 하면 되므로 알리지 않는다
+        if (!locked || stage === 'undo') failed ??= e;
       }
     }
     if (failed !== undefined) toasts.push(fileErrorCopy(failed).title, 'danger');

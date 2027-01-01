@@ -16,6 +16,7 @@ import { ui } from '../stores/ui.svelte';
 vi.mock(import('../api'), async (actual) => ({
   ...(await actual()),
   listLibrary: vi.fn(),
+  removeLibraryRecord: vi.fn(),
   checkLibraryFiles: vi.fn(),
   revealLibraryFile: vi.fn(),
   scanLibraryFolder: vi.fn(),
@@ -215,7 +216,7 @@ describe('줄의 동작', () => {
     expect(lost).toHaveFocus();
   });
 
-  it('파일 창을 닫을 때: 이은 줄은 폴더 단추, 지운 줄은 다음 줄, 하나도 없으면 찾기 칸', async () => {
+  it('파일 창을 닫을 때: 이은 줄은 폴더 단추, 지운 줄은 다음 줄, 하나도 없으면 제목(글 칸에서는 Ctrl+Z가 글을 되돌린다)', async () => {
     states = { 1: 'missing' };
     await show(SAMPLE);
     const lost = await screen.findByRole('button', { name: new RegExp(`^${t('file.notFound')}`) });
@@ -236,8 +237,22 @@ describe('줄의 동작', () => {
     expect(returnTo!()).toBe(document.querySelector('[data-file="2"] button'));
     files.query = '없는말';
     await tick();
-    expect(returnTo!()).toBe(search());
+    expect(returnTo!()).toBe(screen.getByRole('heading', { level: 1 }));
   });
+});
+
+it('지우는 동안 [목록에서 지우기]를 또 눌러도 한 번만 지운다', async () => {
+  await show(SAMPLE);
+  let go!: () => void;
+  api.removeLibraryRecord.mockImplementationOnce(() => new Promise<void>((ok) => (go = ok)));
+  await userEvent.click(screen.getByRole('checkbox', { name: t('list.selectAll') }));
+  const remove = screen.getByRole('button', { name: t('action.remove') });
+  await userEvent.click(remove);
+  await userEvent.click(remove);
+  go();
+  await vi.waitFor(() => expect(library.records).toEqual([]));
+  const held = api.removeLibraryRecord.mock.calls.filter(([, stage]) => stage === 'hold').map(([id]) => id);
+  expect(held.sort()).toEqual(SAMPLE.map((r) => r.id).sort());
 });
 
 it.each([

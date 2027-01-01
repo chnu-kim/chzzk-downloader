@@ -990,7 +990,10 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                     seq,
                     login_secret: secret,
                     login_url: r.login_url,
-                    deadline: (t0 + LOGIN_TTL).min(r.expires_at),
+                    // 서버 시각끼리 뺀 남은 시간만 쓴다: `expires_at`을 PC 시계와 견주면 시계가 빠른 PC는 시작하자마자 기한이 지난다
+                    deadline: t0
+                        + r.server_now
+                            .map_or(LOGIN_TTL, |now| (r.expires_at - now).min(LOGIN_TTL)),
                     close: bound.close,
                     last_transient: None,
                 });

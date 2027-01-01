@@ -4,8 +4,10 @@ use std::fmt;
 use std::time::Duration;
 
 use chzzk_core::Secret;
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, DATE};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc2822;
 
 use super::api::{
     ApiError, InviteResponse, MAX_BODY, MeResponse, RedeemResponse, StartRequest, StartResponse,
@@ -34,6 +36,8 @@ impl fmt::Debug for HttpWorkerApi {
 struct Raw {
     status: u16,
     content_type: Option<String>,
+    /// 서버가 응답을 보낸 시각
+    date: Option<OffsetDateTime>,
     body: Vec<u8>,
     truncated: bool,
 }
@@ -124,6 +128,11 @@ impl HttpWorkerApi {
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
+        let date = resp
+            .headers()
+            .get(DATE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| OffsetDateTime::parse(v, &Rfc2822).ok());
         let mut buf = Vec::new();
         let mut truncated = resp.content_length().is_some_and(|n| n > MAX_BODY as u64);
         while !truncated {
@@ -140,6 +149,7 @@ impl HttpWorkerApi {
         Ok(Raw {
             status,
             content_type,
+            date,
             body: buf,
             truncated,
         })
@@ -205,7 +215,12 @@ impl WorkerApi for HttpWorkerApi {
             json!({"port": req.port, "loginVerifier": req.login_verifier, "client": req.client});
         async move {
             let raw = self.post("/auth/start", body, None).await?;
-            expect(raw, 201, |b| parse_start(b, &self.base))
+            let server_now = raw.date;
+            let started = expect(raw, 201, |b| parse_start(b, &self.base))?;
+            Ok(StartResponse {
+                server_now,
+                ..started
+            })
         }
     }
 

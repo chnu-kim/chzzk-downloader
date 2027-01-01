@@ -847,3 +847,41 @@ async fn addresses_saved_by_0_24_0_lose_their_query() {
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(saved.contains("unrecorded") && !saved.contains("SYNTHETIC"));
 }
+
+/// 지우라는 신호보다 먼저 다 받았으면 파일이 남으므로 받은 기록에도 남는다.
+#[tokio::test(start_paused = true)]
+async fn removal_that_loses_to_completion_is_recorded() {
+    let h = Harness::new(1);
+    std::fs::create_dir_all(h.downloads()).unwrap();
+    let out = h.output("a");
+    h.fake.script_for(
+        &out,
+        Script::new()
+            .until_cancelled()
+            .write(&out, b"done".to_vec()),
+    );
+    let id = h.mgr.enqueue(video(1, "a"), &h.defaults()).unwrap().id;
+    settle().await;
+    h.mgr.remove(id).await.unwrap();
+    assert!(h.mgr.list().is_empty());
+    assert!(out.is_file());
+    let kept = records(&h.mgr);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].output, out);
+}
+
+/// 지운 기록의 번호는 앱을 다시 켜도 다시 쓰지 않는다: 번호로 남긴 그림이 다른 영상에 붙는다.
+#[tokio::test(start_paused = true)]
+async fn record_numbers_are_not_reused_after_restart() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    let id = records(&h.mgr)[0].id;
+    h.mgr.clear_finished();
+    let mut file = library_json(&h);
+    file["records"] = serde_json::json!([]);
+    std::fs::write(h.dir.path().join("data/library.json"), file.to_string()).unwrap();
+    let again = h.reopen(1);
+    again.enqueue(video(2, "b"), &h.defaults()).unwrap();
+    until("기록", || !records(&again).is_empty()).await;
+    assert!(records(&again)[0].id > id);
+}

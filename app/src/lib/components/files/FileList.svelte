@@ -153,7 +153,7 @@
   }
 
   // ---- 동작과 초점 ----
-  /** 그 줄의 단추. 없으면 다음 줄, 앞 줄, 찾기 칸 차례 */
+  /** 그 줄의 단추. 없으면 다음 줄, 앞 줄, 제목 차례 */
   function nearest(id: number, order: readonly number[]): HTMLElement | null {
     const at = order.indexOf(id);
     for (const x of [...order.slice(at), ...order.slice(0, Math.max(0, at)).reverse()]) {
@@ -170,7 +170,11 @@
 
   const reveal = (id: number) => show(id, api.revealLibraryFile);
 
+  let forgetting = false;
   async function forget(...recs: readonly LibraryRecordDto[]) {
+    // 많이 지우면 잠깐 걸린다. 그사이 또 누른 것을 세면 지운 개수가 부풀려진다
+    if (forgetting) return;
+    forgetting = true;
     const order = records.map((x) => x.id);
     try {
       await library.forget(...recs);
@@ -179,6 +183,8 @@
       nearest(recs[0].id, order)?.focus();
     } catch (e) {
       toasts.push(fileErrorCopy(e).title, 'danger');
+    } finally {
+      forgetting = false;
     }
   }
 

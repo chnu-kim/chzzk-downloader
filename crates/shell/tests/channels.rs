@@ -1488,3 +1488,37 @@ async fn linking_keeps_facts_of_the_card() {
         .unwrap();
     assert_eq!(job.broadcast_at.as_deref(), Some(START));
 }
+
+/// 기록에 다른 파일을 이으면 앞선 파일의 장면을 버리고 새 파일에서 다시 뽑는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relinking_drops_the_old_frame() {
+    let e = Env::new().await;
+    e.save_session(false);
+    let data = e.root().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let record = serde_json::json!({
+        "id": 1, "jobId": 0, "content": { "kind": "clip", "clipId": "ClipTest01" }, "channelId": null,
+        "channelName": "채널", "title": "제목", "playbackKind": "progressive", "qualityLabel": "720p",
+        "audioOnly": false, "bytes": 1, "finishedAt": 1, "origin": "downloaded", "output": e.root().join("a.mp4"),
+    });
+    let file = serde_json::json!({ "v": 2, "nextId": 2, "records": [record] });
+    std::fs::write(data.join("library.json"), file.to_string()).unwrap();
+    let app = e.open();
+    let asked = Arc::new(Mutex::new(0u8));
+    app.thumbs.set_frame({
+        let asked = Arc::clone(&asked);
+        Arc::new(move |_| {
+            let mut n = asked.lock().unwrap();
+            *n += 1;
+            Some([b"\x89PNG\r\n\x1a\n".as_slice(), &[*n]].concat())
+        })
+    });
+    for (relinked, want) in [(false, 1), (false, 1), (true, 2)] {
+        if relinked {
+            app.thumbs.on_record_relinked(1).await;
+        }
+        let res = get(&app, "thumb://localhost/f/1").await;
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.body().last(), Some(&want));
+    }
+}

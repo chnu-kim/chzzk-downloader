@@ -2490,9 +2490,29 @@ impl<B: Backend> Inner<B> {
             }
             let stop = job.stop.take();
             if job.removing {
+                // 지우라는 신호보다 먼저 다 받았다. 파일이 남으므로 받은 기록에는 적는다(안 적으면 어디에도 안 보인다)
+                let mut kept = false;
+                let mut moment = None;
+                if let End::Done(DownloadOutcome::Completed { bytes, live, .. }) = end {
+                    let now = now_secs();
+                    let mut r = job.rec.clone();
+                    r.set_status(JobStatus::Completed, now);
+                    r.output_replaced = false;
+                    r.final_bytes = Some(bytes);
+                    r.live_end = live.map(LiveEndDto::from);
+                    r.finished_at = Some(now);
+                    r.clear_partial();
+                    kept = self.library.as_ref().is_some_and(|l| l.add(&r));
+                    moment = (!job.is_live()).then(|| JobMoment::Completed(r.content.clone()));
+                }
                 // `remove`가 이어서 `.part`를 지우고 레코드를 없앤다. 그때까지 중복 검사에는 남도록 멈춘 상태로 둔다.
                 job.rec.set_status(JobStatus::Paused, now_secs());
                 self.pump(&mut st);
+                drop(st);
+                if kept && let Some(l) = &self.library {
+                    l.notify();
+                }
+                self.notify(moment);
                 return;
             }
             let r = &mut job.rec;

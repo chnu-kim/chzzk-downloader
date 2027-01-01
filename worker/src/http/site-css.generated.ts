@@ -2530,6 +2530,12 @@ ol.hangul {
 }
 
 @media (max-width: 599px) {
+  .item-card:has(> .btn) {
+    flex-wrap: wrap;
+  }
+  .item-card:has(> .btn) > .item-text {
+    flex-basis: 100%;
+  }
   .page-ui .field,
   .page-ui .btn {
     min-height: var(--control-h-lg);
@@ -2827,4 +2833,4 @@ ol.hangul {
   font-weight: var(--weight-strong);
 }
 `;
-export const SITE_CSS_HASH = "785606ba601c84a0";
+export const SITE_CSS_HASH = "a2fc9eb0e7b6c85f";

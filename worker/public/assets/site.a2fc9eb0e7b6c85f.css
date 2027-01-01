@@ -2529,6 +2529,12 @@ ol.hangul {
 }
 
 @media (max-width: 599px) {
+  .item-card:has(> .btn) {
+    flex-wrap: wrap;
+  }
+  .item-card:has(> .btn) > .item-text {
+    flex-basis: 100%;
+  }
   .page-ui .field,
   .page-ui .btn {
     min-height: var(--control-h-lg);

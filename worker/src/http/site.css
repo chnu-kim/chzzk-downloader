@@ -1952,6 +1952,13 @@ ol.hangul {
 /* ---------- 휴대폰(600 미만) ---------- */
 
 @media (max-width: 599px) {
+  /* 단추가 둘인 줄(맡은 채널)은 단추를 이름 아래로 내린다 */
+  .item-card:has(> .btn) {
+    flex-wrap: wrap;
+  }
+  .item-card:has(> .btn) > .item-text {
+    flex-basis: 100%;
+  }
   /* UI 셸의 입력 칸과 버튼은 휴대폰에서 36(표 동작·큰 버튼과 같은 높이 하나, 5회차 mobile-thin-full-width-buttons) */
   .page-ui .field,
   .page-ui .btn {

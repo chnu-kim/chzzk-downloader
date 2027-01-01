@@ -676,7 +676,7 @@ const LINT_ONLY = [...NON_CODE, /^scripts\/.+\.test\.mjs$/];
 // 디자인 원천·검사기(design/, scripts/design/)의 규칙 gate(design-tokens·design-lint·design-copy·design-icons)는 늘 도는 lint가 본다.
 // 아래 두 영역에서는 그 영역 작업이 실제로 읽는 것만 남기고 뺀다(cicd.md 구현 중 변경 133, 닫힘은 scope.test.mjs가 확인한다)
 const APP_SKIP = [
-  ...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\/(?!nsis-cui\/|installer\.nsi$|installer-ui\.nsh$)/, /^site\//,
+  ...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/|src\/core\/app-link\.ts$)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\/(?!nsis-cui\/|installer\.nsi$|installer-ui\.nsh$)/, /^site\//,
   // Rust 골든이 design/format·design/naming을, 웹 E2E 가짜 백엔드가 design/naming을 읽는다. design-shots는 shots.mjs만 부른다
   /^design\/(?!format\/|naming\/)/, /^scripts\/design\/(?!shots\.mjs$)/,
 ];
@@ -684,6 +684,7 @@ export const AREA_SKIP = {
   // 데스크톱 앱(crates·app·xtask·번들·release-selftest). worker/에서는 release-selftest가 wrangler.jsonc를, Rust 테스트가 공유 벡터
   // (worker/test/vectors/, 예: loopback-vectors.json을 crates/shell이 include_str!로 읽는다)를 읽는다(scope.test.mjs (G))
   // app/src-tauri/windows/(NSIS 템플릿·훅)는 Windows 설치기 번들만 읽는다. 그 작업은 installer 영역이 켠다(아래 AREA_ONLY).
+  // src/core/app-link.ts는 앱 여는 주소의 스킴이라 deep_link.rs 시험이 읽는다(scope.test.mjs (G))
   // 플러그인 소스 nsis-cui/는 tauri-clippy 작업의 nsis-plugin gate가 읽으므로 app 영역에 남긴다. 그 테스트가 템플릿 installer.nsi·
   // installer-ui.nsh를 읽어 표가 같은지 보므로 두 파일도 app 영역을 켠다(scope.test.mjs (G))
   // site/(웹 문서·정책 마크다운 원천, ADR-0039)는 Worker 생성기만 읽는다

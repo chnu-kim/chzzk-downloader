@@ -28,6 +28,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use url::Url;
 
+use crate::dto::{JobDto, JobStatus};
 use crate::library::{Library, LibraryRecord};
 use crate::manager::{ClientFn, output_key};
 use crate::ownership::OwnershipGate;
@@ -58,6 +59,10 @@ const LIVE_SAVE_DELAYS: [Duration; 4] = [
 /// 남아 그런 호출이 쌓이지 않는다
 const MAX_FRAMES: usize = 2;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(15);
+/// 장면을 얻지 못하면 잠깐 뒤 한 번 더 해 본다 **[잠정]**. OS는 다른 파일이 오래 걸리는 동안 멀쩡한 파일도 실패할 수 있다
+const FRAME_AGAIN: Duration = Duration::from_secs(1);
+/// 그래도 얻지 못한 파일은 이만큼 쉬고 다시 본다 **[잠정]**
+const FRAME_RETRY: Duration = Duration::from_secs(10 * 60);
 /// 장면을 만들 자리를 기다리는 시간
 const FRAME_QUEUE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAIN_LABEL: &str = "main";
@@ -189,16 +194,17 @@ impl SavedThumbs {
         if let Some(a) = ThumbKey::of_record(r).and_then(|k| self.address(&k)) {
             return Some(a);
         }
-        if !self.frames || r.replaced || r.audio_only {
-            return None;
-        }
-        let mark = hex(&format!("{}|{:?}", output_key(&r.output), r.bytes), 4);
-        Some(format!(
-            "{}{}?v={mark}",
-            self.base,
-            ThumbKey::File(r.id).path()
-        ))
+        self.frames.then(|| frame_address(&self.base, r))?
     }
+}
+
+/// 받은 기록의 장면 주소. 장면이 있을 수 없는 기록이면 `None`이다.
+fn frame_address(base: &str, r: &LibraryRecord) -> Option<String> {
+    if r.replaced || r.audio_only {
+        return None;
+    }
+    let mark = hex(&format!("{}|{:?}", output_key(&r.output), r.bytes), 4);
+    Some(format!("{base}{}?v={mark}", ThumbKey::File(r.id).path()))
 }
 
 fn write_image(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -321,8 +327,8 @@ struct Inner {
     /// 이 OS가 파일의 장면을 만들 수 있으면 있다
     frame: OnceLock<FrameFn>,
     frames: Arc<Semaphore>,
-    /// 장면을 얻지 못한 파일. 화면에 들어올 때마다 큰 파일을 다시 읽지 않게 앱을 켜 둔 동안 기억한다
-    no_frame: Mutex<HashSet<PathBuf>>,
+    /// 장면을 얻지 못한 파일과 다시 볼 때. 화면에 들어올 때마다 큰 파일을 다시 읽지 않는다
+    no_frame: Mutex<HashMap<PathBuf, Instant>>,
     fetches: Semaphore,
     endpoints: Mutex<Endpoints>,
 }
@@ -444,6 +450,20 @@ impl ThumbService {
         }
     }
 
+    /// 작업에 보일 그림의 주소. 다 받은 작업에 치지직의 그림이 없으면 내 파일처럼 그 파일의 장면이다. `address`처럼 메모리만 본다.
+    pub fn of_job(&self, job: &JobDto) -> Option<String> {
+        if let Some(a) = ThumbKey::of_job(&job.content, job.live_id).and_then(|k| self.address(&k))
+        {
+            return Some(a);
+        }
+        if job.status != JobStatus::Completed || self.inner.frame.get().is_none() {
+            return None;
+        }
+        let finished_at = job.finished_at.unwrap_or(job.created_at);
+        let r = (self.inner.library.as_ref()?).of_completion(job.id.0, finished_at)?;
+        frame_address(&self.endpoints().base, &r)
+    }
+
     /// 방송 그림을 남긴 뒤 부를 것을 정한다. 한 번만 정할 수 있다.
     pub fn set_live_saved(&self, f: LiveSavedFn) {
         let _ = self.inner.live_saved.set(f);
@@ -466,37 +486,29 @@ impl ThumbService {
             return Some(t);
         }
         let make = self.inner.frame.get()?.clone();
-        if self.no_frame().contains(&record.output) {
+        let output = record.output.clone();
+        if self
+            .no_frame()
+            .get(&output)
+            .is_some_and(|at| Instant::now() < *at)
+        {
             return None;
         }
-        let output = record.output.clone();
-        let permits = self.inner.frames.clone();
-        // 앞선 장면을 기다린 시간은 이 파일의 제한 시간에 넣지 않는다. 드라이브가 멈춰 자리가 안 나면 그만둔다
-        let permit = tokio::time::timeout(FRAME_QUEUE_TIMEOUT, permits.acquire_owned())
-            .await
-            .ok()?
-            .ok()?;
-        let made = tokio::time::timeout(FRAME_TIMEOUT, async move {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            std::thread::Builder::new()
-                .name("library-frame".into())
-                .spawn(move || {
-                    let _permit = permit;
-                    let _ = tx.send(make(&record.output));
-                })
-                .ok()?;
-            rx.await.ok()?
-        });
-        // 시간을 넘긴 것은 적지 않는다: 드라이브가 늦게 깨어난 것일 수 있다
-        let made = made.await.ok()?;
-        let Some(t) = made.and_then(Thumbnail::sniff) else {
+        let mut made = self.make_frame(&make, &output).await?;
+        if made.is_none() {
             // 없는 파일은 나중에 돌아올 수 있다
             let there = output.clone();
-            if blocking(move || there.is_file()).await == Some(true) {
-                self.no_frame().insert(output);
+            if blocking(move || there.is_file()).await != Some(true) {
+                return None;
             }
+            tokio::time::sleep(FRAME_AGAIN).await;
+            made = self.make_frame(&make, &output).await?;
+        }
+        let Some(t) = made else {
+            self.no_frame().insert(output, Instant::now() + FRAME_RETRY);
             return None;
         };
+        self.no_frame().remove(&output);
         self.store_kept(&key, t.data.clone()).await;
         // 만드는 사이 기록을 지웠으면 되돌린다
         if self
@@ -510,7 +522,31 @@ impl ThumbService {
         Some(t)
     }
 
-    fn no_frame(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+    /// 장면을 한 번 만들어 본다. 바깥의 `None`은 시간 안에 끝나지 않은 것이다: 드라이브가 늦게 깨어난 것일 수 있어 얻지 못한
+    /// 파일로 적지 않는다.
+    async fn make_frame(&self, make: &FrameFn, output: &Path) -> Option<Option<Thumbnail>> {
+        let (make, output) = (make.clone(), output.to_path_buf());
+        let permits = self.inner.frames.clone();
+        // 앞선 장면을 기다린 시간은 이 파일의 제한 시간에 넣지 않는다. 드라이브가 멈춰 자리가 안 나면 그만둔다
+        let permit = tokio::time::timeout(FRAME_QUEUE_TIMEOUT, permits.acquire_owned())
+            .await
+            .ok()?
+            .ok()?;
+        let made = tokio::time::timeout(FRAME_TIMEOUT, async move {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            std::thread::Builder::new()
+                .name("library-frame".into())
+                .spawn(move || {
+                    let _permit = permit;
+                    let _ = tx.send(make(&output));
+                })
+                .ok()?;
+            rx.await.ok()?
+        });
+        Some(made.await.ok()?.and_then(Thumbnail::sniff))
+    }
+
+    fn no_frame(&self) -> MutexGuard<'_, HashMap<PathBuf, Instant>> {
         self.inner
             .no_frame
             .lock()

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use chzzk_core::fsutil::native_separators;
-use windows::Win32::Foundation::{HGLOBAL, SIZE};
+use windows::Win32::Foundation::{E_FAIL, HGLOBAL, SIZE};
 use windows::Win32::Graphics::Gdi::{DeleteObject, HPALETTE};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, IWICImagingFactory, WICBitmapEncoderNoCache,
@@ -26,13 +26,34 @@ const BOX: SIZE = SIZE { cx: 480, cy: 480 };
 pub fn frame(path: &Path) -> Option<Vec<u8>> {
     // SAFETY: 이 스레드에서만 쓰고, 성공했을 때만 짝을 맞춰 푼다
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-    let r = jpeg(path);
+    let r = scene(path);
     if com.is_ok() {
         // SAFETY: 위 CoInitializeEx가 성공했다
         unsafe { CoUninitialize() };
     }
     r.inspect_err(|e| tracing::debug!(error = %e, "파일의 장면을 얻지 못했다"))
         .ok()
+}
+
+/// 상자가 흩어진 긴 녹화는 셸이 몇 초 만에 포기하고, 그동안 다른 파일의 그림까지 막는다(app.md 구현 중 변경 1014). 그런
+/// 파일은 장면 하나만 담은 작은 mp4를 대신 준다. 그 밖의 파일은 그대로 주고, 안 되면 작은 mp4로 한 번 더 한다.
+fn scene(path: &Path) -> Result<Vec<u8>> {
+    if !chzzk_core::is_scattered(path).unwrap_or(false) {
+        let whole = jpeg(path);
+        if whole.is_ok() {
+            return whole;
+        }
+    }
+    let io = |e: std::io::Error| windows::core::Error::new(E_FAIL, e.to_string());
+    let small = chzzk_core::still(path).map_err(io)?;
+    // 셸은 경로로만 받는다. 이 값이 사라질 때 파일도 지운다
+    let mut file = tempfile::Builder::new()
+        .prefix("chzzk-frame-")
+        .suffix(".mp4")
+        .tempfile()
+        .map_err(io)?;
+    std::io::Write::write_all(&mut file, &small).map_err(io)?;
+    jpeg(&file.into_temp_path())
 }
 
 fn jpeg(path: &Path) -> Result<Vec<u8>> {

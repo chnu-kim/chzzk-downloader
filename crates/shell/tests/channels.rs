@@ -782,9 +782,9 @@ async fn a_record_without_a_picture_shows_a_frame_of_its_file() {
     assert_eq!(e.kept(), 0);
 }
 
-/// 장면을 뽑지 못하는 파일은 한 번만 읽는다. 없던 파일은 돌아오면 다시 본다.
+/// 장면을 뽑지 못하는 파일은 잠깐 뒤 한 번만 더 읽고 쉰다. 없던 파일은 돌아오면 다시 본다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_file_without_a_frame_is_read_once() {
+async fn a_file_without_a_frame_is_read_twice_then_left() {
     let e = Env::new().await;
     e.save_session(false);
     let data = e.root().join("data");
@@ -806,13 +806,82 @@ async fn a_file_without_a_frame_is_read_once() {
             None
         })
     });
-    for (there, want) in [(false, 1), (false, 2), (true, 3), (true, 3)] {
+    for (there, want) in [(false, 1), (false, 2), (true, 4), (true, 4)] {
         if there {
             std::fs::write(&output, b"x").unwrap();
         }
         assert_eq!(get(&app, "thumb://localhost/f/1").await.status(), 404);
         assert_eq!(*asked.lock().unwrap(), want);
     }
+}
+
+/// OS가 한 번 실패한 파일도 같은 요청 안에서 장면이 나온다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_frame_that_fails_once_is_made_again() {
+    let e = Env::new().await;
+    e.save_session(false);
+    let data = e.root().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let output = e.root().join("a.mp4");
+    std::fs::write(&output, b"x").unwrap();
+    let record = serde_json::json!({
+        "id": 1, "jobId": 0, "content": { "kind": "clip", "clipId": "ClipTest01" }, "channelId": null,
+        "channelName": "채널", "title": "제목", "playbackKind": "progressive", "qualityLabel": "720p",
+        "audioOnly": false, "bytes": 1, "finishedAt": 1, "origin": "downloaded", "output": output,
+    });
+    let file = serde_json::json!({ "v": 2, "nextId": 2, "records": [record] });
+    std::fs::write(data.join("library.json"), file.to_string()).unwrap();
+    let app = e.open();
+    let asked = Arc::new(Mutex::new(0));
+    app.thumbs.set_frame({
+        let asked = Arc::clone(&asked);
+        Arc::new(move |_| {
+            let mut n = asked.lock().unwrap();
+            *n += 1;
+            (*n > 1).then(|| fixture("testdata/synthetic/thumb.jpg"))
+        })
+    });
+    assert_eq!(get(&app, "thumb://localhost/f/1").await.status(), 200);
+    assert_eq!(*asked.lock().unwrap(), 2);
+    assert_eq!(e.kept(), 1);
+}
+
+/// 치지직의 그림이 없는 작업은 다 받은 뒤 내 파일과 같은 장면을 보인다. 받기 전과 장면을 만들 수 없는 OS에서는 없다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_finished_job_without_a_picture_shows_a_frame() {
+    const NO: u64 = 9000002;
+    let (e, app) = Env::signed_in().await;
+    mount_vod(&e, NO).await;
+    let video = ContentRef::Video { video_no: NO };
+    app.resolve(&chzzk_core::url::public_page_url(&video))
+        .await
+        .unwrap();
+    app.enqueue(enqueue_body(
+        video,
+        PlaybackKind::Progressive,
+        "PD_720P_TEST",
+    ))
+    .await
+    .unwrap();
+    until("받은 영상의 그림이 남는다", || e.kept() == 1).await;
+    app.manager.flush();
+    drop(app);
+    // 그림을 남기지 못한 것과 같은 상태
+    std::fs::remove_dir_all(e.root().join("data/thumbs")).unwrap();
+
+    let app = e.open();
+    assert_eq!(app.manager.list()[0].thumb, None);
+    app.thumbs
+        .set_frame(Arc::new(|_| Some(fixture("testdata/synthetic/thumb.jpg"))));
+    let job = app.manager.list().remove(0);
+    let shown = job.thumb.clone().expect("파일의 장면");
+    assert_eq!(app.list_library().unwrap()[0].thumb.as_ref(), Some(&shown));
+    assert_eq!(get(&app, &shown).await.status(), 200);
+    let waiting = chzzk_shell::dto::JobDto {
+        status: chzzk_shell::dto::JobStatus::Queued,
+        ..job
+    };
+    assert_eq!(app.thumbs.of_job(&waiting), None);
 }
 
 /// 조회 결과와 작업에 그림 주소가 실린다: 추가할 때도, 다 받은 뒤에도, 앱을 다시 켜 남긴 그림만 있을 때도.

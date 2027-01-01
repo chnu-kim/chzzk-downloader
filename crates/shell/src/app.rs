@@ -345,7 +345,7 @@ impl App {
         });
         manager.set_job_thumb({
             let thumbs = thumbs.clone();
-            Arc::new(move |content, live_id| thumbs.address(&ThumbKey::of_job(content, live_id)?))
+            Arc::new(move |job| thumbs.of_job(job))
         });
         thumbs.set_live_saved(Box::new(manager.live_thumb_saved()));
         let channels = ChannelService::new(

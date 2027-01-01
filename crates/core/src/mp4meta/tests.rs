@@ -1432,3 +1432,95 @@ fn first_udta_wins_and_the_limit_is_inclusive() {
     let edge = put(b"moov", &put(b"udta", &free));
     assert_eq!(read(&edge).unwrap(), Some(ReadTags::default()));
 }
+
+// ---------------------------------------------------------------------------------------------
+// 장면 하나
+
+const PD_RANGE: &[u8] = include_bytes!("../../../../testdata/vod/pd_range.mp4");
+const PD_RANGE_V1: &[u8] = include_bytes!("../../../../testdata/vod/pd_range_v1.mp4");
+
+fn saved(b: &[u8]) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.mp4");
+    std::fs::write(&path, b).unwrap();
+    (dir, path)
+}
+
+/// `moov`를 `n`개의 빈 상자 뒤, 파일 끝으로 옮긴다. 데이터 위치가 그대로이게 `moov` 자리는 `free`로 남긴다.
+fn scattered(src: &[u8], n: usize) -> Vec<u8> {
+    let at = be32(src) as usize;
+    let moov = src[at..at + be32(&src[at..]) as usize].to_vec();
+    let mut b = src.to_vec();
+    b[at + 4..at + 8].copy_from_slice(b"free");
+    for _ in 0..n {
+        b.extend_from_slice(b"\0\0\0\x0cfree\0\0\0\0");
+    }
+    b.extend_from_slice(&moov);
+    b
+}
+
+/// 결과는 원본의 키프레임 하나를 그대로 담은 일반 mp4다. `moov`가 앞에 있든 수많은 상자 뒤에 있든 같다.
+#[test]
+fn still_holds_one_keyframe_of_the_source() {
+    for src in [PD_RANGE, PD_RANGE_V1] {
+        let tracks = mp4::read_tracks(src);
+        let video = tracks.iter().find(|t| t.handler == "vide").unwrap();
+        let mut all = Vec::new();
+        for (n, far) in [(0, false), (200, true)] {
+            let (_dir, path) = saved(&if far { scattered(src, n) } else { src.to_vec() });
+            assert_eq!(is_scattered(&path).unwrap(), far);
+            let out = still(&path).unwrap();
+            let kinds: Vec<_> = mp4::top_boxes(&out).into_iter().map(|t| t.0).collect();
+            assert_eq!(kinds, ["ftyp", "moov", "mdat"]);
+            let got = mp4::read_tracks(&out);
+            assert_eq!(got.len(), 1);
+            assert_eq!((got[0].handler.as_str(), got[0].samples.len()), ("vide", 1));
+            assert!(got[0].samples[0].sync);
+            // 12초의 1/10(1.2초) 이전의 마지막 키프레임은 첫 장면이다
+            let bytes = |b: &[u8], s: &mp4::Sample| b[s.off as usize..][..s.size as usize].to_vec();
+            assert_eq!(
+                bytes(&out, &got[0].samples[0]),
+                bytes(src, &video.samples[0])
+            );
+            all.push(out);
+        }
+        assert_eq!(all[0], all[1]);
+    }
+}
+
+/// 맨 앞이 아니라 1/10 지점 이전의 마지막 키프레임을 고른다.
+#[test]
+fn still_skips_the_opening() {
+    let mut src = PD_RANGE.to_vec();
+    let stss = src.windows(4).position(|w| w == b"stss").unwrap();
+    // 둘째 키프레임을 두 번째 샘플로 당긴다: 종류 4 + version·flags 4 + 개수 4 + 첫 항목 4 뒤
+    src[stss + 16..stss + 20].copy_from_slice(&2u32.to_be_bytes());
+    let tracks = mp4::read_tracks(&src);
+    let want = tracks.iter().find(|t| t.handler == "vide").unwrap().samples[1];
+    let (_dir, path) = saved(&src);
+    let out = still(&path).unwrap();
+    let got = mp4::read_tracks(&out)[0].samples[0];
+    assert_eq!(got.size, want.size);
+    assert_eq!(
+        out[got.off as usize..][..got.size as usize],
+        src[want.off as usize..][..want.size as usize]
+    );
+}
+
+/// 조각 구조, 소리만 있는 파일, 잘린 파일, mp4가 아닌 것에서는 장면을 만들지 않는다.
+#[test]
+fn still_rejects_what_it_cannot_read() {
+    let audio = include_bytes!("../../../../testdata/vod/audio_cmaf_flat.m4a");
+    let fragmented = include_bytes!("../../../../testdata/vod/audio_cmaf.m4a");
+    for b in [
+        audio.as_slice(),
+        fragmented,
+        &PD_RANGE[..200],
+        b"<html>not a video</html>",
+        b"",
+    ] {
+        let (_dir, path) = saved(b);
+        let e = still(&path).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+    }
+}

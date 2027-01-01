@@ -27,10 +27,14 @@ use crate::model::TimeRange;
 /// 트랙 하나의 샘플 수 상한. 색인 크기 상한 안에서는 나올 수 없는 수이고, 고정 크기 표가 거짓 개수로 오래 돌지 않게 막는다.
 const MAX_SAMPLES: u32 = 1 << 26;
 const NS: i128 = 1_000_000_000;
+/// 장면을 고르는 자리(길이의 몇 분의 1). 방송은 대기 화면으로 시작하는 일이 많아 맨 앞을 피한다 **[잠정]**
+const STILL_AT: u64 = 10;
+/// 장면 하나의 바이트 상한. 1080p60 키프레임은 1 MB 안팎이다
+const MAX_STILL: u32 = 32 << 20;
 
 /// 자르지 못한 까닭.
 #[derive(Debug)]
-pub(super) enum CutError {
+pub(crate) enum CutError {
     /// 자를 수 없는 파일 구조
     Source(String),
     /// 구간이 영상 밖이다
@@ -48,11 +52,11 @@ impl From<Fail> for CutError {
 
 /// 자르기 계획.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Cut {
+pub(crate) struct Cut {
     /// 결과 파일의 앞부분(`ftyp` + 새 `moov` + `mdat` 헤더)
-    pub(super) head: Vec<u8>,
+    pub(crate) head: Vec<u8>,
     /// 원본에서 그대로 옮길 바이트 범위
-    pub(super) data: Range<u64>,
+    pub(crate) data: Range<u64>,
 }
 
 impl Cut {
@@ -631,7 +635,17 @@ pub(super) fn plan(
     let ftyp = index[ftyp].to_vec();
     drop(cs);
     drop(index);
+    assemble(ftyp, &mvhd, movie_dur, out, span)
+}
 
+/// 새 머리를 쓴다. `out`의 chunk 위치는 원본 기준이고, 결과에서는 `span`이 `mdat` 본문으로 이어진다.
+fn assemble(
+    ftyp: Vec<u8>,
+    mvhd: &[u8],
+    movie_dur: u64,
+    mut out: Vec<(InitTrack, Tables, Timing)>,
+    span: Range<u64>,
+) -> Result<Cut, CutError> {
     let data_len = span.end - span.start;
     let mdat_hdr: u64 = if data_len + 8 > u64::from(u32::MAX) {
         16
@@ -650,7 +664,7 @@ pub(super) fn plan(
         }
         base = head_len;
         let list: Vec<_> = out.iter().map(|(i, t, tm)| (i, t, *tm)).collect();
-        let moov = write_moov(&mvhd, movie_dur, &list, None)?;
+        let moov = write_moov(mvhd, movie_dur, &list, None)?;
         if moov.len() as u64 == moov_len {
             break moov;
         }
@@ -669,6 +683,68 @@ pub(super) fn plan(
         head[at..at + 4].copy_from_slice(&((data_len + 8) as u32).to_be_bytes());
     }
     Ok(Cut { head, data: span })
+}
+
+/// 장면 하나(첫 영상 트랙의 키프레임 하나)만 담는 계획. 소리와 다른 트랙은 보지 않는다.
+///
+/// `ftyp`은 상자 전체, `moov`는 본문이다. `moov`가 파일 어디에 있어도 된다. 장면은 길이의 `1/STILL_AT` 지점 이전의 가장
+/// 가까운 키프레임이다.
+pub(crate) fn plan_still(ftyp: Vec<u8>, moov: &[u8], src_len: u64) -> Result<Cut, CutError> {
+    let cs = children(moov)?;
+    if find(&cs, b"mvex").is_some() {
+        return Err(CutError::Source("조각 mp4다".into()));
+    }
+    let mvhd = need(&cs, b"mvhd", "moov")?;
+    let movie_ts = timescale_of(mvhd.body)?;
+    if movie_ts == 0 {
+        return Err(CutError::Source("mvhd timescale이 0이다".into()));
+    }
+    let mut video = None;
+    for trak in cs.iter().filter(|c| &c.kind == b"trak") {
+        // hdlr 상자: 헤더 8 + version·flags 4 + pre_defined 4 뒤가 종류다
+        if parse_trak(trak.body)?.0.hdlr.get(16..20) == Some(b"vide") {
+            video = Some(parse_track(trak.body, movie_ts)?);
+            break;
+        }
+    }
+    let t = video.ok_or_else(|| CutError::Source("영상 트랙이 없다".into()))?;
+    let total: u64 = t
+        .stts
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|e| u64::from(be32(e)).saturating_mul(u64::from(be32(&e[4..]))))
+        .fold(0, u64::saturating_add);
+    let (mut dts, mut key) = (0u64, None);
+    t.walk(|s| {
+        if s.sync && s.size > 0 && (key.is_none() || dts <= total / STILL_AT) {
+            key = Some((s.index, s.size, s.cts));
+        }
+        dts = dts.saturating_add(u64::from(s.dur));
+        Ok(())
+    })?;
+    let (index, size, cts) = key.ok_or_else(|| CutError::Source("키프레임이 없다".into()))?;
+    if size > MAX_STILL {
+        return Err(CutError::Source("키프레임이 너무 크다".into()));
+    }
+    let mut span = Range {
+        start: u64::MAX,
+        end: 0,
+    };
+    let tab = build_tables(&t, index, index, &(0..src_len), &mut span)?;
+    let shift = (-tab.min_cts).max(0);
+    let media_time = u64::try_from(cts + shift)
+        .map_err(|_| CutError::Source("시작 위치를 정할 수 없다".into()))?;
+    // 한 장면의 길이는 보는 쪽에 뜻이 없다. 0이 아니기만 하면 된다
+    let tm = Timing {
+        delay: 0,
+        seg: (tab.dts.saturating_mul(u64::from(movie_ts)) / u64::from(t.it.timescale.max(1)))
+            .max(1),
+        media_time,
+        shift,
+    };
+    let seg = tm.seg;
+    assemble(ftyp, mvhd.full, seg, vec![(t.it, tab, tm)], span)
 }
 
 #[cfg(test)]

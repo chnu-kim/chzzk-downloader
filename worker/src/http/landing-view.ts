@@ -13,6 +13,7 @@ import { artifactFile, detectedOs, LANDING_FILES, type LandingFile, type Landing
 import type { Notice } from "../core/notice";
 import { COPY } from "./copy";
 import { formatDate } from "./format";
+import { CHANGES_SLUG, docOf } from "./docs-view";
 import type { DownloadRow, Downloads, Release } from "./landing";
 import { htmlPage } from "./layout";
 import { legalChangeNotice, pendingLegal } from "./legal-change";
@@ -72,7 +73,12 @@ function shownFor(d: Ok, os: Os | null): Shown | null {
   return d.mac.kind === "ok" ? { line: "mac", version: d.mac.version, pubDate: d.mac.pubDate } : null;
 }
 
-const latestOf = (s: Shown): SafeHtml => html`<p class="meta num">${COPY.latestLine(s.version, dateOf(s.pubDate))}</p>`;
+const latestOf = (s: Shown, more: SafeHtml | "" = ""): SafeHtml => html`<p class="meta num">${COPY.latestLine(s.version, dateOf(s.pubDate))}${more}</p>`;
+/** 최신 버전 줄 끝의 릴리스 노트 링크. 글자는 그 장의 제목이다 */
+const changesLink = (): SafeHtml | "" => {
+  const page = docOf(CHANGES_SLUG);
+  return page === undefined ? "" : html` · <a href="/docs/${page.slug}">${page.title}</a>`;
+};
 
 /** 파일 이름의 끊는 자리: ‘_’·‘-’·‘.’ 뒤에만 줄을 바꿀 수 있다(글자 중간에서 끊겨 확장자가 갈라지지 않게) */
 function fileName(name: string): SafeHtml {
@@ -240,7 +246,7 @@ export function renderDownload(config: Config, m: DownloadModel): Response {
     const main = os === null ? undefined : d.rows.find((r) => r.id === PRIMARY_ARTIFACT[os]);
     const shown = shownFor(d, os);
     const button = os === null || main === undefined || shown === null ? "" : html`<div class="hero-actions"><a class="btn btn-primary btn-xl" href="${releaseHref(shown.line, shown.version, main.file)}" rel="${RELEASE_REL}">${COPY.getFor(OS_NAME[os])}</a></div>`;
-    const version = shown === null ? notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable }) : latestOf(shown);
+    const version = shown === null ? notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable }) : latestOf(shown, changesLink());
     // 이 컴퓨터의 나머지 파일(MSI·deb)은 단추 아래 한 줄에 둔다. 큰 단추와 같은 파일은 되풀이하지 않는다
     const others = os === null || shown === null ? [] : fileLinks({ ...d, rows: d.rows.filter((r) => r.id !== PRIMARY_ARTIFACT[os]) }, os, shown);
     const mine = os === null ? "" : html`<p class="meta">${needLine(os)} · ${howLink(os)}${others.map((a) => html` · ${a}`)}</p>`;

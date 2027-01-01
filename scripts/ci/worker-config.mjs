@@ -312,7 +312,7 @@ function mdBlockErrors(blk, at) {
     case 'h3':
       return keysAre(blk, ['t', 'id', 'text']) && MD_ID.test(blk.id) && isStr(blk.text) ? [] : [`${at}: 제목 블록 모양이 아니다`];
     case 'p':
-      // meta: 버전별 바뀐 점의 날짜 줄(ADR-0815). true만 받는다
+      // meta: 릴리스 노트의 날짜 줄(ADR-0815). true만 받는다
       return keysAre(blk, ['t', 'c']) || (keysAre(blk, ['t', 'c', 'meta']) && blk.meta === true) ? mdInlineErrors(blk.c, at) : [`${at}: 문단 블록 모양이 아니다`];
     case 'pre':
       return keysAre(blk, ['t', 'text']) && isStr(blk.text) ? [] : [`${at}: 코드 블록 모양이 아니다`];

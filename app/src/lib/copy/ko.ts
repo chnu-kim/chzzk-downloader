@@ -490,7 +490,7 @@ const base = {
 
   'settings.about.title': '정보',
   'settings.about.version': '버전 {app}',
-  'settings.about.changes': '버전별 바뀐 점',
+  'settings.about.changes': '릴리스 노트',
   'settings.about.licenses': '오픈소스 라이선스',
   'settings.about.openLogs': '로그 폴더 열기',
   'settings.about.checkUpdate': '업데이트 확인',

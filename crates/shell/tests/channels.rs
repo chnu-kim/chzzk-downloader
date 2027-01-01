@@ -782,6 +782,39 @@ async fn a_record_without_a_picture_shows_a_frame_of_its_file() {
     assert_eq!(e.kept(), 0);
 }
 
+/// 장면을 뽑지 못하는 파일은 한 번만 읽는다. 없던 파일은 돌아오면 다시 본다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_without_a_frame_is_read_once() {
+    let e = Env::new().await;
+    e.save_session(false);
+    let data = e.root().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let output = e.root().join("a.mp4");
+    let record = serde_json::json!({
+        "id": 1, "jobId": 0, "content": { "kind": "clip", "clipId": "ClipTest01" }, "channelId": null,
+        "channelName": "채널", "title": "제목", "playbackKind": "progressive", "qualityLabel": "720p",
+        "audioOnly": false, "bytes": 1, "finishedAt": 1, "origin": "downloaded", "output": output,
+    });
+    let file = serde_json::json!({ "v": 2, "nextId": 2, "records": [record] });
+    std::fs::write(data.join("library.json"), file.to_string()).unwrap();
+    let app = e.open();
+    let asked = Arc::new(Mutex::new(0));
+    app.thumbs.set_frame({
+        let asked = Arc::clone(&asked);
+        Arc::new(move |_| {
+            *asked.lock().unwrap() += 1;
+            None
+        })
+    });
+    for (there, want) in [(false, 1), (false, 2), (true, 3), (true, 3)] {
+        if there {
+            std::fs::write(&output, b"x").unwrap();
+        }
+        assert_eq!(get(&app, "thumb://localhost/f/1").await.status(), 404);
+        assert_eq!(*asked.lock().unwrap(), want);
+    }
+}
+
 /// 조회 결과와 작업에 그림 주소가 실린다: 추가할 때도, 다 받은 뒤에도, 앱을 다시 켜 남긴 그림만 있을 때도.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lookups_and_jobs_carry_their_picture() {

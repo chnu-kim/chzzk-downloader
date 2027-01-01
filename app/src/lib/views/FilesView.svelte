@@ -1,6 +1,7 @@
 <script lang="ts">
   // 내 파일(app.md 구현 중 변경 990). 열과 좌우 패딩은 App의 PageContainer가 갖는다.
   import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import FileList from '../components/files/FileList.svelte';
   import Button from '../components/ui/Button.svelte';
   import EmptyState from '../components/ui/EmptyState.svelte';
@@ -46,6 +47,7 @@
   let headingEl: HTMLElement | null = $state(null);
   const entry = () => (searchEl?.isConnected ? searchEl : headingEl);
 
+  const picked = new SvelteSet<number>();
   const records = $derived(library.records);
   const index = $derived(channelIndex(records ?? []));
   const now = $derived(wallOf(Math.floor(clock.now / 1000), localOffsetMin()));
@@ -162,7 +164,7 @@
       </div>
     </div>
     {#if shown.length > 0}
-      <FileList records={shown} grouped={files.sort === 'finished'} {now} listKey={JSON.stringify([files.query, files.channel, files.kind, files.sort])} fallback={entry} />
+      <FileList records={shown} grouped={files.sort === 'finished'} {now} listKey={JSON.stringify([files.query, files.channel, files.kind, files.sort])} {picked} fallback={entry} />
     {:else}
       <div class="none file-none">
         <h2>{t('files.empty.title')}</h2>

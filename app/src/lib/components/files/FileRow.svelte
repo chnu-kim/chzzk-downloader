@@ -13,6 +13,7 @@
   import { revealLabel } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
   import Button from '../ui/Button.svelte';
+  import Checkbox from '../ui/Checkbox.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import Menu from '../ui/Menu.svelte';
@@ -35,10 +36,12 @@
     ondragout: DragOut;
     /** 기록만 지운다. 파일은 둔다 */
     onforget: () => void;
+    picked: boolean;
+    onpick: (on: boolean) => void;
     /** 초점이 있던 단추가 상태가 바뀌어 없어졌다 */
     onlost: () => void;
   }
-  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, onforget, onlost }: Props = $props();
+  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, onforget, picked, onpick, onlost }: Props = $props();
 
   const uid = $props.id();
   const title = $derived(titleOf(record));
@@ -63,7 +66,8 @@
   });
 </script>
 
-<li class="file" data-file={record.id} bind:this={row} {@attach see} {@attach drag}>
+<li class={['file', picked && 'picked']} data-file={record.id} bind:this={row} {@attach see} {@attach drag}>
+  <span class="file-check"><Checkbox variant="bare" label={title} value={picked} onchange={onpick} /></span>
   <div class="file-thumb"><Thumb src={record.thumb} kind={kindOf(record) === 'recording' ? 'video' : 'image'} /></div>
   <div class="text">
     <p class="title ellipsis" id="{uid}-title" {@attach clipTitle}>{title}</p>

@@ -198,6 +198,29 @@ test('파일이 있는 줄도 [⋯]에서 기록을 지우고 되돌린다', asy
   await expect(row(app, 4)).toBeVisible();
 });
 
+test('여러 줄을 골라 한꺼번에 지우고 되돌린다. 거르기로 가려진 줄은 지우지 않는다', async ({ app }) => {
+  await open(app, { library: FEW });
+  const { page } = app;
+  const all = page.getByRole('checkbox', { name: t('list.selectAll') });
+  const remove = page.getByRole('button', { name: t('action.remove') });
+  const total = await rows(app).count();
+  await expect(remove).toHaveCount(0);
+  await all.click();
+  await expect(page.getByText(t('list.selected', { n: String(total) }))).toBeVisible();
+  await search(app).fill('금요일');
+  await expect(rows(app)).toHaveCount(1);
+  await expect(page.getByText(t('list.selected', { n: '1' }))).toBeVisible();
+  await remove.click();
+  await expect.poll(() => app.args('remove_library_record')).toEqual([{ id: 4, stage: 'hold' }]);
+  await search(app).fill('');
+  await expect(rows(app)).toHaveCount(total - 1);
+  await remove.click();
+  await expect(rows(app)).toHaveCount(0);
+  await page.getByRole('button', { name: t('action.undo') }).click();
+  await expect(rows(app)).toHaveCount(total);
+  await expect(remove).toHaveCount(0);
+});
+
 test('없어진 파일의 [다시 다운로드]는 다운로드 창으로 이어지고, 닫으면 그 줄로 돌아온다', async ({ app }) => {
   const url = 'https://chzzk.naver.com/video/5002';
   await open(app, { library: FEW, libraryFiles: { 2: 'missing' }, resolve: { [url]: resolved({ url, content: { kind: 'video', videoNo: 5002 } }) } });
@@ -327,6 +350,10 @@ test('키보드만으로 찾고, 파일 창을 열고, 닫고, 홈으로 간다'
   for (const name of ['common.channel', 'common.kind', 'common.sort'] as const) {
     await kb.press('Tab');
     await expect(app.page.getByRole('combobox', { name: t(name) })).toBeFocused();
+  }
+  for (const name of [t('list.selectAll'), '산책하며 이야기하기']) {
+    await kb.press('Tab');
+    await expect(app.page.getByRole('checkbox', { name })).toBeFocused();
   }
   await kb.press('Tab');
   await expect(lost(app, 2)).toBeFocused();

@@ -191,26 +191,44 @@ export class LibraryStore {
    * 기록 지우기(파일은 둔다). 셸이 먼저 목록에서 빼고(`hold`), [되돌리기] 토스트가 닫히면 실제로 지운다(`commit`).
    * 앱이 그사이 꺼져도 셸이 지운다. `hold`를 거부하면(기록을 쓸 수 없음) 오류를 던진다: 부른 자리에서 알린다
    */
-  async forget(rec: LibraryRecordDto): Promise<void> {
-    await api.removeLibraryRecord(rec.id, 'hold');
-    this.records = this.records?.filter((r) => r.id !== rec.id) ?? null;
-    toasts.push(t('toast.removed', { title: clipGraphemes(rec.title, NOTIFY_TITLE_MAX_GRAPHEMES) }), 'success', {
+  async forget(...recs: readonly LibraryRecordDto[]): Promise<void> {
+    const held: LibraryRecordDto[] = [];
+    try {
+      for (const rec of recs) {
+        await api.removeLibraryRecord(rec.id, 'hold');
+        held.push(rec);
+      }
+    } finally {
+      // 도중에 거부돼도 이미 뺀 것은 되돌릴 수 있어야 한다
+      if (held.length > 0) this.#removed(held);
+    }
+  }
+
+  #removed(recs: readonly LibraryRecordDto[]) {
+    const ids = recs.map((r) => r.id);
+    const gone = new Set(ids);
+    this.records = this.records?.filter((r) => !gone.has(r.id)) ?? null;
+    const text = recs.length === 1 ? t('toast.removed', { title: clipGraphemes(recs[0].title, NOTIFY_TITLE_MAX_GRAPHEMES) }) : removedManyText(recs.length);
+    toasts.push(text, 'success', {
       undo: true,
-      merge: { key: 'library.forget', count: 1, message: removedManyText },
-      action: { label: t('action.undo'), run: () => void this.#settle(rec.id, 'undo') },
+      merge: { key: 'library.forget', count: recs.length, message: removedManyText },
+      action: { label: t('action.undo'), run: () => void this.#settle(ids, 'undo') },
       // 종료 전 비움(CloseGuard)이 기다리게 Promise를 돌려준다
-      onclose: (reason) => (reason === 'action' ? undefined : this.#settle(rec.id, 'commit')),
+      onclose: (reason) => (reason === 'action' ? undefined : this.#settle(ids, 'commit')),
     });
   }
 
-  async #settle(id: number, stage: 'undo' | 'commit') {
-    try {
-      await api.removeLibraryRecord(id, stage);
-      if (stage === 'undo') await this.reload();
-    } catch (e) {
-      toasts.push(fileErrorCopy(e).title, 'danger');
-      await this.reload();
+  async #settle(ids: readonly number[], stage: 'undo' | 'commit') {
+    let failed: unknown;
+    for (const id of ids) {
+      try {
+        await api.removeLibraryRecord(id, stage);
+      } catch (e) {
+        failed ??= e;
+      }
     }
+    if (failed !== undefined) toasts.push(fileErrorCopy(failed).title, 'danger');
+    if (stage === 'undo' || failed !== undefined) await this.reload();
   }
 }
 

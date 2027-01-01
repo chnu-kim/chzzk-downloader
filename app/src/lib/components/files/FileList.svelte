@@ -12,6 +12,7 @@
   import * as api from '../../api';
   import type { AppError, LibraryRecordDto } from '../../bindings';
   import { t, tParts } from '../../copy/ko';
+  import { formatCount } from '../../format/duration';
   import { formatFileSize, sizeBaseOf } from '../../format/bytes';
   import type { Wall } from '../../format/date';
   import { groupByDay } from '../../library/group';
@@ -20,6 +21,8 @@
   import { platform } from '../../stores/platform.svelte';
   import { toasts } from '../../stores/toast.svelte';
   import { ui } from '../../stores/ui.svelte';
+  import Button from '../ui/Button.svelte';
+  import Checkbox from '../ui/Checkbox.svelte';
   import Surface from '../ui/Surface.svelte';
   import FileRow from './FileRow.svelte';
 
@@ -31,10 +34,12 @@
     now: Wall;
     /** 바뀌면 처음 200줄부터 다시 그린다 */
     listKey: string;
+    /** 고른 기록. 찾은 것이 없어 목록이 사라져도 남게 화면이 갖는다 */
+    picked: SvelteSet<number>;
     /** 목록에 초점을 둘 곳이 없을 때 */
     fallback: () => HTMLElement | null;
   }
-  let { records, grouped, now, listKey, fallback }: Props = $props();
+  let { records, grouped, now, listKey, picked, fallback }: Props = $props();
 
   const uid = $props.id();
   let root: HTMLElement | null = $state(null);
@@ -135,6 +140,18 @@
     return () => io.disconnect();
   }
 
+  // ---- 고르기(다운로드 목록과 같다) ----
+  // 지우는 것은 지금 목록에 있는 것뿐이다: 거르기로 가려진 줄은 고른 채로 남지만 세지도 지우지도 않는다
+  const chosen = $derived(records.filter((r) => picked.has(r.id)));
+  const all = $derived(chosen.length > 0 && chosen.length === records.length);
+
+  function pickAll(on: boolean) {
+    for (const r of records) {
+      if (on) picked.add(r.id);
+      else picked.delete(r.id);
+    }
+  }
+
   // ---- 동작과 초점 ----
   /** 그 줄의 단추. 없으면 다음 줄, 앞 줄, 찾기 칸 차례 */
   function nearest(id: number, order: readonly number[]): HTMLElement | null {
@@ -153,12 +170,13 @@
 
   const reveal = (id: number) => show(id, api.revealLibraryFile);
 
-  async function forget(r: LibraryRecordDto) {
+  async function forget(...recs: readonly LibraryRecordDto[]) {
     const order = records.map((x) => x.id);
     try {
-      await library.forget(r);
+      await library.forget(...recs);
+      for (const r of recs) picked.delete(r.id);
       await tick();
-      nearest(r.id, order)?.focus();
+      nearest(recs[0].id, order)?.focus();
     } catch (e) {
       toasts.push(fileErrorCopy(e).title, 'danger');
     }
@@ -189,6 +207,8 @@
           onreveal={() => void reveal(r.id)}
           ondragout={(picture) => show(r.id, (id) => api.dragLibraryFile(id, picture))}
           onforget={() => void forget(r)}
+          picked={picked.has(r.id)}
+          onpick={(on) => (on ? picked.add(r.id) : picked.delete(r.id))}
           onlost={() => nearest(r.id, records.map((x) => x.id))?.focus()}
         />
       {/each}
@@ -197,6 +217,14 @@
 {/snippet}
 
 <div class="list" bind:this={root}>
+  <div class="list-head layer-sticky">
+    <Checkbox label={t('list.selectAll')} value={all} state={chosen.length > 0 && !all ? 'mixed' : undefined} variant={chosen.length > 0 ? 'bare' : 'line'} onchange={pickAll} />
+    {#if chosen.length > 0}
+      <span class="picked num">{t('list.selected', { n: formatCount(chosen.length) })}</span>
+      <Button variant="ghost" size="sm" aria-describedby="{uid}-remove-help" onclick={() => void forget(...chosen)}>{t('action.remove')}</Button>
+      <span id="{uid}-remove-help" class="sr-only">{t('list.removeSelected.help')}</span>
+    {/if}
+  </div>
   {#if grouped}
     {#each groups as g (g.key)}
       <section aria-labelledby="{uid}-{g.key}">
@@ -221,6 +249,25 @@
   }
   .list > section {
     gap: var(--space-8);
+  }
+  /* 길게 내려가며 골라도 [목록에서 지우기]가 보인다 */
+  .list-head {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-12);
+    /* 확인란이 줄의 확인란과 같은 세로선에 선다: 테두리는 상자의 것만큼이다 */
+    border-inline: 1px solid transparent;
+    padding: var(--space-4) var(--space-12);
+    margin-block-end: calc(-1 * var(--space-12));
+    background: var(--bg);
+  }
+  .picked {
+    flex: 1;
+    line-height: var(--control-h);
+    font-weight: var(--weight-strong);
   }
   h2 {
     font-size: var(--text-title);

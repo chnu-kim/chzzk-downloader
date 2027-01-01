@@ -17,6 +17,35 @@ const dragstart = (el: HTMLElement) => {
 };
 
 describe('fileDrag', () => {
+  // 맨 앞에 둔다: 다른 시험이 끈 뒤 300ms 동안 남는 Esc 막이가 끼지 않게
+  it('끄는 동안의 Esc는 보던 화면을 닫지 않고, 끝나면 다시 통한다', async () => {
+    platform.set('windows');
+    vi.useFakeTimers();
+    const seen = vi.fn();
+    window.addEventListener('keydown', seen);
+    const esc = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    let end = () => {};
+    const el = row();
+    const off = fileDrag(() => new Promise<void>((done) => (end = done)), '제목')?.(el);
+    try {
+      dragstart(el);
+      await vi.advanceTimersByTimeAsync(0);
+      esc();
+      end();
+      await vi.advanceTimersByTimeAsync(100);
+      // 셸의 답보다 늦게 온 것
+      esc();
+      expect(seen).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(300);
+      esc();
+      expect(seen).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('keydown', seen);
+      if (off) off();
+      vi.useRealTimers();
+    }
+  });
+
   it('Windows에서는 줄을 끌면 웹뷰의 끌기를 멈추고 셸에 넘긴다', async () => {
     platform.set('windows');
     trackInPageDrags();

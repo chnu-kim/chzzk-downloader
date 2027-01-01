@@ -347,12 +347,21 @@ describe('녹화한 방송', () => {
     expect(toasts.items).toHaveLength(0);
   });
 
+  it('파일에서 뽑은 장면보다 이어진 다시보기의 그림이 먼저다', () => {
+    const frame = 'thumb://localhost/f/1?v=a';
+    library.records = [recorded(1, { linkedVideo: 77, thumb: frame }), recorded(2, { linkedVideo: 77, thumb: 'thumb://localhost/l/5?v=a' })];
+    channels.videos = { channelId: MY_CHANNEL_ID, videos: [{ videoNo: 77, thumbnail: 'thumb://localhost/v/77' }] } as unknown as typeof channels.videos;
+    render(LiveTab);
+    expect(cardOf('녹화 1').querySelector('img')).toHaveAttribute('src', 'thumb://localhost/v/77');
+    expect(cardOf('녹화 2').querySelector('img')).toHaveAttribute('src', 'thumb://localhost/l/5?v=a');
+  });
+
   it.each(['missing', 'different'] as const)('파일이 %s면 그 단추만 있고 파일 창을 연다', async (state) => {
     states[1] = state;
     library.records = [recorded(1)];
     const openFile = vi.spyOn(files, 'openFile');
     render(LiveTab);
-    const pick = await screen.findByRole('button', { name: `${t('file.notFound')}, ${t('file.pick')}, 녹화 1` });
+    const pick = await screen.findByRole('button', { name: `${t(state === 'missing' ? 'file.notFound' : 'file.different')}, ${t('file.pick')}, 녹화 1` });
     expect(within(cardOf('녹화 1')).getAllByRole('button')).toEqual([pick]);
     await user.click(pick);
     const [ids, opts] = openFile.mock.calls[0];

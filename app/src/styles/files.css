@@ -6,6 +6,15 @@
 .file[draggable='true']:hover {
   background: var(--surface-2);
 }
+/* 고른 줄과 확인란 자리는 다운로드 목록과 같다(ADR-0812) */
+.file.picked,
+.file.picked:hover {
+  background: var(--accent-soft);
+}
+.file-check {
+  width: var(--radio-size);
+  flex: none;
+}
 .file-thumb {
   /* 88 */
   width: calc(var(--space-64) + var(--space-24));

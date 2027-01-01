@@ -319,6 +319,8 @@ struct Inner {
     /// 이 OS가 파일의 장면을 만들 수 있으면 있다
     frame: OnceLock<FrameFn>,
     frames: Arc<Semaphore>,
+    /// 장면을 얻지 못한 파일. 화면에 들어올 때마다 큰 파일을 다시 읽지 않게 앱을 켜 둔 동안 기억한다
+    no_frame: Mutex<HashSet<PathBuf>>,
     fetches: Semaphore,
     endpoints: Mutex<Endpoints>,
 }
@@ -373,6 +375,7 @@ impl ThumbService {
                 live_saved: OnceLock::new(),
                 frame: OnceLock::new(),
                 frames: Arc::new(Semaphore::new(MAX_FRAMES)),
+                no_frame: Mutex::default(),
                 fetches: Semaphore::new(MAX_FETCHES),
                 endpoints: Mutex::new(Endpoints {
                     base: "thumb://localhost".into(),
@@ -461,6 +464,10 @@ impl ThumbService {
             return Some(t);
         }
         let make = self.inner.frame.get()?.clone();
+        if self.no_frame().contains(&record.output) {
+            return None;
+        }
+        let output = record.output.clone();
         let permits = self.inner.frames.clone();
         let made = tokio::time::timeout(FRAME_TIMEOUT, async move {
             let permit = permits.acquire_owned().await.ok()?;
@@ -474,7 +481,16 @@ impl ThumbService {
                 .ok()?;
             rx.await.ok()?
         });
-        let t = Thumbnail::sniff(made.await.ok()??)?;
+        // 시간을 넘긴 것은 적지 않는다: 드라이브가 늦게 깨어난 것일 수 있다
+        let made = made.await.ok()?;
+        let Some(t) = made.and_then(Thumbnail::sniff) else {
+            // 없는 파일은 나중에 돌아올 수 있다
+            let there = output.clone();
+            if blocking(move || there.is_file()).await == Some(true) {
+                self.no_frame().insert(output);
+            }
+            return None;
+        };
         self.store_kept(&key, t.data.clone()).await;
         // 만드는 사이 기록을 지웠으면 되돌린다
         if self
@@ -486,6 +502,13 @@ impl ThumbService {
             self.drop_kept(&key).await;
         }
         Some(t)
+    }
+
+    fn no_frame(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        self.inner
+            .no_frame
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn kept_seen(&self) -> MutexGuard<'_, HashSet<OsString>> {

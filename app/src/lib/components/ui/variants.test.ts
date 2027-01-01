@@ -58,6 +58,7 @@ const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/receive/UrlBar.svelte': [1, '주소 칸 상자 안의 [불러오기]·[취소](한 상자라 단추에 면을 또 두지 않는다, app.md 구현 중 변경 991)'],
   'lib/components/download/NameRow.svelte': [1, '다운로드 창 이름 칸의 [원래 이름으로](칸 머리 동작, ADR-0807)'],
   'lib/components/download/RangePanel.svelte': [1, '찍기 단추(시작·끝이 한 조각을 쓴다, ADR-0807)'],
+  'lib/components/files/FileList.svelte': [1, '내 파일 머리 [목록에서 지우기](다운로드 목록과 같다, app.md 구현 중 변경 1010)'],
   'lib/components/files/FileRow.svelte': [1, '목록 행 동작: 찾을 수 없는 파일(app.md 구현 중 변경 990)'],
   'lib/views/FilesView.svelte': [1, '내 파일 머리의 [폴더에서 찾기…](목록 전체 동작 = 도구 줄, X1)'],
   'lib/components/jobs/JobList.svelte': [1, '다운로드 목록 머리 [목록에서 지우기](고른 것 전체의 동작 = 도구 줄, X1)'],

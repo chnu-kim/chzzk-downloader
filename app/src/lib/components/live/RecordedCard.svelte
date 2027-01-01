@@ -49,7 +49,9 @@
     if (!card.record) return { src: card.job.thumb, kind: 'video' };
     const { thumb: src, linkedVideo, durationSecs } = card.record;
     const fallback = linkedVideo === null ? null : (channels.videos?.videos.find((v) => v.videoNo === linkedVideo)?.thumbnail ?? null);
-    return { src, fallback, kind: 'video', ...(durationSecs === null ? {} : { duration: formatClock(durationSecs), spoken: formatClockLong(durationSecs) }) };
+    // 파일에서 뽑은 장면(`/f/`)보다 치지직의 그림이 먼저다
+    const order = fallback && src?.includes('/f/') ? { src: fallback, fallback: src } : { src, fallback };
+    return { ...order, kind: 'video', ...(durationSecs === null ? {} : { duration: formatClock(durationSecs), spoken: formatClockLong(durationSecs) }) };
   });
 
   const badge = $derived.by((): VideoCardProps['badge'] => {
@@ -63,7 +65,7 @@
     const note = cardNote(card, siblings, size);
     if (card.record) {
       const { id: rec, drive } = card.record;
-      if (lost) return [{ text: t('file.notFound'), tone: 'warning', icon: 'triangle-alert', hint: `${t('file.pick')}, ${card.title}`, onclick: () => pickFile(rec) }];
+      if (lost) return [{ text: t(file === 'different' ? 'file.different' : 'file.notFound'), tone: 'warning', icon: 'triangle-alert', hint: `${t('file.pick')}, ${card.title}`, onclick: () => pickFile(rec) }];
       if (file === 'driveMissing') return [{ text: t('file.drive', { drive: drive ?? '' }), tone: 'plain' }];
       return note ? [{ text: note, tone: 'plain' }] : [];
     }

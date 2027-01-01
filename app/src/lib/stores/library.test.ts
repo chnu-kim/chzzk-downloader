@@ -255,6 +255,32 @@ describe('기록 지우기', () => {
     expect(s.records?.map((r) => r.id)).toEqual([1, 2]);
   });
 
+  it('여럿을 한꺼번에 지우면 한 장이고, 되돌리기는 모두 되돌린 뒤 한 번만 읽는다', async () => {
+    const s = await open([rec(1), rec(2), rec(3)]);
+    await s.forget(rec(1), rec(3));
+    expect(s.records?.map((r) => r.id)).toEqual([2]);
+    expect(toasts.visible).toHaveLength(1);
+    expect(toasts.current?.message).toBe(t('toast.removedMany', { n: '2' }));
+    api.removeLibraryRecord.mockClear();
+    api.listLibrary.mockClear();
+    toasts.undoLatest();
+    await flush();
+    expect(api.removeLibraryRecord.mock.calls).toEqual([
+      [1, 'undo'],
+      [3, 'undo'],
+    ]);
+    expect(api.listLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('한꺼번에 지우다 거부되면 이미 뺀 것만 빠지고 되돌릴 수 있다', async () => {
+    const s = await open([rec(1), rec(2)]);
+    api.removeLibraryRecord.mockResolvedValueOnce(undefined).mockRejectedValueOnce(appError('settings'));
+    await expect(s.forget(rec(1), rec(2))).rejects.toMatchObject({ code: 'settings' });
+    expect(s.records?.map((r) => r.id)).toEqual([2]);
+    expect(toasts.current?.message).toBe(t('toast.removed', { title: '영상 1' }));
+    expect(toasts.current?.undo).toBe(true);
+  });
+
   it('셸이 hold를 거부하면 목록은 그대로이고 오류를 던진다(부른 자리에서 알린다)', async () => {
     const s = await open([rec(1)]);
     api.removeLibraryRecord.mockRejectedValueOnce(appError('settings'));

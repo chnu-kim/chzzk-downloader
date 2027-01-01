@@ -570,7 +570,7 @@ fn pick_folder_keeps_its_js_argument_contract() {
 
 #[test]
 fn library_commands_keep_their_js_argument_contract() {
-    // 받은 기록 command 여덟의 인자 이름과 답의 모양. 고르는 창 둘은 잘못된 `title`만 보낸다.
+    // 받은 기록 command 아홉의 인자 이름과 답의 모양. 고르는 창 둘은 잘못된 `title`만 보낸다.
     let f = fixture();
     assert_eq!(
         invoke(&f.main, "list_library", json!({})).unwrap(),
@@ -595,6 +595,10 @@ fn library_commands_keep_their_js_argument_contract() {
     .unwrap_err()
     .to_string();
     assert!(e.contains("stage"), "{e}");
+    assert_eq!(
+        invoke(&f.main, "trash_library_files", json!({ "ids": [9] })).unwrap(),
+        json!([{ "id": 9, "failure": "missing" }])
+    );
     assert_eq!(
         invoke(&f.main, "check_library_files", json!({ "ids": [] })).unwrap(),
         json!([])
@@ -1338,7 +1342,7 @@ fn gated_commands_reject_before_sign_in() {
         let e = invoke(&f.main, name, json!({})).unwrap_err();
         assert_eq!(e, want, "{name}");
     }
-    assert_eq!(n, 60); // 웹에서 연 채널·초대 취소(ADR-1001)·파일 끌어내기 둘 · 받은 기록 여덟(channel-library.md CL-5) · 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
+    assert_eq!(n, 61); // 웹에서 연 채널·초대 취소(ADR-1001)·파일 끌어내기 둘 · 받은 기록 아홉(channel-library.md CL-5, 휴지통으로 보내기 포함) · 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
 }
 
 /// 앱 상태가 없을 때(시작 실패, worker.md 구현 중 변경 55): 허용 목록 밖은 처리기 전에 notLoggedIn(fail closed)
@@ -1364,7 +1368,7 @@ fn gate_without_app_state_fails_closed() {
         n += 1;
         assert_eq!(invoke(&main, name, json!({})).unwrap_err(), want, "{name}");
     }
-    assert_eq!(n, 60); // 웹에서 연 채널·초대 취소(ADR-1001)·파일 끌어내기 둘 · 받은 기록 여덟(channel-library.md CL-5) · 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
+    assert_eq!(n, 61); // 웹에서 연 채널·초대 취소(ADR-1001)·파일 끌어내기 둘 · 받은 기록 아홉(channel-library.md CL-5, 휴지통으로 보내기 포함) · 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
     // 허용 목록은 게이트를 지나 처리기로 간다(상태가 없어 처리기 쪽 오류일 수는 있어도 notLoggedIn은 아니다)
     for name in ["app_info", "auth_status", "list_jobs"] {
         if let Err(e) = invoke(&main, name, json!({})) {

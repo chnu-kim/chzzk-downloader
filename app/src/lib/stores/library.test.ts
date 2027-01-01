@@ -8,6 +8,7 @@ vi.mock('../api', () => ({
   listLibrary: vi.fn(),
   removeLibraryRecord: vi.fn(),
   checkLibraryFiles: vi.fn(),
+  trashLibraryFiles: vi.fn(),
   onLibraryChanged: vi.fn(async (cb: () => void) => {
     changed = cb;
     return () => {
@@ -217,6 +218,31 @@ describe('파일 확인', () => {
   });
 });
 
+describe('휴지통으로 보내기', () => {
+  it('보낸 것만 목록에서 빠지고, 못 보낸 것은 까닭마다 몇 개인지 알린다', async () => {
+    const s = await open([rec(1), rec(2), rec(3), rec(4)]);
+    api.trashLibraryFiles.mockResolvedValueOnce([
+      { id: 1, failure: null },
+      { id: 2, failure: 'noTrash' },
+      { id: 3, failure: 'missing' },
+      { id: 4, failure: 'failed' },
+    ]);
+    await s.trash(s.records!);
+    expect(s.records?.map((r) => r.id)).toEqual([2, 3, 4]);
+    expect(toasts.visible.map((x) => x.message).sort()).toEqual(
+      [t('toast.trashed', { title: '영상 1' }), t('toast.trash.noTrash', { n: '1' }), t('toast.trash.failed', { n: '2' })].sort(),
+    );
+    expect(toasts.visible.some((x) => x.undo)).toBe(false);
+  });
+
+  it('통째로 거부되면 오류를 던지고 목록은 그대로다', async () => {
+    const s = await open([rec(1)]);
+    api.trashLibraryFiles.mockRejectedValueOnce({ code: 'settings' });
+    await expect(s.trash(s.records!)).rejects.toMatchObject({ code: 'settings' });
+    expect(s.records).toHaveLength(1);
+  });
+});
+
 describe('기록 지우기', () => {
   it('hold 뒤 목록에서 빠지고 되돌리기 토스트가 뜬다. 토스트를 닫으면 commit이고 비움이 그 끝을 기다린다', async () => {
     const s = await open([rec(1), rec(2)]);
@@ -255,6 +281,32 @@ describe('기록 지우기', () => {
     expect(s.records?.map((r) => r.id)).toEqual([1, 2]);
   });
 
+  it('여럿을 한꺼번에 지우면 한 장이고, 되돌리기는 모두 되돌린 뒤 한 번만 읽는다', async () => {
+    const s = await open([rec(1), rec(2), rec(3)]);
+    await s.forget(rec(1), rec(3));
+    expect(s.records?.map((r) => r.id)).toEqual([2]);
+    expect(toasts.visible).toHaveLength(1);
+    expect(toasts.current?.message).toBe(t('toast.removedMany', { n: '2' }));
+    api.removeLibraryRecord.mockClear();
+    api.listLibrary.mockClear();
+    toasts.undoLatest();
+    await flush();
+    expect(api.removeLibraryRecord.mock.calls).toEqual([
+      [1, 'undo'],
+      [3, 'undo'],
+    ]);
+    expect(api.listLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('한꺼번에 지우다 거부되면 이미 뺀 것만 빠지고 되돌릴 수 있다', async () => {
+    const s = await open([rec(1), rec(2)]);
+    api.removeLibraryRecord.mockResolvedValueOnce(undefined).mockRejectedValueOnce(appError('settings'));
+    await expect(s.forget(rec(1), rec(2))).rejects.toMatchObject({ code: 'settings' });
+    expect(s.records?.map((r) => r.id)).toEqual([2]);
+    expect(toasts.current?.message).toBe(t('toast.removed', { title: '영상 1' }));
+    expect(toasts.current?.undo).toBe(true);
+  });
+
   it('셸이 hold를 거부하면 목록은 그대로이고 오류를 던진다(부른 자리에서 알린다)', async () => {
     const s = await open([rec(1)]);
     api.removeLibraryRecord.mockRejectedValueOnce(appError('settings'));
@@ -273,5 +325,23 @@ describe('기록 지우기', () => {
     // 쓰지 못한 것은 설정이 아니라 받은 기록이다
     expect(toasts.current?.message).toBe(t('files.saveFailed'));
     expect(s.records?.map((r) => r.id)).toEqual([1]);
+  });
+});
+
+describe('로그인 화면에서 누른 되돌리기', () => {
+  it('거절되면 로그인한 뒤 먼저 되돌리고 목록을 읽는다', async () => {
+    const s = await open([rec(1)]);
+    await s.forget(rec(1));
+    api.removeLibraryRecord.mockRejectedValueOnce(appError('notLoggedIn'));
+    toasts.undoLatest();
+    await flush();
+    api.removeLibraryRecord.mockClear();
+    api.listLibrary.mockClear();
+    await s.unlocked();
+    expect(api.removeLibraryRecord.mock.calls).toEqual([[1, 'undo']]);
+    expect(api.removeLibraryRecord.mock.invocationCallOrder[0]).toBeLessThan(api.listLibrary.mock.invocationCallOrder[0]);
+    api.removeLibraryRecord.mockClear();
+    await s.unlocked();
+    expect(api.removeLibraryRecord).not.toHaveBeenCalled();
   });
 });

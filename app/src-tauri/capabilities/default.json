@@ -64,6 +64,7 @@
     "allow-channel-live-status",
     "allow-list-library",
     "allow-remove-library-record",
+    "allow-trash-library-files",
     "allow-check-library-files",
     "allow-relink-library-file",
     "allow-scan-library-folder",

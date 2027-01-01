@@ -16,10 +16,10 @@ use chzzk_shell::dto::{
     AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, ChannelClipsDto,
     ChannelLiveStatusDto, ChannelVideosDto, CrashReportDecision, CrashReportResolved, EditorsDto,
     EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent,
-    LegacyImportDto, LibraryFileDto, LibraryRecordDto, LibraryRemoveStage, MyChannelDto,
-    OnExisting, OutputCheck, RelinkResultDto, ResolvedDto, ScanResultDto, SettingsDto,
-    SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WatchOpenDto,
-    WebPage,
+    LegacyImportDto, LibraryFileDto, LibraryRecordDto, LibraryRemoveStage, LibraryTrashDto,
+    MyChannelDto, OnExisting, OutputCheck, RelinkResultDto, ResolvedDto, ScanResultDto,
+    SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
+    WatchOpenDto, WebPage,
 };
 use chzzk_shell::manager::QUIT_TIMEOUT;
 use chzzk_shell::{App, AppError, JobId};
@@ -32,6 +32,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::Quitting;
 use crate::after_action::{AfterActionState, handle_event, job_views};
 use crate::auth_io::AuthIoState;
+use crate::drag_out::DragPicture;
 use crate::show::{ShowGate, apply_theme, elapsed_ms, show_main};
 use crate::sink::{ChannelSink, Notifier};
 use crate::smoke::{EXIT_MARKER, SmokeState, write_marker};
@@ -380,15 +381,19 @@ pub async fn open_output(state: State<'_, App>, id: JobId) -> Res<()> {
     open_file(path).await
 }
 
-/// 완료한 작업의 파일을 창 밖으로 끌어 놓는다(Windows). 놓거나 그만두면 끝난다
+/// 완료한 작업들의 파일을 창 밖으로 끌어 놓는다(Windows). 놓거나 그만두면 끝난다. 하나라도 없으면 끌지 않고 그 파일을 알린다
 #[tauri::command]
 pub async fn drag_output<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, App>,
-    id: JobId,
+    ids: Vec<JobId>,
+    picture: Option<DragPicture>,
 ) -> Res<()> {
-    let path = state.open_target(id)?;
-    crate::drag_out::start(app, path).await
+    let paths = ids
+        .into_iter()
+        .map(|id| state.open_target(id))
+        .collect::<Res<_>>()?;
+    crate::drag_out::start(app, paths, picture).await
 }
 
 /// 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): `check_output`이 "있다"고 돌려준 기존 파일만 연다.
@@ -579,6 +584,26 @@ pub async fn remove_library_record(
     state.library_remove(id, stage).await
 }
 
+/// 받은 기록들의 파일을 휴지통으로 보내고 기록도 지운다. 파일마다 결과를 준다: 보내지 못한 것은 파일도 기록도 그대로다
+#[tauri::command]
+pub async fn trash_library_files<R: Runtime>(
+    app: AppHandle<R>,
+    ids: Vec<u64>,
+) -> Res<Vec<LibraryTrashDto>> {
+    // 멈춘 드라이브에서는 돌아오지 않을 수 있어 런타임의 스레드를 쓰지 않는다
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let h = app.clone();
+    std::thread::Builder::new()
+        .name("library-trash".into())
+        .spawn(move || {
+            let _ = tx.send(h.state::<App>().files.trash(&ids, &crate::trash::send));
+        })
+        .map_err(|e| internal("휴지통", e))?;
+    let done = rx.await.map_err(|e| internal("휴지통", e))??;
+    app.state::<App>().forget_trashed(&done).await;
+    Ok(done)
+}
+
 /// 받은 파일이 지금 있는지(한 번에 200개까지)
 #[tauri::command]
 pub async fn check_library_files<R: Runtime>(
@@ -618,7 +643,9 @@ pub async fn relink_library_file<R: Runtime>(
             return Ok(None);
         };
         let path = picked.into_path().map_err(|e| internal("파일 경로", e))?;
-        s.files.relink(id, &path).map(Some)
+        let linked = s.files.relink(id, &path)?;
+        tauri::async_runtime::block_on(s.thumbs.on_record_relinked(id));
+        Ok(Some(linked))
     })
     .await
 }
@@ -664,11 +691,18 @@ pub async fn open_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()
     .await
 }
 
-/// 받은 기록의 파일을 창 밖으로 끌어 놓는다(Windows)
+/// 받은 기록들의 파일을 창 밖으로 끌어 놓는다(Windows). 하나라도 없으면 끌지 않고 그 파일을 알린다
 #[tauri::command]
-pub async fn drag_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()> {
-    let path = off_runtime(app.clone(), move |_, s| s.files.open_target(id)).await?;
-    crate::drag_out::start(app, path).await
+pub async fn drag_library_file<R: Runtime>(
+    app: AppHandle<R>,
+    ids: Vec<u64>,
+    picture: Option<DragPicture>,
+) -> Res<()> {
+    let paths = off_runtime(app.clone(), move |_, s| {
+        ids.into_iter().map(|id| s.files.open_target(id)).collect()
+    })
+    .await?;
+    crate::drag_out::start(app, paths, picture).await
 }
 
 /// 받은 기록의 파일을 탐색기에서 보인다. 파일이 없으면 폴더를 연다

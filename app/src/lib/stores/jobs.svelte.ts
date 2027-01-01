@@ -424,12 +424,13 @@ export class JobsStore {
     this.overwrite = null;
   }
 
-  /** 완료한 작업의 파일을 창 밖으로 끌어 놓는다. 실패는 [파일 열기]와 같게 알린다 */
-  async dragOut(id: JobId): Promise<void> {
+  /** 완료한 작업들의 파일을 창 밖으로 끌어 놓는다. 실패는 [파일 열기]와 같게 알린다 */
+  async dragOut(ids: readonly JobId[], picture: api.DragPicture | null): Promise<void> {
     try {
-      await api.dragOutput(id);
+      await api.dragOutput(ids, picture);
     } catch (e) {
-      this.#toastError(e as AppError, id);
+      // 여럿이면 어느 것의 폴더를 보일지 모른다
+      this.#toastError(e as AppError, ids.length === 1 ? ids[0] : undefined);
     }
   }
 
@@ -664,9 +665,14 @@ export class JobsStore {
    * B1 "모두 이어받기": 이어받을 수 있는 중단 작업을 id 순으로 하나씩 다시 줄 세운다(§4, 프런트가 반복 호출).
    * 하나가 거부돼도(`duplicateOutput` 등) 나머지는 계속한다.
    */
-  async resumeAllInterrupted() {
+  resumeAllInterrupted() {
+    return this.resumeEach(this.resumableIds);
+  }
+
+  /** 차례로 다시 줄 세운다(실패한 것을 한꺼번에 다시 시도할 때도) */
+  async resumeEach(all: readonly JobId[]) {
     // 돌기 전에 대상 전부를 막는다: 차례를 기다리는 행의 [이어받기]를 눌러 같은 작업을 두 번 줄 세우지 않게(DF-X16)
-    const ids = this.resumableIds.filter((id) => !this.requeuing.has(id));
+    const ids = all.filter((id) => !this.requeuing.has(id));
     for (const id of ids) this.requeuing.add(id);
     for (const id of ids) {
       try {

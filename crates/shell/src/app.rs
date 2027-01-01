@@ -26,8 +26,8 @@ use crate::channels::ChannelService;
 use crate::dto::{
     AppFolder, AppInfo, AuthStatusDto, EditorsDto, EnqueueRequest, Features,
     FileNameTemplatePreview, HelpId, InviteDto, JobDto, LibraryRecordDto, LibraryRemoveStage,
-    MyChannelDto, OnExisting, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, TimeRangeDto,
-    UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WebPage,
+    LibraryTrashDto, MyChannelDto, OnExisting, OutputCheck, ResolvedDto, SettingsDto,
+    SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WebPage,
 };
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
@@ -681,7 +681,7 @@ impl App {
         let mut out: Vec<LibraryRecordDto> = records
             .iter()
             .map(|r| LibraryRecordDto {
-                thumb: ThumbKey::of_record(r).and_then(|k| saved.address(&k)),
+                thumb: saved.of_record(r),
                 ..LibraryRecordDto::from(&**r)
             })
             .collect();
@@ -707,6 +707,20 @@ impl App {
     /// 받은 기록 하나를 지운다(파일은 그대로 둔다, `remove_records`).
     pub async fn remove_library_record(&self, id: u64) -> Result<(), AppError> {
         remove_records(&self.manager, &self.thumbs, &[id]).await
+    }
+
+    /// 휴지통으로 보낸 파일들의 기록을 지운다. 지우지 못해도 파일은 이미 갔다: 기록은 '찾을 수 없음'으로 남는다.
+    pub async fn forget_trashed(&self, done: &[LibraryTrashDto]) {
+        let ids: Vec<u64> = done
+            .iter()
+            .filter(|d| d.failure.is_none())
+            .map(|d| d.id)
+            .collect();
+        if !ids.is_empty()
+            && let Err(e) = remove_records(&self.manager, &self.thumbs, &ids).await
+        {
+            tracing::warn!(code = ?e.code, "휴지통으로 보낸 파일의 기록을 지우지 못했다");
+        }
     }
 
     /// 앱을 연 뒤의 파일 확인이 끝날 때까지 막는다. 시험용.
@@ -1282,6 +1296,14 @@ impl App {
     /// 자동 확인을 할 차례인가(D8): 온라인 SignedIn이고 `take_first_online()`. 앞이 아니면 take를 부르지 않는다
     pub fn take_auto_update_check(&self, st: &AuthStatus) -> bool {
         auto_check_due(st) && self.auth.as_ref().is_some_and(|a| a.take_first_online())
+    }
+
+    /// 켜 둔 지 하루가 지나 다시 확인할 차례인가(worker.md 구현 중 변경 145). 1초 틱이 부른다
+    pub fn take_update_recheck(&self) -> bool {
+        self.auth.as_ref().is_some_and(|a| {
+            self.updates
+                .take_recheck(&a.status(), crate::jobs::now_secs())
+        })
     }
 }
 

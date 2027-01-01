@@ -37,6 +37,8 @@ export interface Card {
 /** 카드 아래 줄의 종류와 수. 글은 컴포넌트가 만든다 */
 export type Note =
   | { kind: 'notFound' }
+  /** 그 자리에 다른 영상이 있다. 내 파일의 줄과 같은 말을 한다 */
+  | { kind: 'different' }
   | { kind: 'someMissing'; total: number; missing: number }
   | { kind: 'drive'; drive: string }
   | { kind: 'ranges'; count: number }
@@ -292,10 +294,11 @@ export function cardFolder(card: Card, fileState: FileStateOf): 'folder' | 'file
 export function cardNotes(card: Card, fileState: FileStateOf): Note[] {
   const notes: Note[] = [];
   const total = card.records.length;
-  const missing = card.records.filter((r) => lost(fileState(r.id))).length;
+  const gone = card.records.map((r) => fileState(r.id)).filter(lost);
+  const missing = gone.length;
   const some = missing > 0 && missing < total;
   if (some) notes.push({ kind: 'someMissing', total, missing });
-  else if (missing > 0) notes.push({ kind: 'notFound' });
+  else if (missing > 0) notes.push({ kind: gone.every((s) => s === 'different') ? 'different' : 'notFound' });
   for (const drive of new Set(card.records.filter((r) => fileState(r.id) === 'driveMissing').map((r) => r.drive ?? ''))) notes.push({ kind: 'drive', drive });
   if (card.status === 'part') notes.push({ kind: card.records.every((r) => r.range !== null && !r.audioOnly) ? 'ranges' : 'files', count: total });
   else if (total > 1 && !some) notes.push({ kind: 'files', count: total });

@@ -160,7 +160,10 @@ impl Conn {
         } else {
             // 빠른 재시도를 다 썼다. 연결 계열만 인내 모드로 기다리고, 그 밖(5xx·429·Parse)은 여기서 끝낸다.
             job.wait_for_network(&mut self.patience, e, started.elapsed())
-                .await
+                .await?;
+            // 오래 끊겼다 돌아왔으면 새 주소도 만료됐을 수 있다. 그 403은 인증 문제로 보지 않고 한 번 더 조회한다
+            self.just_refreshed = false;
+            Ok(())
         }
     }
 }

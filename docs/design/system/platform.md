@@ -91,6 +91,7 @@
 |---|---|---|---|
 | 컨트롤 | `button, [role=button], summary, label[for], select, [role=switch], [role=radio], [role=menuitem], [role=tab] { cursor: default }`를 `app.css` **한 곳**에 둔다. 컴포넌트는 `cursor`를 선언하지 않는다 | HIG pointing-devices: 화살표 = 인터페이스 요소 표준, 손가락 = URL 링크(`E-DESK-N07`, §2.3). Microsoft: 클릭 가능한 요소에 항상 화살표, 손가락 금지, 커서를 호버 피드백으로 쓰지 않는다(v-desk §2.2). Raycast 선례(v-desk §2.6). 현재 8개 컴포넌트가 `cursor: pointer`(g-shell §2, G3) | `design-lint`(앱 CSS `cursor: pointer` 금지, 컴포넌트 `cursor` 선언 금지) |
 | 비활성 | `default`. `not-allowed`를 쓰지 않는다 | HIG의 "허용 안 됨" 포인터는 끌어놓기 전용(`G-SHELL-H5`) | `design-lint`(`not-allowed` 0개) |
+| 끌 수 있는 줄 | 내 파일의 줄만 `grab`(`app.css` 한 곳). 줄 안의 단추는 `default`(ADR-1002) | 끌 수 있다는 표시가 이것과 올림 면뿐이다 | `frontend` |
 | 글자 | 입력칸·`.selectable`만 `text` | HIG I빔 = 텍스트 선택·삽입 | `design-lint` |
 | 진짜 URL | 외부 주소로 이동하는 요소만 `pointer`. v1 앱 화면에는 그런 요소가 없다(외부 열기는 버튼 + Rust 고정 주소 표, brief §6.14-8) | HIG 손가락 = URL 링크 | `design-lint`(허용 목록 비어 있음) |
 | Worker | 웹 관습대로 링크·버튼 `pointer` | 랜딩은 브라우저 안이다(D25) | `web.md` 소관 |

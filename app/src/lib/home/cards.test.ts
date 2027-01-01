@@ -251,7 +251,7 @@ describe('제목 아래 줄', () => {
   it('파일이 모두 없으면 그 말만, 일부만 없으면 수를 말한다', () => {
     expect(cardNotes(one([same(1)]), states({ 1: 'missing' }))).toEqual([{ kind: 'notFound' }]);
     expect(cardNotes(one([same(1), same(2)]), states({ 1: 'missing' }))).toEqual([{ kind: 'someMissing', total: 2, missing: 1 }]);
-    expect(cardNotes(one([same(1)]), states({ 1: 'different' }))).toEqual([{ kind: 'notFound' }]);
+    expect(cardNotes(one([same(1)]), states({ 1: 'different' }))).toEqual([{ kind: 'different' }]);
   });
 
   it('일부 없음·드라이브 빠짐·구간·녹화를 정한 순서로 함께 적는다', () => {

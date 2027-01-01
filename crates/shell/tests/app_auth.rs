@@ -808,6 +808,8 @@ async fn take_auto_update_check_once_after_first_ok() {
     assert!(on.offline.is_none());
     assert!(app.take_auto_update_check(&on));
     assert!(!app.take_auto_update_check(&on));
+    // 첫 확인을 마치기 전에는 다시 확인할 차례가 아니다
+    assert!(!app.take_update_recheck());
 }
 
 /// 예약 시작 때 판정(f7 DC-F7.14, AC-F7-16): 앱이 넣은 시작 판정이 로그인 게이트(`OwnershipGate::admit`)를 다시 탄다.

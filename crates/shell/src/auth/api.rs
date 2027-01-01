@@ -48,6 +48,8 @@ pub struct StartResponse {
     pub login_url: LoginUrl,
     /// 서버가 본 로그인 만료 시각
     pub expires_at: OffsetDateTime,
+    /// 응답을 보낸 때의 서버 시각(`Date` 헤더). 만료까지 남은 시간은 이것으로 잰다: PC 시계는 틀릴 수 있다
+    pub server_now: Option<OffsetDateTime>,
 }
 
 impl fmt::Debug for StartResponse {
@@ -388,6 +390,7 @@ pub fn parse_start(body: &[u8], base: &WorkerBase) -> Option<StartResponse> {
     Some(StartResponse {
         login_url: LoginUrl(Secret::new(login_url.to_string())),
         expires_at,
+        server_now: None,
     })
 }
 

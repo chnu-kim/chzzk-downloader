@@ -41,6 +41,8 @@ export const SPINNER_STOP_MS = 5000;
 export const PENDING_STUCK_REMAINING_SECS = 510;
 /** OS 알림 본문·대화상자 제목·토스트 안 외부 문자열 절단 길이(clipGraphemes) */
 export const NOTIFY_TITLE_MAX_GRAPHEMES = 40;
+/** 받을 크기는 어림이라 이만큼 넉넉히 견준다(platform.md §16.2) */
+export const LOW_SPACE_FACTOR = 1.05;
 /** 회복 알림을 띄우는 기준(이 시간 안에 풀리면 조용히 넘어간다) */
 export const RECOVERY_SILENT_MS = 60000;
 /** 회복 알림 표시 시간 */

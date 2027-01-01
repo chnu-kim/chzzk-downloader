@@ -819,6 +819,11 @@ export function resumableInterrupted(jobs: Iterable<JobDto>, me: AuthStatusDto |
     .sort((a, b) => a - b);
 }
 
+/** 한꺼번에 다시 시도할 수 있는 실패한 작업: 행의 단추가 다시 시도나 이어서 다운로드인 것. 일시정지한 것은 사용자가 멈춘 것이라 뺀다 */
+export function retryable(jobs: readonly JobDto[], buttons: (job: JobDto) => JobButtons): JobId[] {
+  return jobs.filter((j) => j.status === 'failed' && buttons(j).primary.some((a) => a === 'retry' || a === 'resume')).map((j) => j.id);
+}
+
 export function blockCopyKey(_b: JobBlock): CopyKey {
   return 'job.otherChannel.body';
 }

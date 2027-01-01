@@ -36,6 +36,7 @@ import {
   rangeSecs,
   shouldSuggestClipboard,
   usesFreeName,
+  lowSpace,
 } from './receive';
 
 describe('표시', () => {
@@ -634,5 +635,26 @@ describe('f5 묻기 함수', () => {
     expect(hits(/export async function askFolderBeforeDownload\(/g)).toEqual(['receive.ts']);
     expect(hits(/(?<!function )askFolderBeforeDownload\(/g)).toEqual(asks);
     expect(hits(/t\('pickFolder\.askTitle'/g)).toEqual(asks);
+  });
+});
+
+describe('lowSpace', () => {
+  // 8Mbps로 1000초면 1GB다
+  const at = (over: Parameters<typeof check>[0], bandwidth: number | null = 8_000_000, secs: number | null = 1000) => lowSpace(check(over), bandwidth, secs);
+
+  it('받을 크기에 5%를 더한 것보다 남은 공간이 적으면 알린다', () => {
+    expect(at({ freeBytes: 1_050_000_000 })).toBeNull();
+    expect(at({ freeBytes: 1_049_999_999 })).toEqual({ need: 1_000_000_000, free: 1_049_999_999 });
+  });
+
+  it('같은 작업을 받다 만 파일은 이미 자리를 차지하고 있다. 조건이 다른 것은 따로 남는다', () => {
+    expect(at({ freeBytes: 500_000_000, partial: { bytes: 600_000_000, sameJob: true, recording: false } })).toBeNull();
+    expect(at({ freeBytes: 500_000_000, partial: { bytes: 600_000_000, sameJob: false, recording: false } })?.need).toBe(1_000_000_000);
+  });
+
+  it('크기나 남은 공간을 모르면 알리지 않는다', () => {
+    expect(at({ freeBytes: null })).toBeNull();
+    expect(at({ freeBytes: 1 }, null)).toBeNull();
+    expect(at({ freeBytes: 1 }, 8_000_000, null)).toBeNull();
   });
 });

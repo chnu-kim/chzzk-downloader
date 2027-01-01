@@ -39,4 +39,8 @@ duplicateJobId: JobId | null,
 /**
  * 실제로 덮어쓸 파일 이름 전부(채팅을 함께 받으면 자막 → 기록 → 영상 순, chat.md §4.4). 비면 겹치는 파일이 없다
  */
-conflictNames: Array<string>, };
+conflictNames: Array<string>, 
+/**
+ * 저장 폴더가 있는 드라이브에 남은 공간. 읽지 못했으면 없다
+ */
+freeBytes: number | null, };

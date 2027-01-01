@@ -332,7 +332,9 @@ impl AfterActionMachine {
     /// 틱마다 지금 작업 목록을 넘긴다. 발동하면 `Prepare`, 카운트다운 중 남은 일이 다시 생기면 `Closed(AutoStopped)`.
     pub fn observe(&mut self, jobs: &[JobView]) -> Option<AfterActionEvent> {
         // 지운 남은 일이 있으면 혼합 틱('하나는 완료, 하나는 지움')이라 발동하지 않는다
-        let fired = should_fire(&self.prev, jobs) && !std::mem::take(&mut self.removed_unseen);
+        // 표지는 다음 관찰 한 번만 막는다: 발동할 때가 아니어도 내려야 나중의 끝남을 막지 않는다
+        let removed = std::mem::take(&mut self.removed_unseen);
+        let fired = should_fire(&self.prev, jobs) && !removed;
         let remaining = jobs.iter().any(JobView::is_remaining);
         self.prev = jobs.to_vec();
         self.generation += 1;

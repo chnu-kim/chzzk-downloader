@@ -51,7 +51,7 @@ use crate::progress::{Meter, Phase, Progress};
 
 pub use part::{Discarded, Finalized, PartFile, PartOwner, Sidecar, discard_partial};
 pub use retry::{Failure, NETWORK_PATIENCE_MS, RETRY_BACKOFF_MAX_MS, RetryPolicy};
-use retry::{Patience, is_connection_failure};
+use retry::{Patience, is_busy_server, is_connection_failure};
 pub use segmented::pick_variant;
 pub use throttle::{RateKnob, Throttle, Throttles};
 
@@ -295,7 +295,7 @@ impl Job<'_> {
     /// `resolve` 후 방식이 요청과 같은지 확인한다.
     ///
     /// 연결 계열 실패는 빠른 재시도(조용히) 뒤 인내 모드로 기다린다. 홈 카드의 대화형 `Chzzk::resolve`는
-    /// 이 경로를 타지 않는다(사용자가 30분을 기다리면 안 된다).
+    /// 이 경로를 타지 않는다(사용자가 30분을 기다리면 안 된다). 5xx·408·429는 파일 요청처럼 빠른 재시도만 한다.
     async fn resolve(&mut self) -> Result<Resolved, Error> {
         // 넘겨받은 결과는 같은 컨텐츠일 때만 쓴다(다르면 버리고 조회한다). 방식 확인은 조회한 결과와 같다
         if let Some(r) = self
@@ -317,14 +317,17 @@ impl Job<'_> {
                 Ok(r) => break r,
                 Err(e) => e,
             };
-            if !is_connection_failure(&e) {
+            let connection = is_connection_failure(&e);
+            if connection || is_busy_server(&e) {
+                quick += 1;
+                if policy.allows_retry(quick) {
+                    self.sleep(policy.delay(quick - 1)).await?;
+                    continue;
+                }
+            }
+            if !connection {
                 self.keep_partial = true;
                 return Err(e);
-            }
-            quick += 1;
-            if policy.allows_retry(quick) {
-                self.sleep(policy.delay(quick - 1)).await?;
-                continue;
             }
             if let Err(e) = self
                 .wait_for_network(&mut patience, e, started.elapsed())

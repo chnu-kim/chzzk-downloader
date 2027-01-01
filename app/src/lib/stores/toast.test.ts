@@ -360,6 +360,22 @@ describe('토스트 낭독(ADR-0033)', () => {
     s.clear();
   });
 
+  it('같은 글의 오류는 한 장만 남고 다시 읽는다. 동작이 있거나 글이 다르면 따로 남는다', () => {
+    const s = new ToastStore();
+    const other = s.push('다른 오류', 'danger');
+    s.push('문제가 생겼어요', 'danger');
+    s.push('문제가 생겼어요', 'danger');
+    const last = s.push('문제가 생겼어요', 'danger');
+    expect(ids(s.items)).toEqual([other, last]);
+    expect(alert).toHaveBeenCalledTimes(4);
+    const action = () => ({ action: { label: '폴더 열기', run: () => {} } });
+    s.push('파일을 찾을 수 없어요', 'danger', action());
+    s.push('파일을 찾을 수 없어요', 'danger', action());
+    expect(s.items).toHaveLength(4);
+    s.push('문제가 생겼어요', 'info');
+    expect(s.items.some((i) => i.id === last)).toBe(true);
+  });
+
   it('danger는 assertive로 읽는다', () => {
     const s = new ToastStore();
     s.push('실패했어요', 'danger');

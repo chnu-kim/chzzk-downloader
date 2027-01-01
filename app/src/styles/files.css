@@ -2,6 +2,34 @@
    layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
    그 밖의 치수는 각 .svelte의 <style>에 둔다. */
 
+/* 끌 수 있는 줄(fileDrag.ts가 속성을 단다, ADR-1002) */
+.file[draggable='true']:hover {
+  background: var(--surface-2);
+}
+/* 길게 내려가며 골라도 [목록에서 지우기]가 보인다. 낮은 창에서는 홈의 고정 줄처럼 푼다(stickyBars.ts) */
+.file-picks {
+  position: sticky;
+  top: 0;
+  /* 확인란이 줄의 확인란과 같은 세로선에 선다: 테두리는 상자의 것만큼이다 */
+  border-inline: 1px solid var(--bg);
+}
+@media (forced-colors: active) {
+  .file-picks {
+    border-color: Canvas;
+  }
+}
+:root[data-sticky="off"] .file-picks {
+  position: static;
+}
+/* 고른 줄과 확인란 자리는 다운로드 목록과 같다(ADR-0812) */
+.file.picked,
+.file.picked:hover {
+  background: var(--accent-soft);
+}
+.file-check {
+  width: var(--radio-size);
+  flex: none;
+}
 .file-thumb {
   /* 88 */
   width: calc(var(--space-64) + var(--space-24));

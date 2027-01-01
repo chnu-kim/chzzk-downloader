@@ -139,6 +139,8 @@
     switch (n.kind) {
       case 'notFound':
         return lost(t('file.notFound'));
+      case 'different':
+        return lost(t('file.different'));
       case 'someMissing':
         return lost(t('card.note.someMissing', { n: n.total, m: n.missing }));
       case 'drive':

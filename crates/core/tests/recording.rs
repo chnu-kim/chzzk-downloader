@@ -2124,3 +2124,90 @@ async fn audit_logs_gone_segment_gap() {
     assert_eq!(field(&gaps[0], "count"), "1");
     assert!(audit.of("refresh").is_empty());
 }
+
+/// 서명이 만료된 순간 방송 정보 조회가 잠깐 500이어도 녹화는 이어진다.
+#[tokio::test]
+async fn refresh_survives_a_busy_server() {
+    let s = Stream::start(
+        |n| match n {
+            0..3 => window(n as u64, 3, false),
+            3 => Pl::Status(403),
+            _ => window(3, 3, true),
+        },
+        |n| {
+            if (1..8).contains(&n) {
+                Detail::Status(500)
+            } else {
+                Detail::Open(1)
+            }
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let r = record(&s, &out, None).await.unwrap();
+    assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
+    assert_eq!(recorded_msns(&out), [0, 1, 2, 3, 4, 5]);
+}
+
+/// 조용할 때 하는 조회가 계속 실패하면 끝없이 기다리지 않는다. 받은 `.part`는 남는다.
+#[tokio::test]
+async fn idle_checks_that_keep_failing_end_the_recording() {
+    let s = Stream::start(
+        |_| window(0, 2, false),
+        |n| {
+            if n == 0 {
+                Detail::Open(1)
+            } else {
+                Detail::Status(500)
+            }
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let r = tokio::time::timeout(Duration::from_secs(30), record(&s, &out, None))
+        .await
+        .expect("끝나야 한다");
+    assert!(
+        matches!(r, Err(Error::HttpStatus { status: 500, .. })),
+        "{r:?}"
+    );
+    let (part, _) = part_files(&out);
+    assert!(part.exists(), "`.part`가 지워졌다");
+}
+
+/// 조용할 때 한 조회가 실패하면 그만두지 않고 계속 읽는다. 그사이 온 조각을 놓치지 않는다.
+#[tokio::test]
+async fn idle_check_failure_keeps_recording() {
+    // 새 조각은 조회가 실패한 뒤에 온다. 읽은 횟수로 정하면 타이머가 촘촘한 OS에서 조용해지기 전에 끝난다
+    let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = failed.clone();
+    let s = Stream::start(
+        move |_| {
+            if seen.load(Ordering::SeqCst) {
+                window(1, 3, true)
+            } else {
+                window(0, 2, false)
+            }
+        },
+        move |n| {
+            if n == 0 {
+                Detail::Open(1)
+            } else {
+                failed.store(true, Ordering::SeqCst);
+                Detail::Status(500)
+            }
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let r = record(&s, &out, None).await.unwrap();
+    assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
+    assert_eq!(recorded_msns(&out), [0, 1, 2, 3]);
+    assert!(
+        s.details.load(Ordering::SeqCst) > 1,
+        "조용할 때 조회해야 한다"
+    );
+}

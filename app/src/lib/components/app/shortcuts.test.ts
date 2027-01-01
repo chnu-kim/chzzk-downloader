@@ -140,10 +140,11 @@ describe('GlobalShortcuts', () => {
     ui.searchTarget = { focus: find };
     try {
       expect(await fireEvent.keyDown(window, { key: 'f', ctrlKey: true })).toBe(false);
-      expect(find).toHaveBeenCalledTimes(1);
+      expect(await fireEvent.keyDown(window, { key: 'ㄹ', code: 'KeyF', ctrlKey: true })).toBe(false);
+      expect(find).toHaveBeenCalledTimes(2);
       ui.downloadOpen = true;
       expect(await fireEvent.keyDown(window, { key: 'f', ctrlKey: true })).toBe(true);
-      expect(find).toHaveBeenCalledTimes(1);
+      expect(find).toHaveBeenCalledTimes(2);
     } finally {
       ui.downloadOpen = false;
       ui.searchTarget = null;

@@ -709,6 +709,112 @@ async fn downloaded_videos_keep_their_thumbnail() {
     assert_eq!(get(&app, &address).await.status(), 404);
 }
 
+/// 치지직의 그림을 남기지 못한 기록은 그 파일의 장면을 보인다. 치지직에 묻지 않고, 한 번 만들어 두고, 기록과 함께 지운다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_without_a_picture_shows_a_frame_of_its_file() {
+    let e = Env::new().await;
+    e.save_session(false);
+    let dir = e.root().join("영상");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.mp4"), b"x").unwrap();
+    let record = |id: u64, extra: serde_json::Value| {
+        let mut r = serde_json::json!({
+            "id": id, "jobId": 0, "content": { "kind": "clip", "clipId": format!("ClipTest0{id}") },
+            "channelId": null, "channelName": "채널", "title": "제목", "playbackKind": "progressive",
+            "qualityLabel": "720p", "audioOnly": false, "bytes": 1, "finishedAt": id, "origin": "downloaded",
+            // 명령줄의 `--out D:/영상`이 남긴 모양
+            "output": format!("{}/a.mp4", dir.to_str().unwrap().replace('\\', "/")),
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            r[k] = v.clone();
+        }
+        r
+    };
+    let data = e.root().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let file = serde_json::json!({ "v": 2, "nextId": 4, "records": [
+        record(1, serde_json::json!({})),
+        record(2, serde_json::json!({ "replaced": true })),
+        record(3, serde_json::json!({ "audioOnly": true })),
+    ]});
+    std::fs::write(data.join("library.json"), file.to_string()).unwrap();
+
+    let app = e.open();
+    let thumbs = |app: &App| -> Vec<Option<String>> {
+        let list = app.list_library().unwrap();
+        list.into_iter().rev().map(|r| r.thumb).collect()
+    };
+    // 장면을 만들 수 없는 OS
+    assert_eq!(thumbs(&app), [None, None, None]);
+    assert_eq!(get(&app, "thumb://localhost/f/1").await.status(), 404);
+
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    app.thumbs.set_frame({
+        let asked = Arc::clone(&asked);
+        Arc::new(move |p| {
+            asked.lock().unwrap().push(p.to_path_buf());
+            p.is_file().then(|| fixture("testdata/synthetic/thumb.jpg"))
+        })
+    });
+    let list = thumbs(&app);
+    let address = list[0].clone().unwrap();
+    assert!(address.starts_with("thumb://localhost/f/1?v="), "{address}");
+    assert_eq!(list[1..], [None, None]);
+    for _ in 0..2 {
+        assert_eq!(get(&app, &address).await.status(), 200);
+    }
+    // 셸 함수가 받는 모양으로 바꿔 넘긴다
+    let want = match cfg!(windows) {
+        true => dir.join("a.mp4").into_os_string(),
+        false => format!("{}/a.mp4", dir.to_str().unwrap()).into(),
+    };
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(
+        asked.iter().map(|p| p.as_os_str()).collect::<Vec<_>>(),
+        [&want]
+    );
+    assert_eq!(get(&app, "thumb://localhost/f/2").await.status(), 404);
+    assert_eq!(get(&app, "thumb://localhost/f/9").await.status(), 404);
+    assert!(e.api.received_requests().await.unwrap().is_empty());
+
+    assert_eq!(e.kept(), 1);
+    app.remove_library_record(1).await.unwrap();
+    assert_eq!(e.kept(), 0);
+}
+
+/// 장면을 뽑지 못하는 파일은 한 번만 읽는다. 없던 파일은 돌아오면 다시 본다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_without_a_frame_is_read_once() {
+    let e = Env::new().await;
+    e.save_session(false);
+    let data = e.root().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let output = e.root().join("a.mp4");
+    let record = serde_json::json!({
+        "id": 1, "jobId": 0, "content": { "kind": "clip", "clipId": "ClipTest01" }, "channelId": null,
+        "channelName": "채널", "title": "제목", "playbackKind": "progressive", "qualityLabel": "720p",
+        "audioOnly": false, "bytes": 1, "finishedAt": 1, "origin": "downloaded", "output": output,
+    });
+    let file = serde_json::json!({ "v": 2, "nextId": 2, "records": [record] });
+    std::fs::write(data.join("library.json"), file.to_string()).unwrap();
+    let app = e.open();
+    let asked = Arc::new(Mutex::new(0));
+    app.thumbs.set_frame({
+        let asked = Arc::clone(&asked);
+        Arc::new(move |_| {
+            *asked.lock().unwrap() += 1;
+            None
+        })
+    });
+    for (there, want) in [(false, 1), (false, 2), (true, 3), (true, 3)] {
+        if there {
+            std::fs::write(&output, b"x").unwrap();
+        }
+        assert_eq!(get(&app, "thumb://localhost/f/1").await.status(), 404);
+        assert_eq!(*asked.lock().unwrap(), want);
+    }
+}
+
 /// 조회 결과와 작업에 그림 주소가 실린다: 추가할 때도, 다 받은 뒤에도, 앱을 다시 켜 남긴 그림만 있을 때도.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lookups_and_jobs_carry_their_picture() {
@@ -1381,4 +1487,38 @@ async fn linking_keeps_facts_of_the_card() {
         .await
         .unwrap();
     assert_eq!(job.broadcast_at.as_deref(), Some(START));
+}
+
+/// 기록에 다른 파일을 이으면 앞선 파일의 장면을 버리고 새 파일에서 다시 뽑는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relinking_drops_the_old_frame() {
+    let e = Env::new().await;
+    e.save_session(false);
+    let data = e.root().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let record = serde_json::json!({
+        "id": 1, "jobId": 0, "content": { "kind": "clip", "clipId": "ClipTest01" }, "channelId": null,
+        "channelName": "채널", "title": "제목", "playbackKind": "progressive", "qualityLabel": "720p",
+        "audioOnly": false, "bytes": 1, "finishedAt": 1, "origin": "downloaded", "output": e.root().join("a.mp4"),
+    });
+    let file = serde_json::json!({ "v": 2, "nextId": 2, "records": [record] });
+    std::fs::write(data.join("library.json"), file.to_string()).unwrap();
+    let app = e.open();
+    let asked = Arc::new(Mutex::new(0u8));
+    app.thumbs.set_frame({
+        let asked = Arc::clone(&asked);
+        Arc::new(move |_| {
+            let mut n = asked.lock().unwrap();
+            *n += 1;
+            Some([b"\x89PNG\r\n\x1a\n".as_slice(), &[*n]].concat())
+        })
+    });
+    for (relinked, want) in [(false, 1), (false, 1), (true, 2)] {
+        if relinked {
+            app.thumbs.on_record_relinked(1).await;
+        }
+        let res = get(&app, "thumb://localhost/f/1").await;
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.body().last(), Some(&want));
+    }
 }

@@ -4,8 +4,9 @@
 //! 만든다. 그래야 그 볼륨을 Windows에 꽂았을 때 열 수 없는 이름이 생기지 않는다. 감지에 실패하거나 모르는 종류
 //! (FUSE 등)이면 안전한 쪽인 Windows 규칙을 쓴다. 코어 API는 바뀌지 않는다: 셸이 `Platform`을 골라 넘길 뿐이다.
 //!
-//! 여기서 하지 않는 것(이월): FAT32 4GiB 제한·여유 공간·클라우드 폴더·경로 길이 같은 block/warn 검사, 유니코드 정규화.
-//! 이 모듈은 "종류 감지 → `Platform` 선택"까지만 한다.
+//! 남은 공간(`available_bytes`)도 여기서 읽는다. 모자란지는 화면이 정한다(§16.2).
+//!
+//! 여기서 하지 않는 것(이월): FAT32 4GiB 제한·클라우드 폴더·경로 길이 같은 block/warn 검사, 유니코드 정규화.
 
 use std::path::Path;
 
@@ -44,6 +45,60 @@ pub fn naming_platform(host: Platform, fs: VolumeFs) -> Platform {
 /// `dir`이 놓인 볼륨 기준 파일명 규칙: `naming_platform(Platform::current(), detect(dir))`.
 pub fn platform_for_dir(dir: &Path) -> Platform {
     naming_platform(Platform::current(), detect(dir))
+}
+
+/// `dir`에 더 쓸 수 있는 바이트. 폴더가 아직 없으면 가장 가까운 조상으로 본다. 읽지 못하면 `None`.
+pub fn available_bytes(dir: &Path) -> Option<u64> {
+    available_in(nearest_existing(dir)?)
+}
+
+#[cfg(windows)]
+fn available_in(dir: &Path) -> Option<u64> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows::core::HSTRING;
+
+    let mut free = 0u64;
+    // SAFETY: 경로와 `free`는 호출 동안 살아 있다. 사용자 할당량이 걸렸으면 그만큼만 준다
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(dir), Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
+/// Finder처럼 시스템이 비워 줄 수 있는 자리까지 센다. `statfs`의 수는 그것을 빼 실제보다 작다
+#[cfg(target_os = "macos")]
+fn available_in(dir: &Path) -> Option<u64> {
+    use objc2_foundation::{
+        NSArray, NSNumber, NSString, NSURL, NSURLVolumeAvailableCapacityForImportantUsageKey,
+    };
+
+    let url = NSURL::fileURLWithPath(&NSString::from_str(dir.to_str()?));
+    // SAFETY: Foundation이 내보내는 상수다
+    let key = unsafe { NSURLVolumeAvailableCapacityForImportantUsageKey };
+    let free = url
+        .resourceValuesForKeys_error(&NSArray::from_slice(&[key]))
+        .ok()
+        .and_then(|v| v.objectForKey(key))
+        .and_then(|v| v.downcast::<NSNumber>().ok())
+        .map(|n| n.unsignedLongLongValue());
+    // APFS가 아닌 볼륨은 0을 준다
+    free.filter(|n| *n > 0).or_else(|| unix_available(dir))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn available_in(dir: &Path) -> Option<u64> {
+    unix_available(dir)
+}
+
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)] // 두 필드의 폭이 OS마다 다르다
+fn unix_available(dir: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let c = CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `c`는 널로 끝나는 유효한 경로이고, `buf`는 `statvfs`가 채울 수 있는 크기의 0 초기화 구조체다.
+    let mut buf: libc::statvfs = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::statvfs(c.as_ptr(), &mut buf) };
+    (rc == 0).then(|| (buf.f_bavail as u64).saturating_mul(buf.f_frsize as u64))
 }
 
 /// macOS `statfs.f_fstypename` → 종류.
@@ -91,7 +146,6 @@ pub fn detect(dir: &Path) -> VolumeFs {
 }
 
 /// 존재하는 가장 가까운 조상(자기 자신 포함). 상대 경로의 끝은 현재 폴더다.
-#[cfg(not(windows))]
 fn nearest_existing(dir: &Path) -> Option<&Path> {
     let mut cur = dir;
     loop {
@@ -150,6 +204,20 @@ fn detect_existing(_path: &Path) -> VolumeFs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn available_bytes_looks_up_to_an_existing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        // 첫 다운로드 전에는 저장 폴더가 아직 없다
+        assert!(available_bytes(&dir.path().join("아직/없음")).unwrap() > 0);
+        #[cfg(windows)]
+        assert_eq!(
+            available_bytes(Path::new(
+                r"\\?\Volume{00000000-0000-0000-0000-000000000000}\x"
+            )),
+            None
+        );
+    }
 
     /// 3 호스트 × 6 종류 전수 표
     #[test]

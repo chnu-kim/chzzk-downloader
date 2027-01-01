@@ -15,11 +15,13 @@
     jobBlock,
     jobButtons,
     queueAhead,
+    retryable,
     spaceAction,
     type JobAction,
   } from '../../jobs';
   import { afterDoneFailedKey, afterDoneStatusKey } from '../../afterDone';
   import { afterDoneReasonText } from '../../platform';
+  import { RangePicker } from '../../pickRange';
   import { rateWindowActive, rateWindowNote } from '../../rateWindow';
   import { afterDone } from '../../stores/afterDone.svelte';
   import { auth } from '../../stores/auth.svelte';
@@ -57,6 +59,24 @@
     picked.clear();
     if (on) for (const id of jobs.selectable) picked.add(id);
   }
+  const ranges = new RangePicker<JobId>();
+  const pick = (id: JobId, on: boolean, range: boolean) =>
+    ranges.pick(
+      picked,
+      jobs.order.filter((x) => canPick.has(x)),
+      id,
+      on,
+      range,
+    );
+  // 고른 줄을 끌면 고른 것 가운데 파일이 있는 것이 함께 나간다(내 파일과 같다)
+  const movable = $derived(
+    chosen.filter((id) => {
+      const j = jobs.state.jobs.get(id);
+      return j?.status === 'completed' && !j.missing;
+    }),
+  );
+  const dragged = (id: JobId) => (movable.includes(id) ? movable : [id]);
+
   async function removePicked() {
     jobs.removeSelected(chosen);
     picked.clear();
@@ -187,13 +207,30 @@
     return (el.tagName === 'BUTTON' || el.getAttribute('role') === 'link' || el.matches('input[type="checkbox"]')) && !el.closest('[role="menu"]');
   }
 
+  const buttonsOf = (job: JobDto) =>
+    jobButtons(job, jobs.state.progress.get(job.id), settings.cookiesEnabled, jobBlock(job, auth.status), settings.naverCookiesSaved, jobs.cookiesAtFailure.get(job.id));
+
+  // ───────── 실패한 것을 한꺼번에 ─────────
+  let retrying = $state(false);
+  async function retryAll(ids: readonly JobId[]) {
+    retrying = true;
+    try {
+      await jobs.resumeEach(ids);
+    } finally {
+      retrying = false;
+    }
+    await tick();
+    // 누른 단추는 사라진다
+    if (document.activeElement === document.body && tabbableId !== null) focusItem(tabbableId);
+  }
+
   function onkeydown(e: KeyboardEvent, job: JobDto) {
     if (isImeKey(e)) return;
     // 행 안 단추·메뉴의 Space·Enter·Delete는 그쪽이 받는다(두 번 돌지 않게). ↑↓·Home·End만 행 이동으로 받는다(DC-59)
     if (e.target !== e.currentTarget && !innerNav(e)) return;
     const order = jobs.order;
     const i = order.indexOf(job.id);
-    const b = jobButtons(job, jobs.state.progress.get(job.id), settings.cookiesEnabled, jobBlock(job, auth.status), settings.naverCookiesSaved, jobs.cookiesAtFailure.get(job.id));
+    const b = buttonsOf(job);
     let action: JobAction | null = null;
     switch (e.key) {
       case 'ArrowDown':
@@ -250,13 +287,14 @@
           tabbable={tabbableId === job.id}
           pickable={canPick.size === 0 ? null : canPick.has(job.id)}
           picked={picked.has(job.id)}
-          onpick={(on) => (on ? picked.add(job.id) : picked.delete(job.id))}
+          onpick={(on, range) => pick(job.id, on, range)}
+          dragCount={picked.has(job.id) ? dragged(job.id).length : 1}
           reportCopied={jobs.reportCopied.on && jobs.reportCopiedId === job.id}
           onaction={(a) => void jobs.request(job.id, a)}
           onkeydown={(e) => onkeydown(e, job)}
           onfocus={() => onfocus(job)}
           onpointer={() => onpoint(job)}
-          ondragout={() => jobs.dragOut(job.id)}
+          ondragout={(picture) => jobs.dragOut(dragged(job.id), picture)}
         />
       </li>
     {/each}
@@ -311,6 +349,13 @@
                 windowActive && throttled(group.jobs) ? rateWindowNote() : null,
               ].filter((n) => n != null))}
               {#if notes.length}<span class="group-note">{notes.join('\u00a0· ')}</span>{/if}
+            {/if}
+            {#if group.id === 'stopped'}
+              {const failed = $derived(retryable(group.jobs, buttonsOf))}
+              <!-- 하나뿐이면 그 행의 단추로 충분하다 -->
+              {#if failed.length > 1 || retrying}
+                <span class="group-action"><Button variant="ghost" size="sm" loading={retrying} onclick={() => void retryAll(failed)}>{t('action.retryAll')}</Button></span>
+              {/if}
             {/if}
           </div>
           {@render rows(group.jobs)}
@@ -403,6 +448,9 @@
     font-size: var(--text-caption);
     line-height: var(--leading-caption);
     color: var(--fg-muted);
+  }
+  .group-action {
+    margin-inline-start: auto;
   }
   .group-title {
     flex: none;

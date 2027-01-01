@@ -280,6 +280,8 @@ pub(crate) async fn run(
                     job.wait_for_network(&mut patience, e, since_progress.elapsed())
                         .await?;
                     since_progress = TokioInstant::now();
+                    // 기다리는 사이 새 주소도 만료됐을 수 있다(progressive의 `recover`와 같다)
+                    refreshed_at = None;
                     continue 'refresh;
                 }
                 Err(Failure::Retry(e) | Failure::Fatal(e)) => return Err(e),
@@ -360,6 +362,7 @@ async fn acquire(job: &mut Job<'_>, mut src: Option<(Url, Vec<Quality>)>) -> Res
             Err(Failure::Retry(e)) if is_connection_failure(&e) => {
                 job.wait_for_network(&mut patience, e, started.elapsed())
                     .await?;
+                just_refreshed = false;
                 src = Some((master_url, tracks));
             }
             Err(Failure::Expired) if just_refreshed => {

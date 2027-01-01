@@ -45,6 +45,9 @@ chzzk-shell = { path = "../../crates/shell" }
 dirs = "7.0.0"
 # tauri::generate_context!()가 tauri.conf.json의 plugins(updater pubkey)를 serde_json 값으로 펼친다
 serde_json = "1.0.151"
+# 화면이 그려 보낸 끌기 그림을 푼다(drag_out.rs). chzzk-shell과 같은 버전이다
+base64 = "0.23.1"
+serde = { version = "1.0.229", features = ["derive"] }
 # 명령줄 모드(cli.rs): 멀티 스레드 런타임·Ctrl+C. 새 crate는 없다(Tauri가 이미 같은 기능을 쓴다)
 tokio = { version = "1.53.2", default-features = false, features = ["rt", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1.44"
@@ -75,11 +78,16 @@ webview2-com = "0.39.1"
 # Win32_System_Console: GUI exe가 명령줄 하위 명령을 받으면 부모 콘솔에 안내 한 줄을 쓴다(cli.rs `use_console_exe`)
 # Win32_Foundation·Win32_System_Threading·Win32_UI_WindowsAndMessaging: WM_ENDSESSION 스레드 훅(session_end.rs)
 # Win32_UI_Shell·Win32_System_Com·Win32_System_Registry: 받은 파일 열기(open_file.rs)
-# Win32_System_Ole: 받은 파일 끌어내기(drag_out.rs)
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Console", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# Win32_Graphics_Gdi·Win32_System_Ole·Win32_UI_Input_KeyboardAndMouse: 받은 파일 끌어내기(drag_out.rs)
+# Win32_Graphics_Imaging·Win32_System_Com_StructuredStorage: 받은 파일의 장면 그림(file_frame.rs)
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Console", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# 받은 파일을 휴지통으로(trash.rs). Tauri가 이미 쓰는 GTK의 것이다
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.22.11"
 
 # macOS 종료 알림(NSWorkspaceWillPowerOffNotification) 관찰(session_end.rs). 새 crate는 없다(tao가 같은 버전을 쓴다)
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "block2"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSNotification", "NSString", "NSOperation", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSNotification", "NSString", "NSOperation", "NSURL", "block2"] }

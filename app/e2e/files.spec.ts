@@ -50,6 +50,8 @@ const MANY = Array.from({ length: 40 }, (_, i) => rec(100 - i, `긴 목록 ${i +
 const search = (app: App) => app.page.getByRole('searchbox', { name: t('files.search') });
 const tab = (app: App) => app.page.locator('[data-view-button="files"]');
 const row = (app: App, id: number) => app.page.locator(`[data-file="${id}"]`);
+/** 줄의 단추 가운데 [⋯]가 아닌 것(폴더 또는 '찾을 수 없음') */
+const fileButton = (app: App, id: number) => row(app, id).locator('button:not([aria-haspopup])');
 const rows = (app: App) => app.page.locator('[data-file]');
 const lost = (app: App, id: number) => row(app, id).getByRole('button', { name: t('file.notFound') });
 const windowOf = (app: App) => app.page.getByRole('dialog');
@@ -148,9 +150,108 @@ test('옮긴 파일을 고르면 보통 줄이 되고, 닫으면 초점이 그 �
   await app.page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(lost(app, 1)).toHaveCount(0);
-  await expect(row(app, 2).getByRole('button')).toBeFocused();
+  await expect(fileButton(app, 2)).toBeFocused();
   await app.page.keyboard.press('Enter');
   await expect.poll(() => app.args('reveal_library_file')).toEqual([{ id: 2 }]);
+});
+
+test('Windows: 줄을 잡아 끌면 그 파일과 그림을 셸에 넘기고, 단추와 없는 파일은 끌리지 않는다', async ({ app }, info) => {
+  await open(app, { platform: 'windows', library: FEW, libraryFiles: { 2: 'missing' } });
+  await expect(lost(app, 2)).toBeVisible();
+  const pull = async (target: Locator) => {
+    const b = (await target.boundingBox())!;
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await app.page.mouse.move(x, y);
+    await app.page.mouse.down();
+    await app.page.mouse.move(x - 40, y + 20, { steps: 5 });
+    await app.page.mouse.up();
+  };
+  await pull(row(app, 2).locator('.title'));
+  await pull(fileButton(app, 4));
+  await pull(row(app, 4).locator('.title'));
+  await expect.poll(async () => (await app.args('drag_library_file')).length).toBe(1);
+  const [{ ids, picture }] = (await app.args('drag_library_file')) as { ids: number[]; picture: { width: number; height: number; rgba: string } }[];
+  expect(ids).toEqual([4]);
+  const px = Buffer.from(picture.rgba, 'base64');
+  expect(px.length).toBe(picture.width * picture.height * 4);
+  // 기본 그림(정사각형)이 아니라 장면과 제목이 나란한 카드다
+  expect(picture.width).toBeGreaterThan(picture.height * 2);
+  await expect(row(app, 4)).toHaveCSS('cursor', 'grab');
+  await expect(fileButton(app, 4)).toHaveCSS('cursor', 'default');
+  const url = await app.page.evaluate(({ width, height, rgba }) => {
+    const c = Object.assign(document.createElement('canvas'), { width, height });
+    const bytes = Uint8ClampedArray.from(atob(rgba), (ch) => ch.charCodeAt(0));
+    c.getContext('2d')!.putImageData(new ImageData(bytes, width, height), 0, 0);
+    return c.toDataURL();
+  }, picture);
+  await info.attach('drag-picture', { body: Buffer.from(url.split(',')[1], 'base64'), contentType: 'image/png' });
+});
+
+test('Windows: 고른 줄을 끌면 고른 파일이 함께 나가고, 고르지 않은 줄은 그것만 나간다', async ({ app }, info) => {
+  await open(app, { platform: 'windows', library: FEW, libraryFiles: { 2: 'missing' } });
+  await expect(lost(app, 2)).toBeVisible();
+  const ids = FEW.map((r) => r.id);
+  const shown = await app.page.locator('[data-file]').evaluateAll((l) => l.map((e) => Number((e as HTMLElement).dataset.file)));
+  // 첫 줄을 고르고 Shift로 끝에서 둘째 줄까지 고른다
+  const box = (id: number) => row(app, id).getByRole('checkbox');
+  await box(shown[0]).click();
+  await box(shown.at(-2)!).click({ modifiers: ['Shift'] });
+  for (const id of shown.slice(0, -1)) await expect(box(id)).toBeChecked();
+  await expect(box(shown.at(-1)!)).not.toBeChecked();
+  const pull = async (id: number) => {
+    const b = (await row(app, id).locator('.title').boundingBox())!;
+    await app.page.mouse.move(b.x + 20, b.y + b.height / 2);
+    await app.page.mouse.down();
+    await app.page.mouse.move(b.x + 60, b.y + b.height / 2 + 20, { steps: 5 });
+    await app.page.mouse.up();
+  };
+  await pull(shown.find((id) => id !== 2)!);
+  await pull(shown.at(-1)!);
+  await expect.poll(async () => (await app.args('drag_library_file')).length).toBe(2);
+  const calls = (await app.args('drag_library_file')) as { ids: number[]; picture: { width: number; height: number; rgba: string } }[];
+  expect(calls[0].ids).toEqual(shown.slice(0, -1).filter((id) => id !== 2));
+  expect(calls[1].ids).toEqual([shown.at(-1)]);
+  expect(ids).toContain(calls[1].ids[0]);
+  const url = await app.page.evaluate(({ width, height, rgba }) => {
+    const c = Object.assign(document.createElement('canvas'), { width, height });
+    c.getContext('2d')!.putImageData(new ImageData(Uint8ClampedArray.from(atob(rgba), (ch) => ch.charCodeAt(0)), width, height), 0, 0);
+    return c.toDataURL();
+  }, calls[0].picture);
+  await info.attach('drag-many', { body: Buffer.from(url.split(',')[1], 'base64'), contentType: 'image/png' });
+});
+
+test('파일이 있는 줄도 [⋯]에서 기록을 지우고 되돌린다', async ({ app }) => {
+  await open(app, { library: FEW });
+  await expect(row(app, 4)).toBeVisible();
+  await row(app, 4).locator('[aria-haspopup="menu"]').click();
+  await app.page.getByRole('menuitem', { name: t('file.forget') }).click();
+  await expect(row(app, 4)).toHaveCount(0);
+  await expect.poll(() => app.args('remove_library_record')).toEqual([{ id: 4, stage: 'hold' }]);
+  await app.page.getByRole('button', { name: t('action.undo') }).click();
+  await expect(row(app, 4)).toBeVisible();
+});
+
+test('여러 줄을 골라 한꺼번에 지우고 되돌린다. 거르기로 가려진 줄은 지우지 않는다', async ({ app }) => {
+  await open(app, { library: FEW });
+  const { page } = app;
+  const all = page.getByRole('checkbox', { name: t('list.selectAll') });
+  const remove = page.getByRole('button', { name: t('action.remove') });
+  const total = await rows(app).count();
+  await expect(remove).toHaveCount(0);
+  await all.click();
+  await expect(page.getByText(t('list.selected', { n: String(total) }))).toBeVisible();
+  await search(app).fill('금요일');
+  await expect(rows(app)).toHaveCount(1);
+  await expect(page.getByText(t('list.selected', { n: '1' }))).toBeVisible();
+  await remove.click();
+  await expect.poll(() => app.args('remove_library_record')).toEqual([{ id: 4, stage: 'hold' }]);
+  await search(app).fill('');
+  await expect(rows(app)).toHaveCount(total - 1);
+  await remove.click();
+  await expect(rows(app)).toHaveCount(0);
+  await page.getByRole('button', { name: t('action.undo') }).click();
+  await expect(rows(app)).toHaveCount(total);
+  await expect(remove).toHaveCount(0);
 });
 
 test('없어진 파일의 [다시 다운로드]는 다운로드 창으로 이어지고, 닫으면 그 줄로 돌아온다', async ({ app }) => {
@@ -179,7 +280,7 @@ test('파일 창이 열린 사이 파일이 돌아와 누르던 단추가 사라
   await expect(dialog.getByRole('button', { name: t('common.close') })).toBeFocused();
   await app.page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(row(app, 2).getByRole('button')).toBeFocused();
+  await expect(fileButton(app, 2)).toBeFocused();
 });
 
 test('홈에서 찾은 말로 내 파일을 찾고, 돌아가면 홈의 찾는 말이 남아 있다', async ({ app }) => {
@@ -197,6 +298,72 @@ test('홈에서 찾은 말로 내 파일을 찾고, 돌아가면 홈의 찾는 �
   await expect(tab(app)).toBeFocused();
 });
 
+/** 창이 떠오르는 움직임이 끝날 때까지 */
+const settled = (page: App['page']) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+
+test('파일을 휴지통으로 보낸다: 먼저 묻고, 그만두면 그대로다', async ({ app }, info) => {
+  await open(app, { library: FEW });
+  const { page } = app;
+  const more = row(app, 2).getByRole('button', { name: t('a11y.more', { title: '산책하며 이야기하기' }) });
+  const dialog = page.getByRole('alertdialog');
+  const ask = async () => {
+    await more.click();
+    await page.getByRole('menuitem', { name: t('file.trash') }).click();
+    await expect(dialog).toContainText('산책하며 이야기하기');
+  };
+  await more.click();
+  await settled(page);
+  await info.attach('trash-menu', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.keyboard.press('Escape');
+  await ask();
+  await expect(dialog.getByRole('button', { name: t('dialog.cancel.keepPaused') })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(row(app, 2)).toBeVisible();
+  await expect(more).toBeFocused();
+  expect(await app.args('trash_library_files')).toEqual([]);
+  await ask();
+  await settled(page);
+  await info.attach('trash-one', { body: await page.screenshot(), contentType: 'image/png' });
+  await dialog.getByRole('button', { name: t('file.trash') }).click();
+  await expect(row(app, 2)).toHaveCount(0);
+  await expect(page.getByText(t('toast.trashed', { title: '산책하며 이야기하기' })).first()).toBeVisible();
+  await expect(fileButton(app, 1)).toBeFocused();
+  expect(await app.args('trash_library_files')).toEqual([{ ids: [2] }]);
+});
+
+test('골라서 휴지통으로 보낸다: 없는 파일은 세지 않고, 못 보낸 파일은 남아 까닭을 말한다', async ({ app }, info) => {
+  await open(app, { library: FEW, libraryFiles: { 2: 'missing' }, trash: { 3: 'noTrash' } });
+  const { page } = app;
+  await expect(lost(app, 2)).toBeVisible();
+  const total = await rows(app).count();
+  await page.getByRole('checkbox', { name: t('list.selectAll') }).click();
+  await page.getByRole('button', { name: t('file.trash') }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText(t('dialog.trashMany.title', { n: String(total - 1) }));
+  await settled(page);
+  await info.attach('trash-many', { body: await page.screenshot(), contentType: 'image/png' });
+  await dialog.getByRole('button', { name: t('file.trash') }).click();
+  await expect(rows(app)).toHaveCount(2);
+  await expect(row(app, 2)).toBeVisible();
+  await expect(row(app, 3)).toBeVisible();
+  await expect(page.getByText(t('toast.trash.noTrash', { n: '1' })).first()).toBeVisible();
+  await settled(page);
+  await info.attach('trash-left', { body: await page.screenshot(), contentType: 'image/png' });
+});
+
+test('마지막 파일까지 휴지통으로 보내면 창이 닫히고 초점이 남는다', async ({ app }) => {
+  await open(app, { library: FEW });
+  const { page } = app;
+  await page.getByRole('checkbox', { name: t('list.selectAll') }).click();
+  await page.getByRole('button', { name: t('file.trash') }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: t('file.trash') }).click();
+  await expect(rows(app)).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await tab(app).click();
+});
+
 test('기록을 지우고 되돌린다', async ({ app }) => {
   await open(app, { library: FEW, libraryFiles: { 2: 'missing' } });
   await lost(app, 2).click();
@@ -204,7 +371,7 @@ test('기록을 지우고 되돌린다', async ({ app }) => {
   await expect(windowOf(app)).toHaveCount(0);
   await expect(row(app, 2)).toHaveCount(0);
   // 다음 줄의 단추
-  await expect(row(app, 1).getByRole('button')).toBeFocused();
+  await expect(fileButton(app, 1)).toBeFocused();
   await expect(app.page.getByText(t('toast.removed', { title: '산책하며 이야기하기' })).first()).toBeVisible();
   await app.page.getByRole('button', { name: t('action.undo') }).click();
   await expect(lost(app, 2)).toBeVisible();
@@ -226,11 +393,11 @@ test('드라이브가 없으면 누를 것이 없고, 다시 꽂고 돌아오면
   await open(app, { library: FEW, libraryFiles: { 2: 'driveMissing' } });
   await expect(row(app, 2)).toContainText(t('file.driveGone'));
   await expect(row(app, 2)).toContainText(t('files.drive', { drive: DRIVE }).replace(' ', '\u00a0'));
-  await expect(row(app, 2).getByRole('button')).toHaveCount(0);
+  await expect(fileButton(app, 2)).toHaveCount(0);
   await app.ctl((c) => c.windowFocus(false), null);
   await app.ctl((c) => c.setLibraryFiles({ 2: 'present' }), null);
   await app.ctl((c) => c.windowFocus(true), null);
-  await expect(row(app, 2).getByRole('button')).toBeVisible();
+  await expect(fileButton(app, 2)).toBeVisible();
   await expect(row(app, 2)).not.toContainText(t('file.driveGone'));
 });
 
@@ -282,6 +449,10 @@ test('키보드만으로 찾고, 파일 창을 열고, 닫고, 홈으로 간다'
   for (const name of ['common.channel', 'common.kind', 'common.sort'] as const) {
     await kb.press('Tab');
     await expect(app.page.getByRole('combobox', { name: t(name) })).toBeFocused();
+  }
+  for (const name of [t('list.selectAll'), '산책하며 이야기하기']) {
+    await kb.press('Tab');
+    await expect(app.page.getByRole('checkbox', { name })).toBeFocused();
   }
   await kb.press('Tab');
   await expect(lost(app, 2)).toBeFocused();
@@ -394,7 +565,7 @@ test('줄에는 무엇을 언제 받았는지와 크기가 있다', async ({ app
   await open(app, { platform: 'windows', library: FEW });
   const size = formatFileSize(2 ** 30, sizeBaseOf('windows'));
   await expect(row(app, 4)).toContainText(size);
-  await expect(row(app, 4).getByRole('button')).toHaveAccessibleName(t('a11y.file.reveal', { title: '금요일 신작', what: t('files.whole'), action: revealLabel('windows') }));
+  await expect(fileButton(app, 4)).toHaveAccessibleName(t('a11y.file.reveal', { title: '금요일 신작', what: t('files.whole'), action: revealLabel('windows') }));
   const total = formatFileSize(3 * 2 ** 30, sizeBaseOf('windows'));
   await expect(app.page.getByRole('heading', { name: t('files.group', { day: t('files.today'), n: 3, size: total }) })).toBeVisible();
 });

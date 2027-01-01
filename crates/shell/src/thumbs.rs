@@ -6,6 +6,7 @@
 //! - 두 곳에 둔다. **캐시**는 다시 받을 수 있는 그림이고 상한을 넘으면 오래 안 본 것부터 지운다. **남기는 그림**
 //!   (`{app_data_dir}/thumbs`)은 받은 기록과 녹화의 그림이라 캐시를 비워도 남고 기록을 지울 때 함께 지운다.
 //! - 채널 사진은 목록에 주소가 없어 처음 보일 때 채널 정보를 한 번 묻는다. 캐시에만 두고 하루 지나면 다시 받는다(`photo`).
+//! - 치지직의 그림을 남기지 못한 기록(명령줄로 받은 클립 등)은 그 파일의 장면을 보인다(`/f/…`, `frame`). 치지직에 묻지 않는다.
 //! - 파일 이름은 해시라 주소의 글자가 경로에 들어가지 않는다.
 //! - 어떤 실패도 받기·녹화에 영향을 주지 않는다(로그만 남긴다).
 
@@ -20,7 +21,7 @@ use chzzk_core::channel::{MAX_THUMBNAIL_BYTES, normalize_channel_id};
 use chzzk_core::fsutil::atomic_write;
 use chzzk_core::http::redact_url;
 use chzzk_core::{Chzzk, ContentRef, LiveNow, Resolved, Thumbnail};
-use http::header::ORIGIN;
+use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
 use http::{Method, Request, Response};
 use sha2::{Digest, Sha256};
 use tokio::runtime::Handle;
@@ -28,7 +29,7 @@ use tokio::sync::Semaphore;
 use url::Url;
 
 use crate::library::{Library, LibraryRecord};
-use crate::manager::ClientFn;
+use crate::manager::{ClientFn, output_key};
 use crate::ownership::OwnershipGate;
 use crate::watch::ReqCtx;
 
@@ -53,6 +54,12 @@ const LIVE_SAVE_DELAYS: [Duration; 4] = [
     Duration::from_secs(60),
     Duration::from_secs(180),
 ];
+/// 파일에서 장면 그림을 만드는 수와 기다리는 시간 **[잠정]**. 멈춘 드라이브의 호출은 돌아오지 않을 수 있다: 자리를 쥔 채
+/// 남아 그런 호출이 쌓이지 않는다
+const MAX_FRAMES: usize = 2;
+const FRAME_TIMEOUT: Duration = Duration::from_secs(15);
+/// 장면을 만들 자리를 기다리는 시간
+const FRAME_QUEUE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAIN_LABEL: &str = "main";
 
 /// 그림이 무엇의 것인가.
@@ -64,6 +71,8 @@ pub enum ThumbKey {
     Live(u64),
     /// 채널 프로필 사진(소문자 채널 ID)
     Channel(String),
+    /// 받은 기록의 번호. 치지직의 그림이 없을 때 그 파일에서 만든 장면이다
+    File(u64),
 }
 
 impl ThumbKey {
@@ -96,6 +105,7 @@ impl ThumbKey {
             ThumbKey::Clip(id) => format!("/c/{id}"),
             ThumbKey::Live(id) => format!("/l/{id}"),
             ThumbKey::Channel(id) => format!("/p/{id}"),
+            ThumbKey::File(id) => format!("/f/{id}"),
         }
     }
 
@@ -106,6 +116,7 @@ impl ThumbKey {
         let key = match kind {
             "v" => ThumbKey::Video(number(id)?),
             "l" => ThumbKey::Live(number(id)?),
+            "f" => ThumbKey::File(number(id)?),
             "p" => ThumbKey::Channel(normalize_channel_id(id)?),
             "c" if !id.is_empty()
                 && id.len() <= 128
@@ -160,6 +171,7 @@ fn file_names(dir: &Path) -> HashSet<OsString> {
 /// 지금 남겨 둔 그림들. 기록이 많아도 폴더를 한 번만 읽는다.
 pub struct SavedThumbs {
     base: String,
+    frames: bool,
     names: HashSet<OsString>,
 }
 
@@ -169,6 +181,23 @@ impl SavedThumbs {
         self.names
             .contains(&OsString::from(kept_name(key)))
             .then(|| format!("{}{}", self.base, key.path()))
+    }
+
+    /// 받은 기록에 보일 그림의 주소: 남겨 둔 것, 없으면 그 파일의 장면(만들 수 있는 OS에서만). 장면이 있는지는 아직 모른다:
+    /// 없으면 `404`이고 화면은 아이콘을 보인다. 표시는 파일이 바뀌면 화면이 다시 읽게 한다.
+    pub fn of_record(&self, r: &LibraryRecord) -> Option<String> {
+        if let Some(a) = ThumbKey::of_record(r).and_then(|k| self.address(&k)) {
+            return Some(a);
+        }
+        if !self.frames || r.replaced || r.audio_only {
+            return None;
+        }
+        let mark = hex(&format!("{}|{:?}", output_key(&r.output), r.bytes), 4);
+        Some(format!(
+            "{}{}?v={mark}",
+            self.base,
+            ThumbKey::File(r.id).path()
+        ))
     }
 }
 
@@ -270,6 +299,9 @@ type PhotoTurn = Arc<tokio::sync::Mutex<Option<Instant>>>;
 /// 방송 그림을 남긴 뒤 부르는 것. 방송 번호를 준다.
 pub type LiveSavedFn = Box<dyn Fn(u64) + Send + Sync>;
 
+/// 영상 파일의 장면 하나(JPEG·PNG). 막는 호출이고 멈춘 드라이브에서는 돌아오지 않을 수 있다.
+pub type FrameFn = Arc<dyn Fn(&Path) -> Option<Vec<u8>> + Send + Sync>;
+
 struct Inner {
     client: ClientFn<Chzzk>,
     gate: Arc<OwnershipGate>,
@@ -286,6 +318,11 @@ struct Inner {
     kept_seen: Mutex<HashSet<OsString>>,
     /// 방송 그림을 남긴 뒤 부를 것(방송 번호)
     live_saved: OnceLock<LiveSavedFn>,
+    /// 이 OS가 파일의 장면을 만들 수 있으면 있다
+    frame: OnceLock<FrameFn>,
+    frames: Arc<Semaphore>,
+    /// 장면을 얻지 못한 파일. 화면에 들어올 때마다 큰 파일을 다시 읽지 않게 앱을 켜 둔 동안 기억한다
+    no_frame: Mutex<HashSet<PathBuf>>,
     fetches: Semaphore,
     endpoints: Mutex<Endpoints>,
 }
@@ -338,6 +375,9 @@ impl ThumbService {
                 known: Mutex::new(HashMap::new()),
                 photos: Mutex::new(HashMap::new()),
                 live_saved: OnceLock::new(),
+                frame: OnceLock::new(),
+                frames: Arc::new(Semaphore::new(MAX_FRAMES)),
+                no_frame: Mutex::default(),
                 fetches: Semaphore::new(MAX_FETCHES),
                 endpoints: Mutex::new(Endpoints {
                     base: "thumb://localhost".into(),
@@ -407,6 +447,74 @@ impl ThumbService {
     /// 방송 그림을 남긴 뒤 부를 것을 정한다. 한 번만 정할 수 있다.
     pub fn set_live_saved(&self, f: LiveSavedFn) {
         let _ = self.inner.live_saved.set(f);
+    }
+
+    /// 파일의 장면을 만드는 법을 정한다. 정하지 않으면 그림이 없는 기록은 아이콘이다. 한 번만 정할 수 있다.
+    pub fn set_frame(&self, f: FrameFn) {
+        let _ = self.inner.frame.set(f);
+    }
+
+    /// 받은 기록 `id`의 파일에서 장면을 만들어 남긴다. 기록이 가리키는 파일만 본다.
+    async fn frame(&self, id: u64) -> Option<Thumbnail> {
+        let key = ThumbKey::File(id);
+        let record = self.inner.library.as_ref()?.get(id)?;
+        if record.replaced {
+            return None;
+        }
+        let kept = self.kept_path(&key);
+        if let Some((t, _)) = blocking(move || read_image(&kept)).await? {
+            return Some(t);
+        }
+        let make = self.inner.frame.get()?.clone();
+        if self.no_frame().contains(&record.output) {
+            return None;
+        }
+        let output = record.output.clone();
+        let permits = self.inner.frames.clone();
+        // 앞선 장면을 기다린 시간은 이 파일의 제한 시간에 넣지 않는다. 드라이브가 멈춰 자리가 안 나면 그만둔다
+        let permit = tokio::time::timeout(FRAME_QUEUE_TIMEOUT, permits.acquire_owned())
+            .await
+            .ok()?
+            .ok()?;
+        let made = tokio::time::timeout(FRAME_TIMEOUT, async move {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            std::thread::Builder::new()
+                .name("library-frame".into())
+                .spawn(move || {
+                    let _permit = permit;
+                    let _ = tx.send(make(&record.output));
+                })
+                .ok()?;
+            rx.await.ok()?
+        });
+        // 시간을 넘긴 것은 적지 않는다: 드라이브가 늦게 깨어난 것일 수 있다
+        let made = made.await.ok()?;
+        let Some(t) = made.and_then(Thumbnail::sniff) else {
+            // 없는 파일은 나중에 돌아올 수 있다
+            let there = output.clone();
+            if blocking(move || there.is_file()).await == Some(true) {
+                self.no_frame().insert(output);
+            }
+            return None;
+        };
+        self.store_kept(&key, t.data.clone()).await;
+        // 만드는 사이 기록을 지웠으면 되돌린다
+        if self
+            .inner
+            .library
+            .as_ref()
+            .is_some_and(|l| !l.records().iter().any(|r| r.id == id))
+        {
+            self.drop_kept(&key).await;
+        }
+        Some(t)
+    }
+
+    fn no_frame(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        self.inner
+            .no_frame
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn kept_seen(&self) -> MutexGuard<'_, HashSet<OsString>> {
@@ -516,6 +624,7 @@ impl ThumbService {
     pub fn saved(&self) -> SavedThumbs {
         SavedThumbs {
             base: self.endpoints().base,
+            frames: self.inner.frame.get().is_some(),
             names: file_names(&self.inner.kept),
         }
     }
@@ -533,6 +642,9 @@ impl ThumbService {
     async fn image(&self, key: &ThumbKey) -> Option<Thumbnail> {
         if let ThumbKey::Channel(id) = key {
             return self.photo(id).await;
+        }
+        if let ThumbKey::File(id) = key {
+            return self.frame(*id).await;
         }
         let url = self.known().get(key).cloned();
         let live = matches!(key, ThumbKey::Live(_));
@@ -685,8 +797,14 @@ impl ThumbService {
         });
     }
 
+    /// 기록에 다른 자리의 파일을 이었다. 앞선 파일에서 만든 장면을 버린다.
+    pub async fn on_record_relinked(&self, id: u64) {
+        self.drop_kept(&ThumbKey::File(id)).await;
+    }
+
     /// 기록을 지웠다. 같은 영상의 다른 기록이 없으면 남긴 그림도 지운다.
     pub async fn on_record_removed(&self, r: &LibraryRecord) {
+        self.drop_kept(&ThumbKey::File(r.id)).await;
         if let Some(key) = ThumbKey::of_record(r)
             && !self.recorded(&key)
         {
@@ -704,6 +822,7 @@ impl ThumbService {
     }
 
     /// `thumb:` 요청 한 건. 주 창의 GET만, 로그인했을 때만 받는다. `<img>` 요청에는 `Origin`이 없고, 있으면 앱의 것이어야 한다.
+    /// 앱이 `Origin`을 달고 부르면(끌기 그림에 옮겨 그릴 때) 읽도록 허락한다.
     pub async fn handle(&self, req: &Request<Vec<u8>>, ctx: ReqCtx<'_>) -> Response<Vec<u8>> {
         if req.method() != Method::GET {
             return reply(405, None);
@@ -720,7 +839,15 @@ impl ThumbService {
             return reply(404, None);
         };
         match self.image(&key).await {
-            Some(t) => reply(200, Some(t)),
+            Some(t) => {
+                let mut res = reply(200, Some(t));
+                // 위에서 앱의 출처임을 확인했다
+                if let Some(o) = req.headers().get(ORIGIN) {
+                    res.headers_mut()
+                        .insert(ACCESS_CONTROL_ALLOW_ORIGIN, o.clone());
+                }
+                res
+            }
             None => reply(404, None),
         }
     }
@@ -749,6 +876,7 @@ mod tests {
             ThumbKey::Video(9000101),
             ThumbKey::Clip("Ab_-9".into()),
             ThumbKey::Live(0),
+            ThumbKey::File(7),
             ThumbKey::Channel("000000000000000000000000000000b2".into()),
         ] {
             assert_eq!(ThumbKey::parse(&key.path()), Some(key));

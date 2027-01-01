@@ -106,6 +106,7 @@ const SCENES = {
   'partial-other': { view: R, over: { outputs: { [R.suggestedFileName]: { partial: { bytes: PARTIAL, sameJob: false, recording: false }, freeFileName: fresh } } }, after: ({ page }) => expect(windowOf(page).getByRole('radiogroup', { name: t('conflict.partialOther') })).toBeVisible() },
   'partial-other-fresh': { view: R, over: { outputs: { [R.suggestedFileName]: { partial: { bytes: PARTIAL, sameJob: false, recording: false }, freeFileName: fresh } } }, after: ({ page }) => radioByKey(page, t('action.restartFresh')) },
   'partial-same': { view: R, over: { outputs: { [R.suggestedFileName]: { partial: { bytes: PARTIAL, sameJob: true, recording: false } } } }, after: ({ page }) => expect(windowOf(page).getByRole('radiogroup', { name: t('conflict.partial.title') })).toBeVisible() },
+  'low-space': { view: R, over: { freeBytes: 1_500_000_000 }, after: ({ page }) => expect(windowOf(page).getByText(t('lowSpace.title'))).toBeVisible() },
   'exists-overwrite': { view: R, over: { outputs: { [R.suggestedFileName]: { exists: true, freeFileName: fresh } } }, after: ({ page }) => radioByKey(page, t('conflict.overwrite')) },
   'ask-stopped': {
     view: R,
@@ -155,6 +156,30 @@ async function openScene(app: App, slug: string, c: Cond) {
   await s.ready!(app.page).first().waitFor();
   await rest(app.page);
 }
+
+test.describe('남은 공간(platform.md §16.2)', () => {
+  const at = (folder: string, freeBytes: number) => ({ [`${folder}/${R.suggestedFileName}`]: { freeBytes } });
+
+  test('모자랄 것 같으면 알리고, 그대로 다운로드할 수 있다', async ({ app }, info) => {
+    await openWindow(app, 'low-space', { name: '960', vp: { width: 960, height: 700 } } as Cond);
+    await expectReady(app.page);
+    await info.attach('low-space', { body: await app.page.screenshot(), contentType: 'image/png' });
+    await goOf(app.page).click();
+    await expect.poll(() => app.args('enqueue')).toHaveLength(1);
+  });
+
+  test('다운로드할 때 고른 폴더가 모자라면 넣지 않고 먼저 알린다. 한 번 더 누르면 넣는다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 960, height: 700 });
+    await app.open({ auth, resolve: { [R.url]: R }, settings: { askDownloadFolder: true }, pickFolder: ASK_FOLDER, freeBytes: 900_000_000_000, outputs: at(ASK_FOLDER, 1_500_000_000) });
+    await openDownload(app, R.url);
+    await expectReady(app.page);
+    await goOf(app.page).click();
+    await expect(windowOf(app.page).getByText(t('lowSpace.title'))).toBeVisible();
+    expect(await app.args('enqueue')).toHaveLength(0);
+    await goOf(app.page).click();
+    await expect.poll(() => app.args('enqueue')).toHaveLength(1);
+  });
+});
 
 test.describe('창 닫기(DC-36, ADR-0807)', () => {
   for (const name of NAMES) {

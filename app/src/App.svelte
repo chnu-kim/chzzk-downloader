@@ -275,7 +275,7 @@
     if (u && !wasUnlocked) void untrack(() => afterDone.load());
     // 이 주소로 켜졌거나 로그인 전에 받은 채널
     if (u && !wasUnlocked) void untrack(() => openLinkedChannel());
-    if (u && !wasUnlocked) void untrack(() => library.reload());
+    if (u && !wasUnlocked) void untrack(() => library.unlocked());
     // 로그인한 사용자만 업데이트를 본다(update_*는 게이트 허용 목록 밖이고 disabled 빌드에는 업데이트가 없다)
     if (u && !wasUnlocked && auth.signedIn) void untrack(() => update.sync());
     if (l) {

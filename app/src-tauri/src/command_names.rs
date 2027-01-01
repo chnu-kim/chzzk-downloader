@@ -61,6 +61,7 @@
     "channel_live_status",
     "list_library",
     "remove_library_record",
+    "trash_library_files",
     "check_library_files",
     "relink_library_file",
     "scan_library_folder",

@@ -32,6 +32,7 @@ import type {
   LibraryFileDto,
   LibraryRecordDto,
   LibraryRemoveStage,
+  LibraryTrashDto,
   MyChannelDto,
   OnExisting,
   OutputCheck,
@@ -224,6 +225,8 @@ export const channelLiveStatus = (channelId: string) => call<ChannelLiveStatusDt
 export const listLibrary = () => call<LibraryRecordDto[]>('list_library');
 /** 받은 기록 지우기(파일은 둔다). `hold`로 목록에서 빼고, `undo`로 되돌리거나 `commit`으로 지운다. 없는 번호도 성공이다 */
 export const removeLibraryRecord = (id: number, stage: LibraryRemoveStage) => call<void>('remove_library_record', { id, stage });
+/** 받은 파일을 휴지통으로 보내고 기록도 지운다. `failure`가 있는 것은 파일도 기록도 그대로다 */
+export const trashLibraryFiles = (ids: number[]) => call<LibraryTrashDto[]>('trash_library_files', { ids });
 /** 받은 파일이 지금 있는지. 한 번에 200개까지다 */
 export const checkLibraryFiles = (ids: number[]) => call<LibraryFileDto[]>('check_library_files', { ids });
 /** 파일을 골라 기록에 다시 잇는다. `title`은 고르는 창의 제목이고, 고르기를 취소하면 `null`이다 */
@@ -231,8 +234,14 @@ export const relinkLibraryFile = (id: number, title: string) => call<RelinkResul
 /** 폴더를 골라 예전에 받은 파일을 찾는다. `title`은 고르는 창의 제목이고, 고르기를 취소하면 `null`이다 */
 export const scanLibraryFolder = (title: string) => call<ScanResultDto | null>('scan_library_folder', { title });
 /** 파일을 창 밖으로 끌어 놓는다(Windows). 놓거나 그만두면 끝난다 */
-export const dragOutput = (id: JobId) => call<void>('drag_output', { id });
-export const dragLibraryFile = (id: number) => call<void>('drag_library_file', { id });
+export const dragOutput = (ids: readonly JobId[], picture: DragPicture | null) => call<void>('drag_output', { ids, picture });
+export const dragLibraryFile = (ids: readonly number[], picture: DragPicture | null) => call<void>('drag_library_file', { ids, picture });
+/** 커서를 따라다닐 그림. `rgba`는 base64다 */
+export interface DragPicture {
+  width: number;
+  height: number;
+  rgba: string;
+}
 export const openLibraryFile = (id: number) => call<void>('open_library_file', { id });
 /** 탐색기에서 보인다. 파일이 없으면 폴더를 연다 */
 export const revealLibraryFile = (id: number) => call<void>('reveal_library_file', { id });

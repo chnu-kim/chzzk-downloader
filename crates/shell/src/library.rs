@@ -95,6 +95,7 @@ pub struct LibraryRecord {
     /// 없으면 전체
     #[serde(default)]
     pub range: Option<TimeRange>,
+    #[serde(deserialize_with = "crate::jobs::native_path")]
     pub output: PathBuf,
     #[serde(default)]
     pub bytes: Option<u64>,
@@ -353,11 +354,11 @@ impl Library {
     pub fn open_with_io(data_dir: &Path, read: ReadFn, write: WriteFn) -> Self {
         let path = data_dir.join(LIBRARY_FILE);
         let Loaded {
+            next_id,
             records,
             removed,
             health,
         } = load(&path, &read);
-        let next_id = next_id(&records);
         let writer = {
             let path = path.clone();
             Writer::spawn("library-writer", "받은 기록", move |s: Snapshot| {
@@ -466,6 +467,7 @@ impl Library {
             return;
         }
         let Loaded {
+            next_id,
             records,
             removed,
             health,
@@ -477,7 +479,7 @@ impl Library {
             let mut st = self.lock();
             let pending = std::mem::replace(&mut st.records, records);
             st.removed = removed;
-            st.next_id = next_id(&st.records);
+            st.next_id = next_id;
             st.health = health;
             tracing::info!(
                 pending = pending.len(),
@@ -892,6 +894,8 @@ fn write_file(path: &Path, s: &Snapshot, write: &WriteFn) -> Result<(), Error> {
 }
 
 struct Loaded {
+    /// 다음 기록의 번호. 지운 기록의 번호를 다시 쓰면 그 번호로 남은 그림이 다른 영상에 붙는다
+    next_id: u64,
     records: Records,
     removed: Vec<Removed>,
     health: Health,
@@ -899,6 +903,7 @@ struct Loaded {
 
 fn load(path: &Path, read: &ReadFn) -> Loaded {
     let empty = |health| Loaded {
+        next_id: 1,
         records: Vec::new(),
         removed: Vec::new(),
         health,
@@ -917,9 +922,10 @@ fn load(path: &Path, read: &ReadFn) -> Loaded {
             let version = v.get("v")?.as_u64()?;
             let records = v.get("records")?.as_array()?.clone();
             let removed = v.get("removed").and_then(|r| r.as_array()).cloned();
-            Some((version, records, removed.unwrap_or_default()))
+            let next = v.get("nextId").and_then(|n| n.as_u64()).unwrap_or(0);
+            Some((version, records, removed.unwrap_or_default(), next))
         });
-    let Some((version, raw, removed)) = parsed else {
+    let Some((version, raw, removed, saved_next)) = parsed else {
         let bad = unique_sibling(path, ".bad-");
         let moved = rename_with_retry(path, &bad);
         tracing::warn!(
@@ -950,6 +956,7 @@ fn load(path: &Path, read: &ReadFn) -> Loaded {
         Health::Ok
     };
     Loaded {
+        next_id: next_id(&records).max(saved_next),
         records,
         removed: removed
             .into_iter()

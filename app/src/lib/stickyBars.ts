@@ -23,9 +23,9 @@ export function nextSticky(sticky: boolean, sum: number, height: number): boolea
   return sticky ? sum <= height * STICKY_RELEASE : sum <= height * STICKY_RESTORE;
 }
 
-/** 위에 붙는 줄: 홈의 탭과 거르기(.home-ctl) */
+/** 위에 붙는 줄: 홈의 탭과 거르기(.home-ctl), 내 파일의 고르기(.file-picks). 한 화면에 하나다 */
 function topBar(main: HTMLElement): HTMLElement | null {
-  return main.querySelector<HTMLElement>('.home-ctl');
+  return main.querySelector<HTMLElement>('.home-ctl, .file-picks');
 }
 
 /** 요소의 테두리 상자 높이(없으면 0) */

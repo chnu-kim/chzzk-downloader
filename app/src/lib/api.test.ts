@@ -55,7 +55,7 @@ describe('api.ts', () => {
   });
 
   it('command 목록을 읽었다', () => {
-    expect(COMMANDS).toHaveLength(74);
+    expect(COMMANDS).toHaveLength(75);
   });
 
   // Channel은 생성 때 IPC 내부를 쓰므로 mockIPC 뒤(호출 안)에서 만든다.
@@ -172,11 +172,12 @@ describe('api.ts', () => {
     [() => api.channelLiveStatus('c'), 'channel_live_status', { channelId: 'c' }],
     [() => api.listLibrary(), 'list_library', {}],
     [() => api.removeLibraryRecord(3, 'hold'), 'remove_library_record', { id: 3, stage: 'hold' }],
+    [() => api.trashLibraryFiles([3]), 'trash_library_files', { ids: [3] }],
     [() => api.checkLibraryFiles([3]), 'check_library_files', { ids: [3] }],
     [() => api.relinkLibraryFile(3, 'T'), 'relink_library_file', { id: 3, title: 'T' }],
     [() => api.scanLibraryFolder('T'), 'scan_library_folder', { title: 'T' }],
-    [() => api.dragOutput(3), 'drag_output', { id: 3 }],
-    [() => api.dragLibraryFile(3), 'drag_library_file', { id: 3 }],
+    [() => api.dragOutput([3], null), 'drag_output', { ids: [3], picture: null }],
+    [() => api.dragLibraryFile([3, 4], null), 'drag_library_file', { ids: [3, 4], picture: null }],
     [() => api.openLibraryFile(3), 'open_library_file', { id: 3 }],
     [() => api.revealLibraryFile(3), 'reveal_library_file', { id: 3 }],
     [() => api.linkChannelLibrary('c'), 'link_channel_library', { channelId: 'c' }],

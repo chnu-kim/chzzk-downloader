@@ -175,7 +175,7 @@ describe('접근성', () => {
     }
     await user.click(screen.getByRole('button', { name: t('files.title') }));
     await screen.findByRole('heading', { name: t('files.title'), level: 1 });
-    await screen.findByText('받은 영상');
+    await screen.findByText('받은 영상', { selector: '.title' });
     named();
   });
 

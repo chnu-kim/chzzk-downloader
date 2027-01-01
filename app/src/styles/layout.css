@@ -116,7 +116,9 @@
     width: calc(var(--space-64) + var(--space-8));
   }
   .file-state {
-    flex-basis: 100%;
+    /* 확인란 자리만큼 들여 그림과 같은 선에서 시작한다 */
+    flex-basis: calc(100% - var(--radio-size) - var(--space-12));
+    margin-inline-start: calc(var(--radio-size) + var(--space-12));
     order: 1;
   }
   /* 단추의 안쪽 여백만큼 당긴다: 글이 썸네일·옆 줄의 상태 글과 같은 선에서 시작한다 */
@@ -156,6 +158,9 @@
     max-width: 50%;
   }
   .home-ctl {
+    position: static;
+  }
+  .file-picks {
     position: static;
   }
   .card-grid {
@@ -352,7 +357,9 @@
   width: calc(var(--space-64) + var(--space-8));
 }
 :root[data-text-scale="x-large"] .file-state {
-  flex-basis: 100%;
+  /* 확인란 자리만큼 들여 그림과 같은 선에서 시작한다 */
+  flex-basis: calc(100% - var(--radio-size) - var(--space-12));
+  margin-inline-start: calc(var(--radio-size) + var(--space-12));
   order: 1;
 }
 :root[data-text-scale="x-large"] .file-state > .file-alert {
@@ -391,6 +398,9 @@
   max-width: 50%;
 }
 :root[data-text-scale="x-large"] .home-ctl {
+  position: static;
+}
+:root[data-text-scale="x-large"] .file-picks {
   position: static;
 }
 :root[data-text-scale="x-large"] .card-grid {

@@ -25,8 +25,6 @@ pub const SLEEP_REASON_MAX: usize = 128;
 pub const CLIPBOARD_MAX_BYTES: u64 = 4_096;
 /// FAT32 파일 크기 한계(바이트)
 pub const FAT32_FILE_LIMIT: u64 = 4_294_967_296;
-/// 여유 공간 경고 배율
-pub const LOW_SPACE_FACTOR: f64 = 1.05;
 /// Windows 경로 길이 차단(UTF-16 단위, MAX_PATH 260 - 널)
 pub const WINDOWS_PATH_MAX_UTF16: usize = 259;
 /// 완료 그룹을 접는 개수

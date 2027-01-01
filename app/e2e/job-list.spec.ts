@@ -60,6 +60,29 @@ test.describe('작업 목록 jobs-all(DC-51·DC-57·DC-58)', () => {
   });
 });
 
+test.describe('실패한 것을 한꺼번에', () => {
+  const failed = (id: number, title: string) => job(id, { title, status: 'failed', error: err('network'), partialBytes: id % 2 ? 1_200_000_000 : null, finishedAt: 100 + id });
+  const all = (page: Page) => page.getByRole('button', { name: t('action.retryAll') });
+
+  test('실패한 것만 다시 줄 세우고, 일시정지한 것은 그대로 둔다', async ({ app }, info) => {
+    await app.page.setViewportSize({ width: 960, height: 700 });
+    await openWithJobs(app, { jobs: [failed(1, '첫째 영상'), failed(2, '둘째 영상'), job(3, { title: '멈춘 영상', status: 'paused', partialBytes: 5_000_000 })] });
+    await expect(all(app.page)).toBeVisible();
+    await info.attach('retry-all', { body: await app.page.screenshot(), contentType: 'image/png' });
+    await all(app.page).focus();
+    await app.page.keyboard.press('Enter');
+    await expect.poll(async () => ((await app.args('resume_job')) as { id: number }[]).map((a) => a.id).sort()).toEqual([1, 2]);
+    await expect(all(app.page)).toHaveCount(0);
+    await expect(app.page.locator('article:focus')).toHaveCount(1);
+  });
+
+  test('실패한 것이 하나뿐이면 그 행의 단추만 있다', async ({ app }) => {
+    await openWithJobs(app, { jobs: [failed(1, '첫째 영상'), job(2, { title: '멈춘 영상', status: 'paused' })] });
+    await expect(row(app.page, '첫째 영상')).toBeVisible();
+    await expect(all(app.page)).toHaveCount(0);
+  });
+});
+
 test.describe('실패 행 원문 펼침(DC-55 (3), T55.4)', () => {
   for (const width of [1366, 720, 320]) {
     test(`원문은 오류 본문 바로 아래·동작 줄 위, 이름표 + 본문과 같은 들여쓰기(${width})`, async ({ app }) => {

@@ -202,7 +202,7 @@ async fn relative_out_is_resolved_against_cwd() {
     let app = open_cli(t.path(), &api, None);
     let r = run(&app, &["download", &url(), "--out", "sub/dir"], t.path()).await;
     assert_eq!(r.code, exit::OK, "{r:?}");
-    let want = t.path().join("sub/dir");
+    let want = t.path().join("sub").join("dir");
     assert!(
         r.out
             .trim()

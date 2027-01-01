@@ -1218,6 +1218,15 @@ impl<B: Backend> DownloadManager<B> {
         ))
     }
 
+    /// 이 자리에 받고 있거나 받을 작업이 있는가
+    pub fn writes_to(&self, output: &Path) -> bool {
+        let key = output_key(output);
+        let st = self.inner.lock();
+        st.jobs
+            .values()
+            .any(|j| j.uses_output() && output_key(&j.rec.output) == key)
+    }
+
     /// 일시정지. `running` → `pausing` → (태스크가 끝나면) `paused`, `queued` → `paused`. `.part`는 남는다.
     /// 이미 멈춘 작업에는 아무것도 하지 않는다.
     /// 생방송은 일시정지가 없다(이어 붙일 수 없다): 상태와 무관하게 `invalidInput`(마무리는 `stop_job`).
@@ -2490,9 +2499,29 @@ impl<B: Backend> Inner<B> {
             }
             let stop = job.stop.take();
             if job.removing {
+                // 지우라는 신호보다 먼저 다 받았다. 파일이 남으므로 받은 기록에는 적는다(안 적으면 어디에도 안 보인다)
+                let mut kept = false;
+                let mut moment = None;
+                if let End::Done(DownloadOutcome::Completed { bytes, live, .. }) = end {
+                    let now = now_secs();
+                    let mut r = job.rec.clone();
+                    r.set_status(JobStatus::Completed, now);
+                    r.output_replaced = false;
+                    r.final_bytes = Some(bytes);
+                    r.live_end = live.map(LiveEndDto::from);
+                    r.finished_at = Some(now);
+                    r.clear_partial();
+                    kept = self.library.as_ref().is_some_and(|l| l.add(&r));
+                    moment = (!job.is_live()).then(|| JobMoment::Completed(r.content.clone()));
+                }
                 // `remove`가 이어서 `.part`를 지우고 레코드를 없앤다. 그때까지 중복 검사에는 남도록 멈춘 상태로 둔다.
                 job.rec.set_status(JobStatus::Paused, now_secs());
                 self.pump(&mut st);
+                drop(st);
+                if kept && let Some(l) = &self.library {
+                    l.notify();
+                }
+                self.notify(moment);
                 return;
             }
             let r = &mut job.rec;

@@ -1,9 +1,10 @@
 // 받은 기록(channel-library.md §5). 셸의 `library.json`이 원천이고 여기는 그 사본과 "파일이 지금 있는가"를 갖는다.
 // 못 읽었으면 `records`가 빈 목록이 아니라 null이다: 빈 목록은 "받은 것이 없다"는 말이 된다.
 import * as api from '../api';
-import type { AppError, ContentRef, LibraryFileState, LibraryRecordDto } from '../bindings';
-import { t } from '../copy/ko';
+import type { AppError, ContentRef, LibraryFileState, LibraryRecordDto, TrashFailure } from '../bindings';
+import { t, type CopyKey } from '../copy/ko';
 import { clipGraphemes } from '../format/display';
+import { formatCount } from '../format/duration';
 import { isRecording } from '../library/status';
 import { LIBRARY_RELOAD_MS, NOTIFY_TITLE_MAX_GRAPHEMES } from '../timing';
 import { fileErrorCopy } from './files.svelte';
@@ -12,6 +13,14 @@ import { toasts } from './toast.svelte';
 
 /** 셸 `check_library_files`가 한 번에 받는 수 */
 const CHECK_MAX = 200;
+
+/** 파일이 그새 없어진 것은 줄에 '찾을 수 없음'으로 나타나므로 까닭을 따로 말하지 않는다 */
+const TRASH_FAILED: Record<TrashFailure, CopyKey> = {
+  noTrash: 'toast.trash.noTrash',
+  busy: 'toast.trash.busy',
+  missing: 'toast.trash.failed',
+  failed: 'toast.trash.failed',
+};
 
 /** 기록을 콘텐츠로 찾는 열쇠. 녹화는 들어가지 않는다 */
 function contentKey(ref: ContentRef): string {
@@ -191,26 +200,85 @@ export class LibraryStore {
    * 기록 지우기(파일은 둔다). 셸이 먼저 목록에서 빼고(`hold`), [되돌리기] 토스트가 닫히면 실제로 지운다(`commit`).
    * 앱이 그사이 꺼져도 셸이 지운다. `hold`를 거부하면(기록을 쓸 수 없음) 오류를 던진다: 부른 자리에서 알린다
    */
-  async forget(rec: LibraryRecordDto): Promise<void> {
-    await api.removeLibraryRecord(rec.id, 'hold');
-    this.records = this.records?.filter((r) => r.id !== rec.id) ?? null;
-    toasts.push(t('toast.removed', { title: clipGraphemes(rec.title, NOTIFY_TITLE_MAX_GRAPHEMES) }), 'success', {
+  async forget(...recs: readonly LibraryRecordDto[]): Promise<void> {
+    const held: LibraryRecordDto[] = [];
+    try {
+      for (const rec of recs) {
+        await api.removeLibraryRecord(rec.id, 'hold');
+        held.push(rec);
+      }
+    } finally {
+      // 도중에 거부돼도 이미 뺀 것은 되돌릴 수 있어야 한다
+      if (held.length > 0) this.#removed(held);
+    }
+  }
+
+  /** 파일을 휴지통으로 보내고 기록도 지운다. 보내지 못한 것은 그대로 두고 까닭을 알린다. 통째로 거부되면 오류를 던진다 */
+  async trash(recs: readonly LibraryRecordDto[]): Promise<void> {
+    const done = await api.trashLibraryFiles(recs.map((r) => r.id));
+    const gone = new Set<number>();
+    const kept: number[] = [];
+    const failed = new Map<CopyKey, number>();
+    for (const { id, failure } of done) {
+      if (failure === null) {
+        gone.add(id);
+        continue;
+      }
+      kept.push(id);
+      const key = TRASH_FAILED[failure];
+      failed.set(key, (failed.get(key) ?? 0) + 1);
+    }
+    this.records = this.records?.filter((r) => !gone.has(r.id)) ?? null;
+    if (gone.size > 0) {
+      const one = gone.size === 1 ? recs.find((r) => gone.has(r.id)) : undefined;
+      toasts.push(
+        one ? t('toast.trashed', { title: clipGraphemes(one.title, NOTIFY_TITLE_MAX_GRAPHEMES) }) : t('toast.trashedMany', { n: formatCount(gone.size) }),
+        'success',
+      );
+    }
+    for (const [key, n] of failed) toasts.push(t(key, { n: formatCount(n) }), 'danger');
+    if (kept.length > 0) void this.recheck(kept);
+  }
+
+  #removed(recs: readonly LibraryRecordDto[]) {
+    const ids = recs.map((r) => r.id);
+    const gone = new Set(ids);
+    this.records = this.records?.filter((r) => !gone.has(r.id)) ?? null;
+    const text = recs.length === 1 ? t('toast.removed', { title: clipGraphemes(recs[0].title, NOTIFY_TITLE_MAX_GRAPHEMES) }) : removedManyText(recs.length);
+    toasts.push(text, 'success', {
       undo: true,
-      merge: { key: 'library.forget', count: 1, message: removedManyText },
-      action: { label: t('action.undo'), run: () => void this.#settle(rec.id, 'undo') },
+      merge: { key: 'library.forget', count: recs.length, message: removedManyText },
+      action: { label: t('action.undo'), run: () => void this.#settle(ids, 'undo') },
       // 종료 전 비움(CloseGuard)이 기다리게 Promise를 돌려준다
-      onclose: (reason) => (reason === 'action' ? undefined : this.#settle(rec.id, 'commit')),
+      onclose: (reason) => (reason === 'action' ? undefined : this.#settle(ids, 'commit')),
     });
   }
 
-  async #settle(id: number, stage: 'undo' | 'commit') {
-    try {
-      await api.removeLibraryRecord(id, stage);
-      if (stage === 'undo') await this.reload();
-    } catch (e) {
-      toasts.push(fileErrorCopy(e).title, 'danger');
-      await this.reload();
+  /** 로그인 화면에 있는 동안 거절된 마무리. 셸은 로그인 전에는 기록을 고치지 않는다 */
+  #owed = new Map<number, 'undo' | 'commit'>();
+
+  /** 로그인했다: 밀린 마무리부터 하고 목록을 읽는다 */
+  async unlocked(): Promise<void> {
+    const owed = [...this.#owed];
+    this.#owed.clear();
+    for (const [id, stage] of owed) await api.removeLibraryRecord(id, stage).catch(() => {});
+    await this.reload();
+  }
+
+  async #settle(ids: readonly number[], stage: 'undo' | 'commit') {
+    let failed: unknown;
+    for (const id of ids) {
+      try {
+        await api.removeLibraryRecord(id, stage);
+      } catch (e) {
+        const locked = (e as AppError).code === 'notLoggedIn';
+        if (locked) this.#owed.set(id, stage);
+        // 지우기는 로그인한 뒤에 하면 되므로 알리지 않는다
+        if (!locked || stage === 'undo') failed ??= e;
+      }
     }
+    if (failed !== undefined) toasts.push(fileErrorCopy(failed).title, 'danger');
+    if (stage === 'undo' || failed !== undefined) await this.reload();
   }
 }
 

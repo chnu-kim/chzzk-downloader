@@ -87,6 +87,7 @@ pub fn check_output(q: &OutputQuery<'_>, active: &dyn Fn(&Path) -> Option<JobId>
         partial,
         duplicate_job_id: active(&path),
         conflict_names,
+        free_bytes: crate::volume::available_bytes(q.folder),
     }
 }
 

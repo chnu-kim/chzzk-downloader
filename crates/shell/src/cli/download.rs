@@ -267,6 +267,8 @@ impl Run<'_, '_> {
         } else {
             self.env.cwd.join(p)
         };
+        // `D:/영상`처럼 적은 폴더가 기록에 그대로 남으면 셸이 그 파일을 끌지 못한다
+        let abs = chzzk_core::fsutil::native_separators(abs);
         match abs.to_str() {
             Some(s) => Ok(Some(s.to_string())),
             None => {

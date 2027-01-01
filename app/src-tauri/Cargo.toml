@@ -75,6 +75,8 @@ tauri-plugin-window-state = "=2.5.1"
 # Windows 릴리스 WebView2 보강(webview_win.rs). 버전은 wry와 같다
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
+# 장면 하나만 담은 작은 mp4를 셸에 줄 임시 파일(file_frame.rs)
+tempfile = "3.27.0"
 # Win32_System_Console: GUI exe가 명령줄 하위 명령을 받으면 부모 콘솔에 안내 한 줄을 쓴다(cli.rs `use_console_exe`)
 # Win32_Foundation·Win32_System_Threading·Win32_UI_WindowsAndMessaging: WM_ENDSESSION 스레드 훅(session_end.rs)
 # Win32_UI_Shell·Win32_System_Com·Win32_System_Registry: 받은 파일 열기(open_file.rs)

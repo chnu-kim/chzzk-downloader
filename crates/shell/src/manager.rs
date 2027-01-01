@@ -94,9 +94,9 @@ pub enum JobMoment {
 /// `JobMoment`를 받는 함수. 받기 태스크에서 부르므로 **기다리지 않고** 할 일을 띄우기만 해야 한다.
 pub type JobHook = Arc<dyn Fn(JobMoment) + Send + Sync>;
 
-/// 작업의 그림 주소를 주는 함수(컨텐츠, 녹화한 방송 번호). 상태 잠금 안에서 부르므로 매니저를 다시 부르거나 오래 걸리면
+/// 작업의 그림 주소를 주는 함수. 상태 잠금 안에서 부르므로 매니저를 다시 부르거나 오래 걸리면
 /// 안 된다.
-pub type JobThumb = Arc<dyn Fn(&ContentRef, Option<u64>) -> Option<String> + Send + Sync>;
+pub type JobThumb = Arc<dyn Fn(&JobDto) -> Option<String> + Send + Sync>;
 
 /// 벽시계(unix 초). 창 닫기 확인의 예약 수가 읽는다. 시험이 `set_clock`으로 바꿔 끼워 시각을 읽는 순간을 잡는다.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -372,10 +372,7 @@ impl State {
 
     /// 화면에 줄 작업. 그림 주소는 작업에 저장하지 않고 줄 때마다 채운다.
     fn shown(&self, mut job: JobDto) -> JobDto {
-        job.thumb = self
-            .thumb
-            .as_ref()
-            .and_then(|f| f(&job.content, job.live_id));
+        job.thumb = self.thumb.as_ref().and_then(|f| f(&job));
         job
     }
 

@@ -442,6 +442,16 @@ impl Library {
         (!st.held.contains(&id)).then(|| found.clone())
     }
 
+    /// 그 완료가 만든 보이는 기록. 메모리만 본다.
+    pub fn of_completion(&self, job_id: u64, finished_at: u64) -> Option<Arc<LibraryRecord>> {
+        let st = self.lock();
+        st.records
+            .iter()
+            .find(|r| r.job_id == job_id && r.finished_at == finished_at)
+            .filter(|r| !st.held.contains(&r.id))
+            .cloned()
+    }
+
     /// 보이는 기록. 파일을 읽지 못했으면 다시 열어 보고, 그래도 안 되면 `settings` 오류다. 막는 호출이다.
     pub fn list(&self) -> Result<Vec<Arc<LibraryRecord>>, AppError> {
         self.reopen();

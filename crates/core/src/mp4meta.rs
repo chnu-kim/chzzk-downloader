@@ -9,6 +9,7 @@
 //!   모든 `trak`의 `stco`/`co64`를 그만큼 고친다. 옛 `moov` 바로 뒤 `free`가 있으면 그 자리를 먼저 쓴다. 최종 이름으로
 //!   옮기는 것은 `PartFile::finalize_rewritten`이다(mp4-metadata.md §6.2, core.md 구현 중 변경 83).
 //!
+//! - `still`: 장면 하나만 담은 작은 mp4를 만든다(core.md 구현 중 변경 97).
 //! - `read_tags`: 완성된 파일에서 넣어 둔 태그와 길이를 읽는다. 상자 머리만 걸어 필요한 상자만 읽는다.
 //!
 //! 실패하면 임시 파일을 지우고 오류를 돌려준다. 원본이 그대로라 호출한 쪽은 태그 없이 원본을 마무리한다.
@@ -18,6 +19,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::Path;
 
+use crate::download::cut::{CutError, plan_still};
 use crate::download::defrag::{
     Fail, FileSrc, MAX_META_BOX, Source, bad, be32, be64, children, find, read_vec, scan,
 };
@@ -567,6 +569,7 @@ const TAIL_SEARCH: u64 = 64 << 20;
 const TAIL_CHUNK: u64 = 1 << 20;
 /// `moov`의 자식 수 상한(깨진 파일에서 오래 걷지 않게).
 const MAX_MOOV_CHILDREN: usize = 1024;
+const MAX_FTYP: u64 = 4 << 10;
 
 /// 파일에서 읽은 태그와 길이([`read_tags`]). `Debug`는 무엇이 있는지만 보인다(제목·주소를 찍지 않는다).
 #[derive(Clone, Default, PartialEq)]
@@ -604,6 +607,36 @@ pub fn read_tags(path: &Path) -> io::Result<Option<ReadTags>> {
 /// `InvalidData`다. `mdat`은 읽지 않는다. 막는 호출이다.
 pub fn read_duration(path: &Path) -> io::Result<Option<f64>> {
     read_file(path, read_duration_in)
+}
+
+/// 재생기가 `moov`를 찾으려면 상자를 수없이 건너뛰어야 하는 파일인가. 앱이 상자를 묶기 전(core.md 94)에 받은 긴 녹화가
+/// 그렇다. Windows의 미리보기는 몇 초 안에 못 찾으면 그만둔다. 막는 호출이다.
+pub fn is_scattered(path: &Path) -> io::Result<bool> {
+    read_file(path, |src| locate_moov(src).map(|(_, far)| far))
+}
+
+/// 영상의 장면 하나만 담은 작은 mp4. 다시 인코딩하지 않고 키프레임 하나를 그대로 옮긴다. 조각 mp4·암호화·영상이 아닌
+/// 파일은 `InvalidData`다. `moov`와 그 키프레임만 읽는다. 막는 호출이다.
+pub fn still(path: &Path) -> io::Result<Vec<u8>> {
+    read_file(path, |src| {
+        let len = src.len();
+        let first = box_at(src, 0, len)?;
+        if &first.kind != b"ftyp" || first.end > MAX_FTYP {
+            return Err(bad("ftyp으로 시작하지 않는다"));
+        }
+        let ftyp = read_vec(src, 0, first.end)?;
+        let m = find_moov(src)?;
+        if m.end - m.body > MAX_META_BOX {
+            return Err(bad("moov가 너무 크다"));
+        }
+        let moov = read_vec(src, m.body, m.end - m.body)?;
+        let c = plan_still(ftyp, &moov, len).map_err(|e| match e {
+            CutError::Source(s) | CutError::OutOfBounds(s) => bad(s),
+        })?;
+        let mut out = c.head;
+        out.extend(read_vec(src, c.data.start, c.data.end - c.data.start)?);
+        Ok(out)
+    })
 }
 
 fn read_file<T>(path: &Path, read: fn(&mut dyn Source) -> Result<T, Fail>) -> io::Result<T> {
@@ -649,6 +682,11 @@ fn box_at(src: &mut dyn Source, off: u64, limit: u64) -> Result<Found, Fail> {
 
 /// 최상위 `moov`를 찾는다.
 fn find_moov(src: &mut dyn Source) -> Result<Found, Fail> {
+    locate_moov(src).map(|(m, _)| m)
+}
+
+/// `find_moov`와 같고, 앞에서부터 `WALK_FIRST`개를 지나도 없었는지도 준다.
+fn locate_moov(src: &mut dyn Source) -> Result<(Found, bool), Fail> {
     let len = src.len();
     let mut off = 0;
     let mut walked = 0;
@@ -656,11 +694,11 @@ fn find_moov(src: &mut dyn Source) -> Result<Found, Fail> {
         if walked == WALK_FIRST
             && let Some(m) = moov_at_end(src)?
         {
-            return Ok(m);
+            return Ok((m, true));
         }
         let b = box_at(src, off, len)?;
         if &b.kind == b"moov" {
-            return Ok(b);
+            return Ok((b, walked >= WALK_FIRST));
         }
         off = b.end;
         walked += 1;

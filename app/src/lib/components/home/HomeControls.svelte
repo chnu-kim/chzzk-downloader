@@ -39,7 +39,7 @@
 
   const clips = $derived(home.tab === 'clips');
   const listState = $derived(clips ? home.clipsState : home.listState);
-  const error = $derived(clips ? channels.clipsError : channels.videosError);
+  const error = $derived(clips ? home.clipsError : home.videosError);
   /** 수를 말할 수 있을 때만: 덜 받은 목록의 수를 채널 전체의 수로 보이지 않는다 */
   const whole = $derived(clips ? channels.clipsDone && !channels.clips?.truncated : !channels.videos?.truncated);
 
@@ -115,7 +115,7 @@
     }, SEARCH_SAY_MS);
   }
 
-  const busy = $derived(channels.videosLoading || channels.clipsLoading);
+  const busy = $derived(channels.listLoading || channels.videosLoading || channels.clipsLoading);
   $effect(() => {
     const run = () => void refresh();
     ui.refresh = run;

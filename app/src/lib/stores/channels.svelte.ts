@@ -1,7 +1,7 @@
 // 고른 채널과 그 채널의 영상·클립·방송 상태(channel-library.md §5.4·§5.8). 첫 쪽은 `select`와 `refresh`만 부르고
 // 주기적으로 묻지 않는다. 늦게 온 답은 두 번 거른다: 채널을 고를 때마다 오르는 차례(#gen)와 답에 적힌 `channelId`.
 import * as api from '../api';
-import type { AppError, ChannelClipsDto, ChannelLiveDto, ChannelVideosDto, MyChannelDto } from '../bindings';
+import type { AppError, ChannelClipDto, ChannelClipsDto, ChannelLiveDto, ChannelVideosDto, MyChannelDto } from '../bindings';
 
 /** 셸이 프로필 사진을 다시 받는 간격(하루)과 같다 */
 const CHANNELS_FRESH_MS = 24 * 60 * 60 * 1000;
@@ -17,6 +17,12 @@ interface Kept {
   live: ChannelLiveDto | null;
   liveCheckedAt: number | null;
   at: number;
+}
+
+/** 두 쪽을 잇는다. 겹친 것은 앞의 것만 둔다 */
+function joinClips(head: ChannelClipDto[], tail: ChannelClipDto[]): ChannelClipDto[] {
+  const seen = new Set(head.map((c) => c.clipId));
+  return [...head, ...tail.filter((c) => !seen.has(c.clipId))];
 }
 
 export class ChannelsStore {
@@ -52,7 +58,12 @@ export class ChannelsStore {
   /** 보던 채널을 더 볼 수 없어 본인 채널로 옮겼다. 알린 쪽이 내린다 */
   lost = $state(false);
 
+  /** 채널 목록을 읽는 중 */
+  listLoading = $state(false);
+
   #gen = 0;
+  /** 채널 목록을 못 읽어 고르지 못한 채널. 다시 읽으면 먼저 고른다 */
+  #prefer: string | undefined;
   /** 채널 목록을 마지막으로 읽은 때(ms) */
   #listedAt = 0;
   /** 채널 목록을 부른 차례. 마지막에 부른 답만 쓴다(잠그면 가던 것도 버린다) */
@@ -68,9 +79,11 @@ export class ChannelsStore {
   #losing: number | null = null;
 
   /** 채널 목록을 읽고, 고른 채널이 없거나 사라졌으면 고른다(`preferId` → 본인 → 첫째) */
-  async load(preferId?: string): Promise<void> {
+  async load(preferId = this.#prefer): Promise<void> {
+    this.#prefer = preferId;
     const list = await this.#readList();
     if (!list) return;
+    this.#prefer = undefined;
     const want = this.#want;
     this.#want = null;
     const to = want && list.find((c) => c.channelId === want.id);
@@ -110,6 +123,7 @@ export class ChannelsStore {
 
   async #readList(): Promise<MyChannelDto[] | null> {
     const seq = ++this.#listSeq;
+    this.listLoading = true;
     try {
       const list = await api.listChannels();
       if (seq !== this.#listSeq) return null;
@@ -124,6 +138,8 @@ export class ChannelsStore {
         this.#dropWant();
       }
       return null;
+    } finally {
+      if (seq === this.#listSeq) this.listLoading = false;
     }
   }
 
@@ -148,7 +164,7 @@ export class ChannelsStore {
     this.#clear();
     this.current = ch;
     const kept = ch && this.#kept.get(ch.channelId);
-    if (!kept || Date.now() - kept.at >= KEEP_MS) return this.refresh();
+    if (!kept || Date.now() - kept.at >= KEEP_MS) return this.#loadAll();
     this.videos = kept.videos;
     this.clips = kept.clips;
     this.#videosAt = this.#clipsAt = kept.at;
@@ -189,13 +205,20 @@ export class ChannelsStore {
     this.list = [];
     this.current = null;
     this.listError = null;
+    this.listLoading = false;
+    this.#prefer = undefined;
     this.ready = false;
     this.lost = false;
     this.#losing = null;
   }
 
-  /** 영상·클립 첫 쪽·방송 상태를 다시 부른다 */
+  /** 영상·클립·방송 상태를 다시 부른다. 채널 목록을 못 읽어 볼 채널이 없으면 그것부터 읽는다 */
   async refresh(): Promise<void> {
+    if (this.current) return this.#loadAll();
+    if (this.listError && !this.listLoading) await this.load();
+  }
+
+  async #loadAll(): Promise<void> {
     await Promise.all([this.#loadVideos(), this.#loadClips(), this.refreshLive()]);
   }
 
@@ -231,18 +254,43 @@ export class ChannelsStore {
     }
   }
 
+  /** 클립. 여러 쪽을 펼쳐 두었으면 그만큼 다시 부른다: 첫 쪽만 남으면 보던 자리가 사라진다 */
   async #loadClips() {
     const id = this.current?.channelId;
     if (!id || this.clipsLoading) return;
     const gen = this.#gen;
     this.clipsLoading = true;
     try {
-      const c = await api.listChannelClips(id, null);
+      const shown = this.clips?.clips ?? [];
+      let c = await api.listChannelClips(id, null);
       if (gen !== this.#gen || c.channelId !== id) return;
+      let moreError: AppError | null = null;
+      while (!c.error && c.nextCursor && c.clips.length < shown.length) {
+        try {
+          const page = await api.listChannelClips(id, c.nextCursor);
+          if (gen !== this.#gen || page.channelId !== id) return;
+          moreError = page.error;
+          if (!moreError) {
+            const had = c.clips.length;
+            c = { ...page, clips: joinClips(c.clips, page.clips) };
+            // 늘지 않는 쪽이 이어지면 끝없이 부른다
+            if (c.clips.length === had) break;
+          }
+        } catch (e) {
+          if (!this.#live(gen, id)) return;
+          if (this.#lose(e as AppError)) return;
+          moreError = e as AppError;
+        }
+        if (moreError) {
+          // 다 부르지 못했다: 보이던 것은 두고, 못 부른 데서부터 다시 부를 수 있게 한다
+          c = { ...c, clips: joinClips(c.clips, shown) };
+          break;
+        }
+      }
       this.clips = c;
       this.clipsError = c.error;
-      this.#clipsAt = c.error ? 0 : Date.now();
-      this.clipsMoreError = null;
+      this.#clipsAt = c.error || moreError ? 0 : Date.now();
+      this.clipsMoreError = moreError;
     } catch (e) {
       if (!this.#live(gen, id)) return;
       this.#clipsAt = 0;
@@ -279,8 +327,7 @@ export class ChannelsStore {
       }
       const shown = this.clips.clips;
       const [head, tail] = restart ? [page.clips, shown] : [shown, page.clips];
-      const seen = new Set(head.map((c) => c.clipId));
-      this.clips = { ...page, clips: [...head, ...tail.filter((c) => !seen.has(c.clipId))] };
+      this.clips = { ...page, clips: joinClips(head, tail) };
     } catch (e) {
       if (this.#live(gen, id) && !this.#lose(e as AppError)) this.clipsMoreError = e as AppError;
     } finally {

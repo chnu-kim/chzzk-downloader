@@ -68,9 +68,13 @@ export class HomeStore {
   );
   /** 누르면 다운로드 창이 열리는 영상 카드 수(거르기·찾기 전) */
   downloadable: number = $derived(this.videoCards.filter((c) => cardAction(c, library.fileState.bind(library)) === 'download').length);
+  /** 채널 목록을 못 읽어 볼 채널이 없다: 영상도 클립도 못 불러온 것이다 */
+  #noChannel: AppError | null = $derived(channels.current ? null : channels.listError);
+  videosError: AppError | null = $derived(channels.videosError ?? this.#noChannel);
+  clipsError: AppError | null = $derived(channels.clipsError ?? this.#noChannel);
   /** 영상 목록 */
-  listState: ListState = $derived(listStateOf(channels.videos, channels.videosError));
-  clipsState: ListState = $derived(listStateOf(channels.clips, channels.clipsError));
+  listState: ListState = $derived(listStateOf(channels.videos, this.videosError));
+  clipsState: ListState = $derived(listStateOf(channels.clips, this.clipsError));
   /** 실제로 거르는 값. 기록을 못 읽었거나 거르기가 숨은 화면(목록 실패)에서는 고른 것과 상관없이 모두 보인다 */
   shownFilter: Filter = $derived(library.error || (this.tab === 'clips' ? this.clipsState : this.listState) === 'failed' ? 'all' : this.filter);
   /** 받은 정도로 걸러야 하는데 기록을 아직 읽지 않았다: 답이 올 때까지 목록을 보이지 않는다 */

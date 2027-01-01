@@ -491,3 +491,10 @@
     flex-flow: row wrap;
   }
 }
+/* 가장 좁은 창(720): 긴 상태 글이 크기와 더 보기를 아랫줄로 밀어내지 않게 글을 감는다. 600보다 좁으면 글이 통째로 아랫줄이다 */
+@media (min-width: 600px) and (max-width: 767px) {
+  .file > .file-state {
+    /* 208 */
+    max-width: 13rem;
+  }
+}

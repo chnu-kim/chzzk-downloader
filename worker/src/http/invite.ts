@@ -1,7 +1,7 @@
 // 편집자 초대·완료 웹 핸들러(docs/design/features/delegation.md §5, worker.md 구현 중 변경 106).
 // GET /invite/:token · POST /invite/:token/accept 는 URL에 초대 토큰이 실리는 quiet 경로다(routes.ts): ctx.log가 아무것도 하지 않는다.
 // 로그인 시작(POST /invite/:token/start)은 치지직 호출 도우미가 있는 auth.ts에 있다.
-// GET은 상태를 바꾸지 않는다(링크 미리보기 봇이 열어도 불변): 초대는 POST accept 또는 콜백에서만 소비된다.
+// GET은 상태를 바꾸지 않는다(링크 미리보기 봇이 열어도 불변): 초대는 POST accept에서만 소비된다(허가 전 채널은 콜백이 맡아 둔다).
 // 인증 없는 요청의 DO 호출은 한 번뿐이다: 웹 세션 확인과 초대 보기를 invitePage 한 RPC에서 한다(38 (라), 106).
 import { readCookie } from "../core/cookies";
 import { entryContext } from "../core/entry";
@@ -34,6 +34,7 @@ export async function inviteGet(req: Request, ctx: Ctx): Promise<Response> {
     throw e;
   });
   if (p === null) return noticePage(ctx.config, 503, COPY.invite.unavailable.title, COPY.retryLater.body, { nav: { kind: "anon" }, links: [NEXT.editors] });
+  // 로그인 콜백도 여기로 돌려보낸다(ADR-1001).
   // 읽기 페이지는 상태를 바꾸지 않는다: 형식 밖·끝난 세션 쿠키도 지우지 않는다(106 D-12)
   const s = p.web !== null && p.web.ok ? webSessionOf(p.web) : null;
   // 초대 판은 사이트 입구다: 로그인하지 않았으면 공개 nav 넷(설치 파일·문서로 갈 수 있다, ADR-0046 사이트 개편 2회차)
@@ -69,7 +70,7 @@ export async function inviteAccept(req: Request, ctx: Ctx): Promise<Response> {
       return seeOther("/me", [flashCookie(ctx.cookies, "inviteOwn")]);
     case "full":
       return seeOther("/me", [flashCookie(ctx.cookies, "inviteFull")]);
-    // 웹 세션 확인과 수락 사이에 허가가 빠진 경합도 열 수 없는 초대와 같이 낸다(콜백의 not_allowed → gone과 같은 규칙, 106 D-5)
+    // 웹 세션 확인과 수락 사이에 허가가 빠진 경합도 열 수 없는 초대와 같이 낸다(106 D-5)
     case "gone":
     case "not_allowed":
       return gonePage(ctx, memberNav(g.s));
@@ -91,8 +92,6 @@ export async function delegationDone(req: Request, ctx: Ctx): Promise<Response> 
   return renderDelegationDone(ctx.config, {
     ownerName: d.channelName,
     ownerChannelId: d.channelId,
-    me: r.s.channelName,
-    csrf: r.s.csrf,
     entry: entryContext(req.headers),
     nav: memberNav(r.s),
   });

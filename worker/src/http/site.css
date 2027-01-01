@@ -645,6 +645,10 @@ body:has(.auth-card) {
   font-size: var(--text-display);
   line-height: var(--leading-display);
 }
+/* 채널 이름이 든 제목은 두 줄이 되기 쉽다: 뒷말(‘편집자 등록 완료’)을 한 덩어리로 두어 끝 낱말 하나만 떨어지지 않게 한다 */
+.auth-card > h1 > .title-tail {
+  display: inline-block;
+}
 .auth-card > h1,
 .auth-card > p {
   text-align: center;

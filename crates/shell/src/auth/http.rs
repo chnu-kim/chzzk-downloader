@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::api::{
     ApiError, InviteResponse, MAX_BODY, MeResponse, RedeemResponse, StartRequest, StartResponse,
     TokenBundle, WorkerApi, is_json_type, parse_bundle, parse_error_response, parse_invite,
-    parse_me, parse_redeem, parse_start,
+    parse_invite_cancel, parse_me, parse_redeem, parse_start,
 };
 use super::base::WorkerBase;
 use super::token::Grant;
@@ -276,6 +276,19 @@ impl WorkerApi for HttpWorkerApi {
                 .post("/api/editors/invite", json!({}), Some(&bearer))
                 .await?;
             expect(raw, 200, |b| parse_invite(b, &self.base))
+        }
+    }
+
+    fn cancel_invite(
+        &self,
+        access: &Secret<String>,
+    ) -> impl Future<Output = Result<bool, ApiError>> + Send {
+        let bearer = access.expose().clone();
+        async move {
+            let raw = self
+                .post("/api/editors/invite/cancel", json!({}), Some(&bearer))
+                .await?;
+            expect(raw, 200, parse_invite_cancel)
         }
     }
 

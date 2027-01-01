@@ -1197,6 +1197,12 @@ impl App {
             .map_err(Self::editors_app_error)
     }
 
+    /// `editors_invite_cancel`: 보낸 초대의 [초대 취소]. 거둔 초대가 있었으면 true
+    pub async fn editors_invite_cancel(&self) -> Result<bool, AppError> {
+        let auth = self.editors_auth()?;
+        auth.cancel_invite().await.map_err(Self::editors_app_error)
+    }
+
     /// `editors_remove`: [편집자 빼기] 토스트가 닫힌 뒤(편집자의 로그인 채널 ID)
     pub async fn editors_remove(&self, channel_id: &str) -> Result<(), AppError> {
         let auth = self.editors_auth()?;

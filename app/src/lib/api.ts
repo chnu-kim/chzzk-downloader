@@ -191,8 +191,15 @@ export const updateAvailable = () => call<UpdateInfoDto | null>('update_availabl
 export const updateInstall = (confirmPause: boolean) => call<UpdateInstallDto>('update_install', { confirmPause });
 
 /** 편집자 목록·맡은 채널(설정 › 계정 그룹이 열릴 때, 간격 없는 서버 확인) */
+/** 웹 화면의 [VOD 클립 다운로더로 열기]가 넘긴 채널(본문 없는 알림). 받으면 `takeOpenChannel`로 가져간다 */
+export const OPEN_CHANNEL = 'open-channel';
+export const onOpenChannel = (cb: () => void): Promise<UnlistenFn> => listen(OPEN_CHANNEL, () => cb());
+export const takeOpenChannel = () => call<string | null>('take_open_channel');
+
 export const editorsList = () => call<EditorsDto>('editors_list');
 /** 편집자 초대 주소 만들기 */
+/** 거둔 초대가 있었으면 true. false면 그 사이 누가 수락했거나 기간이 지났다 */
+export const editorsInviteCancel = () => call<boolean>('editors_invite_cancel');
 export const editorsInvite = () => call<InviteDto>('editors_invite');
 /** 편집자 빼기(편집자의 로그인 채널 ID) */
 export const editorsRemove = (channelId: string) => call<void>('editors_remove', { channelId });
@@ -223,6 +230,9 @@ export const checkLibraryFiles = (ids: number[]) => call<LibraryFileDto[]>('chec
 export const relinkLibraryFile = (id: number, title: string) => call<RelinkResultDto | null>('relink_library_file', { id, title });
 /** 폴더를 골라 예전에 받은 파일을 찾는다. `title`은 고르는 창의 제목이고, 고르기를 취소하면 `null`이다 */
 export const scanLibraryFolder = (title: string) => call<ScanResultDto | null>('scan_library_folder', { title });
+/** 파일을 창 밖으로 끌어 놓는다(Windows). 놓거나 그만두면 끝난다 */
+export const dragOutput = (id: JobId) => call<void>('drag_output', { id });
+export const dragLibraryFile = (id: number) => call<void>('drag_library_file', { id });
 export const openLibraryFile = (id: number) => call<void>('open_library_file', { id });
 /** 탐색기에서 보인다. 파일이 없으면 폴더를 연다 */
 export const revealLibraryFile = (id: number) => call<void>('reveal_library_file', { id });

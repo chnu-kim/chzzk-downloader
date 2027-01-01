@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COPY } from "../../src/http/copy";
 import { createFakeChzzk, FAKE_ACCOUNTS, type FakeAccountKey, type FakeChzzk } from "../fake-chzzk.mjs";
 import { installFakeChzzk, type FakeNet } from "../network";
-import { A1, query } from "../store/helpers";
+import { A1, ADMINS, query } from "../store/helpers";
 import { allowedChannel, AppClient, APP_PORT, Browser, formBody, h1Of, parseLoopback, resetStore, store, useClock } from "./harness";
 
 let fake: FakeChzzk;
@@ -50,6 +50,23 @@ describe("웹", () => {
     expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/me"]);
     expect(b.jar.has("cdl_s")).toBe(true);
     expect((await web(manual())).cb.headers.get("Location")).toBe("/me");
+  });
+
+  it("초대에서 온 새 채널: 동의한 뒤 초대 화면으로 돌아가고 아직 편집자가 아니다(ADR-1001)", async () => {
+    await allowedChannel("b2".padStart(32, "0"), A1);
+    const inv = await store().createInvite("b2".padStart(32, "0"), "주인", ADMINS, Date.now());
+    if (!inv.ok) throw new Error("createInvite");
+    const b = manual();
+    fake.state.account = "c3";
+    const cb = await b.get(await b.authorize(await b.post(`/invite/${inv.token}/start`), fake));
+    expect(cb.headers.get("Location")).toBe("/auth/terms");
+    const p = await page(b);
+    expect(p.t).toContain(COPY.termsPage.invite("주인"));
+    const ok = await post(b, { flow: p.flow, version: p.version, age: "yes", terms: "yes", choice: "agree" });
+    expect([ok.status, ok.headers.get("Location")]).toEqual([303, `/invite/${inv.token}`]);
+    expect(b.jar.has("cdl_f")).toBe(false);
+    expect(await query(store(), "SELECT * FROM delegation")).toEqual([]);
+    expect(await (await b.get(`/invite/${inv.token}`)).text()).toContain(COPY.invite.accept);
   });
 
   it("동의하지 않음: 취소 판이 이유를 말하고 세션·허가가 없다", async () => {

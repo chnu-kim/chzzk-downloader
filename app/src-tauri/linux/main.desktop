@@ -3,9 +3,12 @@ Categories={{categories}}
 {{#if comment}}
 Comment={{comment}}
 {{/if}}
-Exec={{exec}}
+Exec={{exec}}{{exec_arg}}
 StartupWMClass={{exec}}
 Icon={{icon}}
 Name=VOD 클립 다운로더
 Terminal=false
 Type=Application
+{{#if mime_type}}
+MimeType={{mime_type}}
+{{/if}}

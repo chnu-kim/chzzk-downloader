@@ -1343,6 +1343,9 @@ body:has(.auth-card) {
   font-size: var(--text-display);
   line-height: var(--leading-display);
 }
+.auth-card > h1 > .title-tail {
+  display: inline-block;
+}
 .auth-card > h1,
 .auth-card > p {
   text-align: center;

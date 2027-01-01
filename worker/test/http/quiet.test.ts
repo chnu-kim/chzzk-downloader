@@ -364,7 +364,7 @@ describe("초대: /invite/*의 Worker 호출은 로그 0, 결과는 DO가 남긴
     expect((await anon.post(`/invite/${t1}/start`, { Origin: null })).status).toBe(403);
     fake.state.account = "c3";
     const cb = await anon.get(await anon.authorize(await anon.post(`/invite/${t1}/start`), fake));
-    expect(cb.headers.get("Location")).toBe(`/me/delegations/done/${B2}`);
+    expect(cb.headers.get("Location")).toBe(`/invite/${t1}`);
     // 이미 로그인한 다른 편집자(d4)가 새 초대를 수락: 틀린 csrf(403)와 정상
     fake.state.account = "d4";
     const other = new Browser(send);

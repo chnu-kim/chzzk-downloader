@@ -3,6 +3,8 @@
 // (콜백이 /auth/callback이라 Path를 좁히면 __Host-가 허용하지 않는다).
 // flash 역할: 303 다음 화면에 한 번 보일 안내 종류 코드(http/flash.ts). 60초 안에 읽혀 지워진다. 값은 종류 코드뿐이고 토큰이 아니다.
 
+import { isToken } from "./token";
+
 export type CookieRole = "session" | "flow" | "flash";
 
 export interface CookieSpec {
@@ -55,6 +57,24 @@ export function readCookie(header: string | null, name: string): string | null {
   }
   if (count !== 1 || found === null || !VALUE.test(found)) return null;
   return found;
+}
+
+/**
+ * 흐름 쿠키 값: binder, 초대에서 시작했으면 그 뒤에 초대 토큰을 잇는다(ADR-1001). 저장소는 초대 토큰의 해시만 알아 로그인 뒤
+ * 초대 화면으로 돌려보낼 수 없다. 처리방침이 쿠키를 셋으로 적고 있어 쿠키를 더하지 않는다
+ */
+export const flowCookieValue = (binder: string, invite: string | null = null): string => binder + (invite ?? "");
+
+const FLOW_TOKEN_LENGTH = 47;
+
+/** 흐름 쿠키 → binder와 초대 토큰. 둘 중 하나라도 형식 밖이면 null이다 */
+export function readFlowCookie(header: string | null, spec: CookieSpec): { readonly binder: string; readonly invite: string | null } | null {
+  const v = readCookie(header, spec.flow);
+  if (v === null) return null;
+  const binder = v.slice(0, FLOW_TOKEN_LENGTH);
+  const invite = v.slice(FLOW_TOKEN_LENGTH);
+  if (!isToken("flow", binder) || (invite !== "" && !isToken("invite", invite))) return null;
+  return { binder, invite: invite === "" ? null : invite };
 }
 
 /** Cookie 헤더에 그 이름이 하나라도 있다(값·중복과 무관). 지울지 정할 때만 쓴다(값은 readCookie로) */

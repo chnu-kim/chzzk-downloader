@@ -424,6 +424,15 @@ export class JobsStore {
     this.overwrite = null;
   }
 
+  /** 완료한 작업의 파일을 창 밖으로 끌어 놓는다. 실패는 [파일 열기]와 같게 알린다 */
+  async dragOut(id: JobId): Promise<void> {
+    try {
+      await api.dragOutput(id);
+    } catch (e) {
+      this.#toastError(e as AppError, id);
+    }
+  }
+
   /** 버튼·단축키 하나. 실패는 토스트로 알린다(동작이 실패해도 목록은 Rust 이벤트로 맞는다). */
   async act(id: JobId, action: JobAction): Promise<void> {
     const job = this.state.jobs.get(id);

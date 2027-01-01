@@ -55,7 +55,7 @@ describe('api.ts', () => {
   });
 
   it('command 목록을 읽었다', () => {
-    expect(COMMANDS).toHaveLength(70);
+    expect(COMMANDS).toHaveLength(74);
   });
 
   // Channel은 생성 때 IPC 내부를 쓰므로 mockIPC 뒤(호출 안)에서 만든다.
@@ -160,11 +160,13 @@ describe('api.ts', () => {
     [() => api.updateInstall(true), 'update_install', { confirmPause: true }],
     [() => api.editorsList(), 'editors_list', {}],
     [() => api.editorsInvite(), 'editors_invite', {}],
+    [() => api.editorsInviteCancel(), 'editors_invite_cancel', {}],
     [() => api.editorsRemove('c'), 'editors_remove', { channelId: 'c' }],
     [() => api.delegationsLeave('c'), 'delegations_leave', { channelId: 'c' }],
     [() => api.ownershipRecheck('u'), 'ownership_recheck', { url: 'u' }],
     [() => api.watchOpen('u', content), 'watch_open', { url: 'u', content }],
     [() => api.listChannels(), 'list_channels', {}],
+    [() => api.takeOpenChannel(), 'take_open_channel', {}],
     [() => api.listChannelVideos('c'), 'list_channel_videos', { channelId: 'c' }],
     [() => api.listChannelClips('c', null), 'list_channel_clips', { channelId: 'c', cursor: null }],
     [() => api.channelLiveStatus('c'), 'channel_live_status', { channelId: 'c' }],
@@ -173,6 +175,8 @@ describe('api.ts', () => {
     [() => api.checkLibraryFiles([3]), 'check_library_files', { ids: [3] }],
     [() => api.relinkLibraryFile(3, 'T'), 'relink_library_file', { id: 3, title: 'T' }],
     [() => api.scanLibraryFolder('T'), 'scan_library_folder', { title: 'T' }],
+    [() => api.dragOutput(3), 'drag_output', { id: 3 }],
+    [() => api.dragLibraryFile(3), 'drag_library_file', { id: 3 }],
     [() => api.openLibraryFile(3), 'open_library_file', { id: 3 }],
     [() => api.revealLibraryFile(3), 'reveal_library_file', { id: 3 }],
     [() => api.linkChannelLibrary('c'), 'link_channel_library', { channelId: 'c' }],

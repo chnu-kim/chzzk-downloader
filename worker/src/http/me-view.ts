@@ -12,6 +12,7 @@ import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
 import { ago, deviceLabel, kst } from "./format";
 import { icon } from "./icon";
+import { appChannelLink } from "../core/app-link";
 import { htmlPage, type Nav } from "./layout";
 import { eraseCodeSummary, loginTerms, mailDraftAction, mailDraftHref, privacyLink, statusCard } from "./pages";
 import { disclosure, linkButton, postButton } from "./ui";
@@ -20,6 +21,8 @@ import { disclosure, linkButton, postButton } from "./ui";
 export interface MemberModel {
   /** 지금(‘3시간 전 로그인’ 계산) */
   readonly now: number;
+  /** 이 기기에서 데스크톱 앱을 열 수 있다(맡은 채널의 [앱으로 열기]) */
+  readonly openApp: boolean;
   readonly csrf: string;
   readonly currentSessionId: string;
   /** 이 브라우저의 웹 로그인이 끝나는 시각(epoch ms, webCheck expiresAt) */
@@ -76,13 +79,14 @@ function devicesSection(m: MemberModel): SafeHtml {
   return html`<section aria-labelledby="devices"><h2 id="devices">${COPY.devicesTitle}</h2>${cards}</section>`;
 }
 
-/** 편집자 절: 내가 맡은 채널 카드([편집자 그만두기]) → 내 채널의 편집자 수. 옛 DO라 모르거나 허가 없는 채널이면 그리지 않는다 */
+/** 편집자 절: 내가 맡은 채널 카드([앱으로 열기]·[편집자 그만두기]) → 내 채널의 편집자 수. 옛 DO라 모르거나 허가 없는 채널이면 그리지 않는다 */
 function editorsSection(m: MemberModel): SafeHtml {
   if (m.delegated === null || m.editors === null || m.allowed === false) return html``;
   const c = COPY.meEditors;
   const cards = m.delegated.map((d) => {
     const name = d.channelName === "" ? d.channelId : d.channelName;
-    return html`<li class="item-card"><div class="item-text"><h3>${name}</h3><p class="meta">${c.delegatedTitle}</p></div>${postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { fields: { owner: d.channelId }, a11y: c.leaveA11y(name) })}</li>`;
+    const open = m.openApp ? linkButton(appChannelLink(d.channelId), COPY.openAppShort, { a11y: c.openA11y(name) }) : "";
+    return html`<li class="item-card"><div class="item-text"><h3>${name}</h3><p class="meta">${c.delegatedTitle}</p></div>${open}${postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { fields: { owner: d.channelId }, a11y: c.leaveA11y(name) })}</li>`;
   });
   const mine = cards.length === 0 ? rowBox(html`<p class="item-text meta">${c.noneDelegated}</p>`) : html`<ul class="item-cards">${cards}</ul>`;
   return html`<section aria-labelledby="editors"><h2 id="editors">${c.title}</h2><p class="section-note">${c.mine(m.editors)} ${c.manage} <a href="/docs/editors">${COPY.editorsDoc}</a></p>${mine}</section>`;

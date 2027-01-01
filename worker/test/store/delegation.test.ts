@@ -399,16 +399,16 @@ describe("청구·자동 완성(finish 경로)", () => {
     });
   });
 
-  it("CL2 허가 채널이 열면 수락", async () => {
+  it("CL2 허가 채널이 열면 로그인만 되고 초대는 남는다(ADR-1001)", async () => {
     const stub = await closedStub();
     await allowAt(stub, B2, T0);
     await allowAt(stub, C3, T0);
     const inv = await invite(stub, B2, T0 + 2);
     const r = await inviteLogin(stub, inv.hash, C3, T0 + 3);
-    expect(r).toMatchObject({ type: "web", invite: "accepted" });
-    expect(await delegations(stub)).toHaveLength(1);
+    expect(r).toMatchObject({ type: "web" });
+    expect(await delegations(stub)).toHaveLength(0);
     expect(await query(stub, "SELECT id FROM session WHERE kind = 'web'")).toHaveLength(1);
-    expect(await invites(stub)).toHaveLength(0);
+    expect(await invites(stub)).toHaveLength(1);
   });
 
   it("CL3 콜백 self·full: 웹 세션은 생긴다", async () => {
@@ -418,10 +418,10 @@ describe("청구·자동 완성(finish 경로)", () => {
     for (let i = 0; i < 9; i++) await link(stub, B2, chan(i), T0 + 10 + i * 10);
     const inv = await invite(stub, B2, T0 + 400);
     const self = await inviteLogin(stub, inv.hash, B2, T0 + 401);
-    expect(self).toMatchObject({ type: "web", invite: "own" });
+    expect(self).toMatchObject({ type: "web" });
     await seedActive(stub, B2, B2, chan(60), T0 + 500);
     const full = await inviteLogin(stub, inv.hash, C3, T0 + 501);
-    expect(full).toMatchObject({ type: "web", invite: "full" });
+    expect(full).toMatchObject({ type: "web" });
     expect(await query(stub, "SELECT id FROM session WHERE kind = 'web'")).toHaveLength(2);
   });
 

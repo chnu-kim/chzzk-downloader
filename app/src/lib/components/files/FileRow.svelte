@@ -6,6 +6,7 @@
   import { formatFileSize, sizeBaseOf } from '../../format/bytes';
   import type { Wall } from '../../format/date';
   import { cleanDisplayText, keepSepWithPrev } from '../../format/display';
+  import { fileDrag } from '../../fileDrag';
   import { statusLine } from '../../jobs';
   import { kindOf } from '../../library/group';
   import { revealLabel } from '../../platform';
@@ -28,10 +29,12 @@
     see?: Attachment<HTMLElement>;
     onopen: (el: HTMLElement) => void;
     onreveal: () => void;
+    /** 줄을 창 밖으로 끌면 */
+    ondragout: () => Promise<unknown>;
     /** 초점이 있던 단추가 상태가 바뀌어 없어졌다 */
     onlost: () => void;
   }
-  let { record, state: file, now, day = false, see, onopen, onreveal, onlost }: Props = $props();
+  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, onlost }: Props = $props();
 
   const uid = $props.id();
   const title = $derived(titleOf(record));
@@ -41,6 +44,7 @@
   const channel = $derived(cleanDisplayText(record.channelName));
   const meta = $derived(statusLine(rowMeta(record, now, { state: file, day }).map((p) => (p === channel ? p : p.replace(/ /g, '\u00a0')))));
   const lost = $derived(file === 'missing' || file === 'different');
+  const drag = $derived(fileDrag(lost || file === 'driveMissing' ? null : ondragout));
   let openEl: HTMLButtonElement | null = $state(null);
 
   let row: HTMLElement | null = $state(null);
@@ -55,7 +59,7 @@
   });
 </script>
 
-<li class="file" data-file={record.id} bind:this={row} {@attach see}>
+<li class="file" data-file={record.id} bind:this={row} {@attach see} {@attach drag}>
   <div class="file-thumb"><Thumb src={record.thumb} kind={kindOf(record) === 'recording' ? 'video' : 'image'} /></div>
   <div class="text">
     <p class="title ellipsis" id="{uid}-title" {@attach clipTitle}>{title}</p>

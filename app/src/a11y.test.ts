@@ -85,6 +85,8 @@ vi.mock('./lib/api', () => ({
   onWindowFocus: vi.fn(async () => () => {}),
   setLocalOffset: vi.fn(async () => null),
   onMenuSettings: vi.fn(async () => () => {}),
+  onOpenChannel: vi.fn(async () => () => {}),
+  takeOpenChannel: vi.fn(async () => null),
   onMenuAbout: vi.fn(async () => () => {}),
   onKeepAwake: vi.fn(async () => () => {}),
   // 모두 마친 뒤 동작(F6-M4): 상태를 읽지 못하면 Select를 그리지 않는다

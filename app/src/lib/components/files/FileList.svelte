@@ -151,9 +151,11 @@
     files.openFile([id], { opener, returnTo: () => nearest(id, order) });
   }
 
-  async function reveal(id: number) {
+  const reveal = (id: number) => show(id, api.revealLibraryFile);
+
+  async function show(id: number, call: (id: number) => Promise<void>) {
     try {
-      await api.revealLibraryFile(id);
+      await call(id);
     } catch (e) {
       toasts.push(fileErrorCopy(e as AppError).title, 'danger');
     }
@@ -174,6 +176,7 @@
           see={seeRow}
           onopen={(el) => open(r.id, el)}
           onreveal={() => void reveal(r.id)}
+          ondragout={() => show(r.id, api.dragLibraryFile)}
           onlost={() => nearest(r.id, records.map((x) => x.id))?.focus()}
         />
       {/each}

@@ -175,6 +175,8 @@ export type Scenario = {
   authOpenFails?: boolean;
   /** 업데이트(update_* command). 없으면 새 버전 없음 */
   update?: UpdateScenario;
+  /** 웹 화면의 [VOD 클립 다운로더로 열기]가 넘긴 채널. 한 번 가져가면 비운다 */
+  openChannel?: string | null;
   /** editors_list 결과. 없으면 편집자 없음·맡은 채널은 auth.delegatedChannels(since 없음)·한도 10/20 */
   editors?: EditorsDto;
   /** 다음 한 번의 호출을 이 오류로 실패시킨다(command 이름 → 오류). editors_*·delegations_leave·ownership_recheck, 채널 목록, 받은 기록 */
@@ -193,6 +195,7 @@ export type Scenario = {
       | 'link_channel_library'
       | 'editors_list'
       | 'editors_invite'
+      | 'editors_invite_cancel'
       | 'editors_remove'
       | 'delegations_leave'
       | 'ownership_recheck',
@@ -982,6 +985,12 @@ export function install(scenario: Scenario = {}): E2EController {
       return result;
     },
     // 셸 흉내: 다른 파일로 바뀌었거나 제때 확인하지 못했으면 그대로 연다
+    drag_output: () => null,
+    drag_library_file: (a) => {
+      const r = recordAt(a.id as number);
+      if (['missing', 'driveMissing'].includes(libraryState(r.id))) throw err('fileMissing', { payload: { type: 'path', path: r.output } });
+      return null;
+    },
     open_library_file: (a) => {
       takeFail('open_library_file');
       const r = recordAt(a.id as number);
@@ -1171,6 +1180,11 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     quit: () => null,
     resolve: (a) => resolveUrl(a),
+    take_open_channel: () => {
+      const id = scenario.openChannel ?? null;
+      scenario.openChannel = null;
+      return id;
+    },
     // 편집자 위임(①-4 command, ①-5 화면): 셸 command 이름·모양만 흉내 낸다
     editors_list: (): EditorsDto => {
       takeFail('editors_list');
@@ -1182,6 +1196,13 @@ export function install(scenario: Scenario = {}): E2EController {
       const expiresAt = clock + 7 * 86400;
       editorsNow().pendingInviteUntil = expiresAt;
       return { url: `https://worker.example.invalid/invite/cdi_${'A'.repeat(43)}`, expiresAt };
+    },
+    editors_invite_cancel: () => {
+      takeFail('editors_invite_cancel');
+      const e = editorsNow();
+      const had = e.pendingInviteUntil != null;
+      e.pendingInviteUntil = null;
+      return had;
     },
     editors_remove: (a) => {
       takeFail('editors_remove');

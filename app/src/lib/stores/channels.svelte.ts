@@ -62,6 +62,8 @@ export class ChannelsStore {
   #clipsAt = 0;
   /** 채널 ID → 떠날 때의 목록 */
   #kept = new Map<string, Kept>();
+  /** 목록을 읽으면 먼저 고를 채널(`open`) */
+  #want: { id: string; done: (ch: MyChannelDto | null) => void } | null = null;
   /** 거부된 채널에서 옮기는 중인 차례(#gen) */
   #losing: number | null = null;
 
@@ -69,6 +71,16 @@ export class ChannelsStore {
   async load(preferId?: string): Promise<void> {
     const list = await this.#readList();
     if (!list) return;
+    const want = this.#want;
+    this.#want = null;
+    const to = want && list.find((c) => c.channelId === want.id);
+    if (to) {
+      const opened = to.channelId === this.current?.channelId ? null : this.#open(to);
+      want.done(to);
+      await opened;
+      return;
+    }
+    want?.done(null);
     const cur = this.current;
     const same = cur && list.find((c) => c.channelId === cur.channelId);
     if (same) {
@@ -77,6 +89,23 @@ export class ChannelsStore {
     }
     if (cur) this.lost = true;
     await this.#open(list.find((c) => c.channelId === preferId) ?? this.#own() ?? null);
+  }
+
+  /**
+   * 목록을 새로 읽고 그 채널로 바꾼다. 목록에 없거나 못 읽으면 그대로 두고 null이다. 읽는 사이에 다른 부름이 목록을 다시 읽어도
+   * (맡은 채널이 바뀌면 App이 부른다) 마지막에 읽은 쪽이 이 채널을 고른다
+   */
+  open(id: string): Promise<MyChannelDto | null> {
+    this.#want?.done(null);
+    return new Promise((done) => {
+      this.#want = { id, done };
+      void this.load();
+    });
+  }
+
+  #dropWant() {
+    this.#want?.done(null);
+    this.#want = null;
   }
 
   async #readList(): Promise<MyChannelDto[] | null> {
@@ -90,7 +119,10 @@ export class ChannelsStore {
       this.#listedAt = Date.now();
       return list;
     } catch (e) {
-      if (seq === this.#listSeq) this.listError = e as AppError;
+      if (seq === this.#listSeq) {
+        this.listError = e as AppError;
+        this.#dropWant();
+      }
       return null;
     }
   }
@@ -152,6 +184,7 @@ export class ChannelsStore {
   reset(): void {
     this.#clear();
     this.#kept.clear();
+    this.#dropWant();
     this.#listSeq++;
     this.list = [];
     this.current = null;

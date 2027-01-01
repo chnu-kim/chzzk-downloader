@@ -62,7 +62,10 @@
     const onFocus = (e: FocusEvent) => {
       if (!own(e.target)) close(false);
     };
-    const onDrag = () => close(false);
+    // 주소를 끌어오면 놓는 자리를 가리지 않게 비킨다. 목록의 파일을 창 밖으로 끄는 동안에는 그대로 둔다(fileDrag.ts)
+    const onDrag = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) close(false);
+    };
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('focusin', onFocus);
     window.addEventListener('dragenter', onDrag, true);

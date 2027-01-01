@@ -15,6 +15,9 @@ import { toasts } from './toast.svelte';
 
 export type EditorsLoad = 'idle' | 'loading' | 'ready' | 'failed';
 
+/** 창을 오갈 때마다 묻지 않는다 */
+const REFRESH_MIN_MS = 5_000;
+
 const lc = (s: string) => s.toLowerCase();
 
 /** 토스트·접근 이름 안의 외부 이름: 위생 처리 뒤 자소 경계로 자른다 */
@@ -43,6 +46,8 @@ export class EditorsStore {
   invite: InviteDto | null = $state(null);
   inviting = $state(false);
   inviteError: string | null = $state(null);
+  /** 보낸 초대 취소 중 */
+  cancelling = $state(false);
   /** 지연 빼기로 숨긴 편집자 ID(소문자) */
   hidden = new SvelteSet<string>();
   /** pending 편집자 즉시 빼기 중 */
@@ -62,6 +67,7 @@ export class EditorsStore {
   #deferred = new Map<string, { ed: EditorDto; owner: string }>();
   /** 늦은 `editors_list` 응답 버리기 */
   #loadSeq = 0;
+  #loadedAt = 0;
   /** 화면 세대: closeView·계정 바뀜에 올린다. 초대 응답은 같은 세대일 때만 적용한다(화면 수명, delegation.md §4.2) */
   #viewGen = 0;
   /** 이번 읽기를 시작한 뒤 회수에 성공한 ID(소문자). 늦게 온 옛 목록에서 걸러 낸다. 편집자·맡은 채널은 같은 ID가 양쪽에 있을 수 있어 따로 둔다 */
@@ -109,6 +115,7 @@ export class EditorsStore {
     this.invite = null;
     this.inviteError = null;
     this.inviting = false;
+    this.cancelling = false;
     this.#loadSeq++;
     this.#viewGen++;
     this.#goneEditors.clear();
@@ -139,6 +146,7 @@ export class EditorsStore {
         delegatedChannels: d.delegatedChannels.filter((c) => !this.#goneDelegated.has(lc(c.channelId))),
       };
       this.load = 'ready';
+      this.#loadedAt = Date.now();
     } catch {
       if (seq !== this.#loadSeq) return;
       // 값이 있으면 그대로 둔다
@@ -156,6 +164,7 @@ export class EditorsStore {
   }
 
   async createInvite() {
+    if (this.cancelling) return;
     if (this.inviting) return;
     this.inviting = true;
     this.inviteError = null;
@@ -173,6 +182,36 @@ export class EditorsStore {
     } finally {
       // 화면이 닫혔다 다시 열렸으면 새 요청의 표시를 건드리지 않는다
       if (gen === this.#viewGen) this.inviting = false;
+    }
+  }
+
+  /** 창으로 돌아왔을 때: 그 사이 초대를 수락한 편집자가 보인다. 방금 읽었거나 쓰는 중이면 읽지 않는다 */
+  refreshIfStale() {
+    if (this.load !== 'ready' || this.inviting || this.cancelling || this.removing.size > 0 || this.leaving.size > 0) return;
+    if (Date.now() - this.#loadedAt < REFRESH_MIN_MS) return;
+    void this.openView();
+  }
+
+  /** 보낸 초대를 거둔다. 거뒀으면 true. 거둘 것이 없었으면(그 사이 수락함) 목록만 다시 읽는다 */
+  async cancelInvite(): Promise<boolean> {
+    if (this.inviting || this.cancelling) return false;
+    this.cancelling = true;
+    this.inviteError = null;
+    const owner = this.#owner;
+    try {
+      const did = await api.editorsInviteCancel();
+      if (owner !== this.#owner) return false;
+      this.invite = null;
+      if (this.dto) this.dto = { ...this.dto, pendingInviteUntil: null };
+      if (did) toasts.push(t('editors.invite.cancelled'), 'success');
+      // 먼저 보낸 읽기가 늦게 와 거둔 초대를 다시 보이지 않게 새로 읽는다
+      await this.openView();
+      return did;
+    } catch (e) {
+      if (owner === this.#owner) this.inviteError = failText(toAppError(e), 'editors.invite.cancelFailed');
+      return false;
+    } finally {
+      if (owner === this.#owner) this.cancelling = false;
     }
   }
 

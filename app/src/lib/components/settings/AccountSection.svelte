@@ -103,6 +103,10 @@
     void editors.openView();
     return () => editors.closeView();
   });
+  // 브라우저나 메신저에 갔다 돌아오면 그 사이 수락한 편집자를 보인다
+  $effect(() => {
+    if (ui.windowFocused) untrack(() => editors.refreshIfStale());
+  });
   // 이미 마운트된 채 로그인한 계정이 바뀌면(다시 signedIn, 또는 A → B) 다시 읽는다
   const signedInChannel = () => (auth.signedIn ? (auth.status?.channelId?.toLowerCase() ?? null) : null);
   let lastChannel = signedInChannel();
@@ -177,6 +181,15 @@
       focusRowButton(h.attr, h.next);
     });
   });
+
+  const canCancel = $derived(!offline && dto?.pendingInviteUntil != null);
+  async function cancelInvite() {
+    await editors.cancelInvite();
+    await tick();
+    // 단추가 사라졌으면 옆의 [초대 주소 만들기]로 옮긴다
+    const active = document.activeElement;
+    if (!canCancel && (active == null || active === document.body)) makeBtn?.focus();
+  }
 
   async function removeEditor(ed: EditorDto) {
     const next = nextOf(editors.editors, ed.channelId);
@@ -260,6 +273,11 @@
         </span>
       </div>
       <div class="row-control">
+        {#if canCancel}
+          <Button size="sm" loading={editors.cancelling} aria-describedby={edHelpId} onclick={() => void cancelInvite()}>
+            {t('editors.invite.cancel')}
+          </Button>
+        {/if}
         <Button
           variant="secondary"
           size="sm"

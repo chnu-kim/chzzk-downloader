@@ -47,6 +47,19 @@ export async function editorsInvite(req: Request, ctx: Ctx): Promise<Response> {
   return errorJson(r.code === "limit" ? 409 : r.code === "not_allowed" ? 403 : 400, r.code);
 }
 
+/** POST /api/editors/invite/cancel: 보낸 초대를 거둔다. `cancelled`가 false면 거둘 초대가 없었다(그 사이 수락했거나 기간이 지남) */
+export async function editorsInviteCancel(req: Request, ctx: Ctx): Promise<Response> {
+  const off = disabled(ctx);
+  if (off !== null) return off;
+  const a = accessOf(req);
+  if (a === null) return errorJson(401, "invalid_token");
+  const body = await readJsonObject(req, true);
+  if (body === null) return errorJson(400, "bad_request");
+  const g = await authorize(a, ctx);
+  if (!g.ok) return g.response;
+  return json(200, { cancelled: await ctx.store.cancelInvite(g.c.ownerChannelId, ctx.now) });
+}
+
 /** POST /api/editors/remove: 주인이 편집자를 뺀다(기다리는 편집자도) */
 export async function editorsRemove(req: Request, ctx: Ctx): Promise<Response> {
   const off = disabled(ctx);

@@ -304,6 +304,11 @@ pub trait WorkerApi: Send + Sync + 'static {
         &self,
         access: &Secret<String>,
     ) -> impl Future<Output = Result<InviteResponse, ApiError>> + Send;
+    /// `POST /api/editors/invite/cancel`. 거둔 초대가 있으면 true
+    fn cancel_invite(
+        &self,
+        access: &Secret<String>,
+    ) -> impl Future<Output = Result<bool, ApiError>> + Send;
     /// `POST /api/editors/remove`(본문은 편집자의 로그인 채널 ID). 204면 Ok
     fn remove_editor(
         &self,
@@ -554,6 +559,12 @@ pub fn parse_me(body: &[u8]) -> Option<MeResponse> {
         editors_max: limit("editors", 10),
         delegations_max: limit("delegations", 20),
     })
+}
+
+/// `POST /api/editors/invite/cancel` 200 본문
+pub fn parse_invite_cancel(body: &[u8]) -> Option<bool> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    v.get("cancelled")?.as_bool()
 }
 
 /// `POST /api/editors/invite` 200 본문. 주소는 `{origin}/invite/cdi_…`여야 하고 만료는 시각이어야 한다

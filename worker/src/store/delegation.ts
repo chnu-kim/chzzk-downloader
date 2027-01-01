@@ -381,6 +381,11 @@ export function editorsOf(db: Db, ownerChannelId: string, admins: readonly strin
   return { editors: [...s.shown, ...waiting].slice(0, EDITORS_MAX), pendingInviteUntil: s.openUntil };
 }
 
+/** 주인이 아직 아무도 열지 않은 초대를 거둔다. 거둔 것이 있으면 true: 그 사이 누가 수락했으면 false다 */
+export function cancelInvite(db: Db, ownerChannelId: string): boolean {
+  return db.run("DELETE FROM invite WHERE owner_channel_id = ? AND claimed_channel_id IS NULL", ownerChannelId) > 0;
+}
+
 /** 주인이 편집자를 뺀다(활성 위임 회수 + 기다리는 초대 지움). 판정식은 보지 않는다: 무효 행이어도 회수로 닫는 것이 맞다 */
 export function removeEditor(db: Db, ownerChannelId: string, editorChannelId: string, now: number): RemoveResult {
   const a = db.run("UPDATE delegation SET revoked_at = ?, revoked_by = 'owner' WHERE owner_channel_id = ? AND editor_channel_id = ? AND revoked_at IS NULL", now, ownerChannelId, editorChannelId);

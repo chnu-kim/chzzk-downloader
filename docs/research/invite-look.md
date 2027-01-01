@@ -56,6 +56,22 @@
 | 완료 화면으로 돌아오기 | GOV.UK | 어떤 사람은 완료 화면을 영수증처럼 저장해 두니 되도록 돌아올 수 있게 한다 | 연구 | https://design-system.service.gov.uk/patterns/confirmation-pages/ | 맞다. 설치하고 돌아온 사람은 2분이 지나 내 계정으로 간다. 내 계정의 맡은 채널에도 같은 단추를 둔다 | 내 계정은 12-30에 고른 안이라 단추 하나만 더한다 |
 | 쓸 수 없는 초대 | Discord는 이유 한 줄과 단추, '왜' 링크 | 문제만 말하지 말고 해결할 방법을 준다. 사용자를 탓하지 않는다 | 공식 지침 | https://www.nngroup.com/articles/error-message-guidelines/ | 맞다. 새 주소를 받으라는 말을 남기고 겹치는 문장을 줄인다 | 이미 편집자가 된 사람이 다시 연 경우를 설명하려면 한 문장이 더 필요하다 |
 | 카드와 단추의 모양 | Discord 480, Teams 420, Telegram 400 폭 카드, 가운데 제목. Teams와 Discord는 전폭 단추 | 단추 폭을 같은 화면의 다른 요소 폭에 맞춘다 | 공식 지침 | https://carbondesignsystem.com/components/button/usage/ , `docs/research/login-layout.md` | 맞다. 바로 앞뒤가 폭 400 로그인 화면이다 | 글이 길면 왼쪽 정렬이 읽기 좋다. 목록은 왼쪽에 맞춘다 |
+| 보낸 초대 취소 | Slack은 기다리는 초대를 지울 수 있다. GitHub는 수락하기 전이면 언제든 고치거나 취소할 수 있다 | 마음이 바뀌었을 때 초대받은 사람이 수락하지 못하게 한다 | 만든 팀 | https://slack.com/help/articles/360060363633-Manage-pending-invitations-and-invite-links-for-your-workspace , https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization | 맞다. 지금은 새 주소를 만들어야만 앞 주소가 막힌다 | 새로 만들기로도 앞 주소를 막을 수 있어 단추가 하나 는다 |
+| 받은 파일을 끌어 놓기 | Apple 지침, Windows 지침 | 사람들은 끌어 놓기에 익숙해 어디서나 해 본다. 끌기 어려운 사람을 위해 다른 길도 준다 | 공식 지침 | https://developer.apple.com/design/human-interface-guidelines/drag-and-drop , https://learn.microsoft.com/en-us/windows/apps/design/input/drag-and-drop | 맞다. 받은 영상의 다음 자리는 편집 프로그램이다. 폴더 단추는 남긴다 | 같은 Apple 지침은 여러 개를 함께 끌기도 권하는데 이번에는 하나씩만 된다 |
+
+## 문구의 근거(2027-01-01)
+
+원문을 열어 확인한 한국어 문장이다. 지침은 토스의 라이팅 원칙(https://toss.tech/article/8-writing-principles-of-toss)에서 '다음 화면을 예상할 수 있는 문장을 씁니다'를 따랐다.
+
+| 화면의 글 | 따른 원문 | 출처 |
+|---|---|---|
+| 첫 화면 '편집자가 되면 …받을 수 있습니다' | YouTube '모든 작업을 할 수 있습니다'처럼 역할이 할 수 있는 일을 적는다 | https://support.google.com/youtube/answer/9481328?hl=ko |
+| 확인 화면 '다른 계정으로 편집자가 되려면 …' | Figma '팀 초대를 수락할 때 올바른 계정에 로그인했는지 확인하세요' | https://help.figma.com/hc/ko/articles/1500008023902 |
+| 'VOD 클립 다운로더로 열기', '앱으로 열기' | Figma '데스크톱 앱에서 열기', Notion 'Mac 앱에서 열기'. 앱 이름을 넣고 '로'를 쓴 것은 사용자가 말한 이름이다 | https://help.figma.com/hc/ko/articles/22850791655831 , https://www.notion.com/ko/help/notion-for-desktop |
+| '앱이 없으면 설치 파일 다운로드' | Teams '앱이 없으면 앱 스토어가 열리고 다운로드할 수 있습니다' | https://support.microsoft.com/ko-kr/teams/meetings/join-a-meeting-in-microsoft-teams |
+| '채널 주인에게 새 초대 주소를 받으세요' | Google '초대가 만료되면 가족 그룹 관리자에게 문의하여 새 초대를 발송하도록 요청하세요' | https://support.google.com/families/answer/6317858?hl=ko |
+
+못 찾은 것: 로그아웃한 뒤 초대를 다시 열라는 한국어 원문, 'OO로 열기'라는 단추, 휴대폰에서 컴퓨터로 가라는 안내.
 
 ## 시안
 

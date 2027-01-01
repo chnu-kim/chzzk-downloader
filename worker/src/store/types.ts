@@ -78,9 +78,6 @@ export type FinishResult =
       readonly cookieToken: string;
       readonly csrf: string;
       readonly expiresAt: number;
-      readonly invite?: InviteOutcome;
-      /** invite가 accepted일 때만: 그 수락이 맺은 위임의 주인(판정용 ID). 완료 페이지 주소에 싣는다(106 (차) ③) */
-      readonly inviteOwner?: string;
     }
   | { readonly type: "denied"; readonly invitePending?: string }
   | { readonly type: "cancelled" }
@@ -238,8 +235,6 @@ export type AcceptInviteResult =
   | { readonly ok: false; readonly code: "gone" | "own" | "full" | "already" | "not_allowed" };
 export type ClaimInviteResult = { readonly ok: true; readonly ownerName: string } | { readonly ok: false; readonly code: "gone" | "full" };
 export type RemoveResult = { readonly ok: true } | { readonly ok: false; readonly code: "not_found" };
-/** finish의 초대 결과(웹 흐름에 invite_hash가 있을 때만) */
-export type InviteOutcome = "accepted" | "own" | "full" | "already" | "gone";
 /** 초대 페이지 RPC: 웹 세션 확인(쿠키가 없으면 null)과 초대 보기를 한 트랜잭션에서(구현 중 변경 106) */
 export type InvitePageResult = { readonly web: WebCheckResult | null; readonly view: InviteView | null };
 export type StartWebInviteResult = StartWebResult | { readonly ok: false; readonly code: "gone" };

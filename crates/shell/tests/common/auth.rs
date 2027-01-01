@@ -235,6 +235,9 @@ pub enum Call {
     CreateInvite {
         access: String,
     },
+    CancelInvite {
+        access: String,
+    },
     RemoveEditor {
         access: String,
         channel: String,
@@ -257,6 +260,7 @@ struct FakeState {
     logout: VecDeque<Reply<()>>,
     me: VecDeque<Reply<MeResponse>>,
     invite: VecDeque<Reply<InviteResponse>>,
+    cancel_invite: VecDeque<Reply<bool>>,
     remove: VecDeque<Reply<()>>,
     leave: VecDeque<Reply<()>>,
     crash: VecDeque<Reply<()>>,
@@ -450,6 +454,19 @@ impl WorkerApi for FakeWorkerApi {
                 access: access.expose().clone(),
             },
             |s| s.invite.pop_front(),
+        );
+        resolve(r)
+    }
+
+    fn cancel_invite(
+        &self,
+        access: &Secret<String>,
+    ) -> impl Future<Output = Result<bool, ApiError>> + Send {
+        let r = self.take(
+            Call::CancelInvite {
+                access: access.expose().clone(),
+            },
+            |s| s.cancel_invite.pop_front(),
         );
         resolve(r)
     }

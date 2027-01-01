@@ -1344,6 +1344,9 @@ body:has(.auth-card) {
   font-size: var(--text-display);
   line-height: var(--leading-display);
 }
+.auth-card > h1 > .title-tail {
+  display: inline-block;
+}
 .auth-card > h1,
 .auth-card > p {
   text-align: center;
@@ -2824,4 +2827,4 @@ ol.hangul {
   font-weight: var(--weight-strong);
 }
 `;
-export const SITE_CSS_HASH = "a946cc3d0d3d190a";
+export const SITE_CSS_HASH = "785606ba601c84a0";

@@ -3,7 +3,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COPY } from "../../src/http/copy";
-import { delegationsLeave, editorsInvite, editorsRemove } from "../../src/http/editors";
+import { delegationsLeave, editorsInvite, editorsInviteCancel, editorsRemove } from "../../src/http/editors";
 import type { Ctx } from "../../src/routes";
 import { sha256Hex } from "../../src/core/token";
 import { DONE_WINDOW_MS, INVITE_TTL_MS } from "../../src/store/delegation";
@@ -102,6 +102,13 @@ async function inviteLogin(browser: Browser, token: string, account: FakeAccount
   return browser.get(callbackUrl);
 }
 
+/** 로그인한 뒤 돌아온 확인 화면에서 [편집자 되기]까지 */
+async function inviteAcceptAll(browser: Browser, token: string, account: FakeAccountKey): Promise<Response> {
+  expect((await inviteLogin(browser, token, account)).headers.get("Location")).toBe(`/invite/${token}`);
+  const csrf = csrfIn(await (await browser.get(`/invite/${token}`)).text()) ?? "";
+  return browser.post(`/invite/${token}/accept`, undefined, formBody({ csrf }));
+}
+
 describe("IV1~IV3 GET /invite/:token 화면", () => {
   it("IV1 비로그인: 처리방침 링크·폼 하나·채움 버튼 하나·noindex, DO 1회", async () => {
     const t = await makeInvite(await ownerAccess());
@@ -112,7 +119,6 @@ describe("IV1~IV3 GET /invite/:token 화면", () => {
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
     const text = await res.text();
     expect(h1Of(text)).toBe(COPY.invite.title(NAME.b2));
-    expect(text).toContain(COPY.invite.scope.can);
     expect(text).toContain('href="/privacy"');
     expect(text.match(/<form /g)).toHaveLength(1);
     expect(text).toContain(`action="/invite/${t.token}/start"`);
@@ -264,53 +270,55 @@ describe("IV8 POST /invite/:token/start", () => {
 });
 
 describe("IV9~IV11 콜백", () => {
-  it("IV9 허가 편집자: 303 /me/delegations/done, 세션 쿠키만 심고 F를 지운다, 이어 완료 페이지", async () => {
+  it("IV9 허가 편집자: 303 초대 화면, 세션 쿠키만 심고 F를 지운다. 확인 전에는 편집자가 아니고, [편집자 되기] 뒤 완료 페이지", async () => {
     await allowedChannel(C3, A1);
     const access = await ownerAccess();
     const t = await makeInvite(access);
     const b = new Browser();
     const cb = await inviteLogin(b, t.token, "c3");
     expect(cb.status).toBe(303);
-    expect(cb.headers.get("Location")).toBe(`/me/delegations/done/${B2}`);
+    expect(cb.headers.get("Location")).toBe(`/invite/${t.token}`);
+    expect(cb.headers.get("Referrer-Policy")).toBe("no-referrer");
     const cookies = cb.headers.getSetCookie();
     expect(cookies).toHaveLength(2);
     expect(cookies[0]).toMatch(/^cdl_s=cdw_/);
     expect(cookies[1]).toBe("cdl_f=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax");
-    const page = await b.get(`/me/delegations/done/${B2}`);
+    const editors = async () => ((await (await new AppClient().me(access)).json()) as { editors: { channelId: string; status: string }[] }).editors;
+    expect(await editors()).toEqual([]);
+    const confirm = await (await b.get(`/invite/${t.token}`)).text();
+    expect(h1Of(confirm)).toBe(COPY.invite.confirm.title(NAME.b2));
+    expect(confirm).toContain(ESC_C3);
+    const ok = await b.post(`/invite/${t.token}/accept`, undefined, formBody({ csrf: csrfIn(confirm) ?? "" }));
+    expect(ok.headers.get("Location")).toBe(`/me/delegations/done/${B2}`);
+    const page = await b.get(`/me/delegations/done/${B2}`, { "User-Agent": MAC_UA });
     expect(page.status).toBe(200);
     const text = await page.text();
     expect(h1Of(text)).toBe(COPY.inviteDone.title(NAME.b2));
-    expect(text).toContain(`name="owner" value="${B2}"`);
-    expect(csrfIn(text)).not.toBeNull();
-    expect(text).not.toContain("btn-primary");
+    expect(text).toContain(`href="vod-clip-downloader://channel/${B2}"`);
     expect(text).not.toContain("<script>alert(1)");
-    const me = (await (await new AppClient().me(access)).json()) as { editors: { channelId: string; status: string }[] };
-    expect(me.editors).toEqual([expect.objectContaining({ channelId: C3, status: "active" })]);
+    expect(await editors()).toEqual([expect.objectContaining({ channelId: C3, status: "active" })]);
   });
 
-  it("IV10 콜백 갈래: 자기 초대·이미 편집자·상한·그 사이에 사라진 초대", async () => {
+  it("IV10 콜백 갈래: 늘 초대 화면으로 돌아가고, 자기 초대·이미 편집자·그 사이에 사라진 초대는 그 화면이 가른다", async () => {
     await allowedChannel(C3, A1);
     const access = await ownerAccess();
-    const seen = async (cb: Response, b: Browser, flash: string, text: string) => {
-      expect(cb.status).toBe(303);
-      expect(cb.headers.get("Location")).toBe("/me");
-      expect(cb.headers.getSetCookie().some((l) => l.startsWith(`cdl_flash=${flash};`))).toBe(true);
-      expect(cb.headers.getSetCookie().some((l) => l.startsWith("cdl_s=cdw_"))).toBe(true);
-      expect(await (await b.get("/me")).text()).toContain(text);
+    const back = async (b: Browser, token: string, account: FakeAccountKey) => {
+      const cb = await inviteLogin(b, token, account);
+      expect([cb.status, cb.headers.get("Location")]).toEqual([303, `/invite/${token}`]);
       expect(b.jar.has("cdl_flash")).toBe(false);
+      return b.get(`/invite/${token}`);
     };
     // 자기 초대
     const own = await makeInvite(access);
-    const ob = new Browser();
-    await seen(await inviteLogin(ob, own.token, "b2"), ob, "inviteOwn", COPY.inviteOwn);
+    expect(h1Of(await (await back(new Browser(), own.token, "b2")).text())).toBe(COPY.invite.own.title);
     // 이미 편집자
     const first = await makeInvite(access);
-    const cb1 = new Browser();
-    expect((await inviteLogin(cb1, first.token, "c3")).headers.get("Location")).toBe(`/me/delegations/done/${B2}`);
+    expect((await inviteAcceptAll(new Browser(), first.token, "c3")).headers.get("Location")).toBe(`/me/delegations/done/${B2}`);
     const second = await makeInvite(access);
     const cb2 = new Browser();
-    await seen(await inviteLogin(cb2, second.token, "c3"), cb2, "alreadyEditor", COPY.alreadyEditor);
-    // 그 사이에 초대가 사라짐(주인이 새로 만들면 옛 초대가 대체된다): 로그인은 되고 안내만 다르다
+    expect((await back(cb2, second.token, "c3")).headers.get("Location")).toBe("/me");
+    expect(await (await cb2.get("/me")).text()).toContain(COPY.alreadyEditor);
+    // 그 사이에 초대가 사라짐(주인이 새로 만들면 옛 초대가 대체된다): 로그인은 되고 쓸 수 없다는 화면이다
     const old = await makeInvite(access);
     await runInDurableObject(store(), (i) => i.db.run("DELETE FROM delegation"));
     const gb = new Browser();
@@ -318,7 +326,10 @@ describe("IV9~IV11 콜백", () => {
     const start = await gb.post(`/invite/${old.token}/start`);
     const callbackUrl = await gb.authorize(start, fake);
     await makeInvite(access);
-    await seen(await gb.get(callbackUrl), gb, "inviteGone", COPY.inviteGone);
+    expect((await gb.get(callbackUrl)).headers.get("Location")).toBe(`/invite/${old.token}`);
+    const gone = await gb.get(`/invite/${old.token}`);
+    expect(gone.status).toBe(404);
+    expect(h1Of(await gone.text())).toBe(COPY.invite.gone.title);
   });
 
   it("IV10c 기존 편집자가 남에게 보낸 새 초대로 로그인해도 초대는 남고, 원래 받을 사람이 수락한다", async () => {
@@ -326,24 +337,27 @@ describe("IV9~IV11 콜백", () => {
     await allowedChannel(D4, A1);
     const access = await ownerAccess();
     const first = await makeInvite(access);
-    expect((await inviteLogin(new Browser(), first.token, "c3")).headers.get("Location")).toMatch(/^\/me\/delegations\/done/);
+    expect((await inviteAcceptAll(new Browser(), first.token, "c3")).headers.get("Location")).toMatch(/^\/me\/delegations\/done/);
     const forN = await makeInvite(access);
-    const e = await inviteLogin(new Browser(), forN.token, "c3");
+    const eb = new Browser();
+    await inviteLogin(eb, forN.token, "c3");
+    const e = await eb.get(`/invite/${forN.token}`);
     expect(e.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=alreadyEditor;"))).toBe(true);
     const n = new Browser();
     expect((await n.get(`/invite/${forN.token}`)).status).toBe(200);
-    expect((await inviteLogin(n, forN.token, "d4")).headers.get("Location")).toMatch(/^\/me\/delegations\/done/);
+    expect((await inviteAcceptAll(n, forN.token, "d4")).headers.get("Location")).toMatch(/^\/me\/delegations\/done/);
   });
 
-  it("IV10b 상한: 콜백도 inviteFull", async () => {
+  it("IV10b 상한: 로그인 뒤 초대 화면이 409 한도 안내다", async () => {
     await allowedChannel(C3, A1);
     const t = await makeInvite(await ownerAccess());
     await fillEditors(10);
     const b = new Browser();
     const cb = await inviteLogin(b, t.token, "c3");
-    expect(cb.headers.get("Location")).toBe("/me");
-    expect(cb.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=inviteFull;"))).toBe(true);
-    expect(await (await b.get("/me")).text()).toContain(COPY.inviteFull);
+    expect(cb.headers.get("Location")).toBe(`/invite/${t.token}`);
+    const page = await b.get(`/invite/${t.token}`);
+    expect(page.status).toBe(409);
+    expect(await page.text()).toContain(COPY.invite.full.body);
   });
 
   it("IV11 허가 없는 채널: 거부 페이지에 초대 줄, 관리 화면에 꼬리표, [허가] 뒤 위임이 완성된다", async () => {
@@ -510,7 +524,7 @@ describe("IV13 GET /me/delegations/done/:owner", () => {
     await allowedChannel(C3, A1);
     const t = await makeInvite(await ownerAccess());
     const b = new Browser();
-    expect((await inviteLogin(b, t.token, "c3")).headers.get("Location")).toBe(DONE_B2);
+    expect((await inviteAcceptAll(b, t.token, "c3")).headers.get("Location")).toBe(DONE_B2);
     return b;
   }
 
@@ -532,9 +546,10 @@ describe("IV13 GET /me/delegations/done/:owner", () => {
   it("컴퓨터 설치 안내는 휴대폰·카카오톡 UA에서만 있고, 주인 ID가 실린 이 경로는 quiet다", async () => {
     const b = await accepted();
     const text = (ua: string) => b.get(DONE_B2, { "User-Agent": ua }).then((r) => r.text());
-    expect(await text(MAC_UA)).not.toContain(COPY.inviteDone.desktop);
-    expect(await text(MOBILE_UA)).toContain(COPY.inviteDone.desktop);
-    expect(await text(KAKAO_UA)).toContain(COPY.inviteDone.desktop);
+    const line = COPY.inviteDone.desktop(NAME.b2);
+    expect(await text(MAC_UA)).not.toContain(line);
+    expect(await text(MOBILE_UA)).toContain(line);
+    expect(await text(KAKAO_UA)).toContain(line);
     const { isQuietPath } = await import("../../src/routes");
     expect(isQuietPath(DONE_B2)).toBe(true);
     expect(isQuietPath("/me/delegations/leave")).toBe(false);
@@ -551,9 +566,8 @@ describe("IV13 GET /me/delegations/done/:owner", () => {
     expect([r1.headers.get("Location"), r2.headers.get("Location")]).toEqual([DONE_B2, `/me/delegations/done/${A1}`]);
     const page = await (await c.get(r1.headers.get("Location") ?? "")).text();
     expect(h1Of(page)).toBe(COPY.inviteDone.title(NAME.b2));
-    expect(page).toContain(`name="owner" value="${B2}"`);
     expect(page).not.toContain(A1);
-    const left = await c.post("/me/delegations/leave", undefined, formBody({ csrf: csrfIn(page) ?? "", owner: B2 }));
+    const left = await c.post("/me/delegations/leave", undefined, formBody({ csrf, owner: B2 }));
     expect(left.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=delegationLeft;"))).toBe(true);
     const rows = await runInDurableObject(store(), (i) => i.db.all<{ owner_channel_id: string; revoked_at: number | null }>("SELECT owner_channel_id, revoked_at FROM delegation ORDER BY owner_channel_id"));
     expect(rows.map((r) => [r.owner_channel_id, r.revoked_at === null])).toEqual([
@@ -569,8 +583,8 @@ describe("IV14 POST /me/delegations/leave", () => {
     const access = await ownerAccess();
     const t = await makeInvite(access);
     const b = new Browser();
-    await inviteLogin(b, t.token, "c3");
-    const csrf = csrfIn(await (await b.get(`/me/delegations/done/${B2}`)).text()) ?? "";
+    await inviteAcceptAll(b, t.token, "c3");
+    const csrf = csrfIn(await (await b.get("/me")).text()) ?? "";
     expect((await b.post("/me/delegations/leave", undefined, formBody({ csrf, owner: "zz" }))).status).toBe(400);
     expect((await b.post("/me/delegations/leave", undefined, formBody({ csrf }))).status).toBe(400);
     expect((await b.post("/me/delegations/leave", undefined, `csrf=${csrf}&owner=${B2}&owner=${D4}`)).status).toBe(400);
@@ -613,6 +627,28 @@ describe("IV15 앱 편집자 API", () => {
     expect((await api("/api/editors/invite", "x")).status).toBe(401);
   });
 
+  it("invite/cancel: 거둔 주소는 404, 다시 부르면 false, 이미 수락한 초대와 편집자는 그대로", async () => {
+    await allowedChannel(C3, A1);
+    const access = await ownerAccess();
+    const cancel = async () => {
+      const r = await api("/api/editors/invite/cancel", access);
+      return [r.status, await r.json()];
+    };
+    const t = await makeInvite(access);
+    expect((await new Browser().get(`/invite/${t.token}`)).status).toBe(200);
+    expect(await cancel()).toEqual([200, { cancelled: true }]);
+    expect((await new Browser().get(`/invite/${t.token}`)).status).toBe(404);
+    expect(await cancel()).toEqual([200, { cancelled: false }]);
+    const t2 = await makeInvite(access);
+    await inviteAcceptAll(new Browser(), t2.token, "c3");
+    const t3 = await makeInvite(access);
+    await inviteLogin(new Browser(), t3.token, "d4");
+    expect(await cancel()).toEqual([200, { cancelled: false }]);
+    const left = await runInDurableObject(store(), (i) => [i.db.all("SELECT 1 FROM delegation WHERE revoked_at IS NULL").length, i.db.all("SELECT 1 FROM invite WHERE claimed_channel_id IS NOT NULL").length]);
+    expect(left).toEqual([1, 1]);
+    expect((await api("/api/editors/invite/cancel", null)).status).toBe(401);
+  });
+
   it("invite 상한 409 limit · 허가가 빠지면 403", async () => {
     const access = await ownerAccess();
     await fillEditors(10);
@@ -627,7 +663,7 @@ describe("IV15 앱 편집자 API", () => {
     await allowedChannel(C3, A1);
     const access = await ownerAccess();
     const t = await makeInvite(access);
-    expect((await inviteLogin(new Browser(), t.token, "c3")).headers.get("Location")).toBe(`/me/delegations/done/${B2}`);
+    expect((await inviteAcceptAll(new Browser(), t.token, "c3")).headers.get("Location")).toBe(`/me/delegations/done/${B2}`);
     expect((await api("/api/editors/remove", access, { channelId: "zz" })).status).toBe(400);
     expect((await api("/api/editors/remove", access, {})).status).toBe(400);
     expect((await api("/api/editors/remove", access, { channelId: 5 })).status).toBe(400);
@@ -650,7 +686,7 @@ describe("IV15 앱 편집자 API", () => {
     await allowedChannel(C3, A1);
     const owner = await ownerAccess();
     const t = await makeInvite(owner);
-    await inviteLogin(new Browser(), t.token, "c3");
+    await inviteAcceptAll(new Browser(), t.token, "c3");
     const editor = await ownerAccess("c3");
     expect((await api("/api/delegations/leave", editor, { channelId: "zz" })).status).toBe(400);
     expect((await api("/api/delegations/leave", editor, { channelId: B2 })).status).toBe(204);
@@ -721,7 +757,7 @@ describe("IV16 배포 호환(106 (차) ⑤)", () => {
         return Reflect.get(t, p);
       },
     }) as unknown as Ctx;
-    for (const handler of [editorsInvite, editorsRemove, delegationsLeave]) {
+    for (const handler of [editorsInvite, editorsInviteCancel, editorsRemove, delegationsLeave]) {
       reads.length = 0;
       const res = await handler(new Request("https://worker.example.invalid/x", { method: "POST", headers: { Authorization: "Bearer x" }, body: "{}" }), ctx);
       expect([res.status, await res.json()]).toEqual([404, { code: "not_enabled" }]);

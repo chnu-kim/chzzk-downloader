@@ -1766,6 +1766,21 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
         }
     }
 
+    /// `POST /api/editors/invite/cancel`. 거둔 초대가 없었으면(그 사이 수락했거나 기간이 지남) false
+    pub async fn cancel_invite(&self) -> Result<bool, EditorsError> {
+        let r = self
+            .authed(
+                |_| None,
+                |a: Secret<String>| async move { self.api.cancel_invite(&a).await },
+                |_, _, t: bool, _| Ok(t),
+                |_, _| {},
+            )
+            .await
+            .map_err(Self::editors_error);
+        Self::log_editors(&r.as_ref().map(|_| ()).map_err(Clone::clone));
+        r
+    }
+
     /// `POST /api/editors/remove`(편집자의 로그인 채널 ID). 이미 없으면 성공(멱등): 404 `not_found`는 같은 세션의
     /// `/api/me` 편집자 목록에 그 채널이 없을 때만 성공이다(79 (하))
     pub async fn remove_editor(&self, editor_channel_id: &str) -> Result<(), EditorsError> {

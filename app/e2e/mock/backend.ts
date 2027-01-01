@@ -1169,6 +1169,7 @@ export function install(scenario: Scenario = {}): E2EController {
       return null;
     },
     reveal_output: (a) => {
+      takeFail('reveal_output');
       const id = a.id as number;
       const state = fileOf(id);
       markMissing(id, state !== 'present');

@@ -7,7 +7,7 @@
 
 <script lang="ts">
   // 내 파일의 목록(app.md 구현 중 변경 990): 날 묶음 또는 상자 하나. 처음 200줄만 그리고 끝이 보이면 더 그린다.
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import * as api from '../../api';
   import type { AppError, LibraryRecordDto } from '../../bindings';
@@ -153,6 +153,17 @@
 
   const reveal = (id: number) => show(id, api.revealLibraryFile);
 
+  async function forget(r: LibraryRecordDto) {
+    const order = records.map((x) => x.id);
+    try {
+      await library.forget(r);
+      await tick();
+      nearest(r.id, order)?.focus();
+    } catch (e) {
+      toasts.push(fileErrorCopy(e).title, 'danger');
+    }
+  }
+
   async function show(id: number, call: (id: number) => Promise<void>) {
     try {
       await call(id);
@@ -176,7 +187,8 @@
           see={seeRow}
           onopen={(el) => open(r.id, el)}
           onreveal={() => void reveal(r.id)}
-          ondragout={() => show(r.id, api.dragLibraryFile)}
+          ondragout={(picture) => show(r.id, (id) => api.dragLibraryFile(id, picture))}
+          onforget={() => void forget(r)}
           onlost={() => nearest(r.id, records.map((x) => x.id))?.focus()}
         />
       {/each}

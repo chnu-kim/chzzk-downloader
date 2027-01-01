@@ -256,7 +256,7 @@
           onkeydown={(e) => onkeydown(e, job)}
           onfocus={() => onfocus(job)}
           onpointer={() => onpoint(job)}
-          ondragout={() => jobs.dragOut(job.id)}
+          ondragout={(picture) => jobs.dragOut(job.id, picture)}
         />
       </li>
     {/each}

@@ -681,7 +681,7 @@ impl App {
         let mut out: Vec<LibraryRecordDto> = records
             .iter()
             .map(|r| LibraryRecordDto {
-                thumb: ThumbKey::of_record(r).and_then(|k| saved.address(&k)),
+                thumb: saved.of_record(r),
                 ..LibraryRecordDto::from(&**r)
             })
             .collect();

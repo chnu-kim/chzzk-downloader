@@ -259,9 +259,37 @@ pub fn map_io_error(op: &'static str, path: &Path, e: io::Error) -> Error {
     }
 }
 
+/// 구분자를 이 OS의 것으로 맞춘다. Windows의 파일 함수는 `D:/영상\a.mp4`도 열지만 셸 함수(끌어 놓기·장면 그림)는 거부한다.
+/// 다른 OS와 `\\?\`로 시작하는 경로는 그대로다(`/`가 구분자가 아니거나 이름의 글자다).
+pub fn native_separators(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(s) = path.to_str()
+        && s.contains('/')
+        && !s.starts_with(r"\\?\")
+    {
+        return PathBuf::from(s.replace('/', "\\"));
+    }
+    path
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separators_follow_the_os() {
+        let of = |s: &str| native_separators(s.into()).to_str().unwrap().to_string();
+        let mixed = r"D:/영상/a\[클립] b.mp4";
+        let want = if cfg!(windows) {
+            r"D:\영상\a\[클립] b.mp4"
+        } else {
+            mixed
+        };
+        assert_eq!(of(mixed), want);
+        // 이 모양에서는 `/`도 이름의 글자다
+        assert_eq!(of(r"\\?\D:\a/b"), r"\\?\D:\a/b");
+        assert_eq!(of(""), "");
+    }
     use std::cell::Cell;
 
     #[test]

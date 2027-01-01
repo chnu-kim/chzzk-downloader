@@ -6,14 +6,16 @@
   import { formatFileSize, sizeBaseOf } from '../../format/bytes';
   import type { Wall } from '../../format/date';
   import { cleanDisplayText, keepSepWithPrev } from '../../format/display';
-  import { fileDrag } from '../../fileDrag';
+  import { fileDrag, type DragOut } from '../../fileDrag';
   import { statusLine } from '../../jobs';
   import { kindOf } from '../../library/group';
+  import { isRecording } from '../../library/status';
   import { revealLabel } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import Menu from '../ui/Menu.svelte';
   import Thumb from '../ui/Thumb.svelte';
   import { clipTitle } from '../ui/clipTitle';
   import { qualityOf, rowMeta, titleOf, whatText } from './recordText';
@@ -30,11 +32,13 @@
     onopen: (el: HTMLElement) => void;
     onreveal: () => void;
     /** 줄을 창 밖으로 끌면 */
-    ondragout: () => Promise<unknown>;
+    ondragout: DragOut;
+    /** 기록만 지운다. 파일은 둔다 */
+    onforget: () => void;
     /** 초점이 있던 단추가 상태가 바뀌어 없어졌다 */
     onlost: () => void;
   }
-  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, onlost }: Props = $props();
+  let { record, state: file, now, day = false, see, onopen, onreveal, ondragout, onforget, onlost }: Props = $props();
 
   const uid = $props.id();
   const title = $derived(titleOf(record));
@@ -44,7 +48,7 @@
   const channel = $derived(cleanDisplayText(record.channelName));
   const meta = $derived(statusLine(rowMeta(record, now, { state: file, day }).map((p) => (p === channel ? p : p.replace(/ /g, '\u00a0')))));
   const lost = $derived(file === 'missing' || file === 'different');
-  const drag = $derived(fileDrag(lost || file === 'driveMissing' ? null : ondragout));
+  const drag = $derived(fileDrag(lost || file === 'driveMissing' ? null : ondragout, title));
   let openEl: HTMLButtonElement | null = $state(null);
 
   let row: HTMLElement | null = $state(null);
@@ -96,6 +100,10 @@
         onclick={onreveal}
       />
     {/if}
+    <Menu
+      label={t('a11y.more', { title })}
+      items={[{ id: 'forget', label: t(isRecording(record) ? 'file.forget.recording' : 'file.forget'), onclick: onforget }]}
+    />
   </div>
 </li>
 

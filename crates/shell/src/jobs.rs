@@ -30,6 +30,11 @@ use crate::error::AppError;
 /// 작업 목록 파일 이름.
 pub const JOBS_FILE: &str = "jobs.json";
 
+/// 저장된 파일 경로를 읽는다. 명령줄의 `--out D:/영상`이 남긴 `/`를 이 OS의 구분자로 바꾼다(`native_separators`).
+pub(crate) fn native_path<'de, D: serde::Deserializer<'de>>(d: D) -> Result<PathBuf, D::Error> {
+    PathBuf::deserialize(d).map(chzzk_core::fsutil::native_separators)
+}
+
 /// 작업 목록 형식 버전.
 pub const JOBS_VERSION: u32 = 1;
 
@@ -101,6 +106,7 @@ pub struct JobRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recording_started_at: Option<u64>,
     /// 최종 경로. 추가할 때 계산해 둔다(설정 폴더가 바뀌어도 같은 `.part`를 찾게)
+    #[serde(deserialize_with = "native_path")]
     pub output: PathBuf,
     pub on_existing: OnExisting,
     /// 추가 당시의 `segment_concurrency`. 설정을 바꿔도 이 작업에는 적용하지 않는다

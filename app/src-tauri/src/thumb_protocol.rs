@@ -31,6 +31,9 @@ pub fn configure(app: &App, dev_url: Option<&Url>) {
         &thumb_base_for(cfg!(windows)),
         &app_origin(tauri::is_dev(), dev_url, cfg!(windows)),
     );
+    #[cfg(windows)]
+    app.thumbs
+        .set_frame(std::sync::Arc::new(crate::file_frame::frame));
 }
 
 /// 요청 한 건을 셸에 넘긴다. 앱 상태가 없으면 503

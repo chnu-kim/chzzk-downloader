@@ -425,9 +425,9 @@ export class JobsStore {
   }
 
   /** 완료한 작업의 파일을 창 밖으로 끌어 놓는다. 실패는 [파일 열기]와 같게 알린다 */
-  async dragOut(id: JobId): Promise<void> {
+  async dragOut(id: JobId, picture: api.DragPicture | null): Promise<void> {
     try {
-      await api.dragOutput(id);
+      await api.dragOutput(id, picture);
     } catch (e) {
       this.#toastError(e as AppError, id);
     }

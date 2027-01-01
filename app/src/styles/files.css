@@ -2,6 +2,10 @@
    layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
    그 밖의 치수는 각 .svelte의 <style>에 둔다. */
 
+/* 끌 수 있는 줄(fileDrag.ts가 속성을 단다, ADR-1002) */
+.file[draggable='true']:hover {
+  background: var(--surface-2);
+}
 .file-thumb {
   /* 88 */
   width: calc(var(--space-64) + var(--space-24));

@@ -113,6 +113,10 @@ button {
 .field-wrap > input[readonly] {
   cursor: default;
 }
+/* 다른 프로그램으로 끌 수 있는 줄(내 파일). 줄 안의 단추는 화살표 그대로다(ADR-1002, D25의 예외) */
+.file[draggable='true'] {
+  cursor: grab;
+}
 
 /* 글자 유틸 */
 .num {

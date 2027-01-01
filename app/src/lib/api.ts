@@ -231,8 +231,14 @@ export const relinkLibraryFile = (id: number, title: string) => call<RelinkResul
 /** 폴더를 골라 예전에 받은 파일을 찾는다. `title`은 고르는 창의 제목이고, 고르기를 취소하면 `null`이다 */
 export const scanLibraryFolder = (title: string) => call<ScanResultDto | null>('scan_library_folder', { title });
 /** 파일을 창 밖으로 끌어 놓는다(Windows). 놓거나 그만두면 끝난다 */
-export const dragOutput = (id: JobId) => call<void>('drag_output', { id });
-export const dragLibraryFile = (id: number) => call<void>('drag_library_file', { id });
+export const dragOutput = (id: JobId, picture: DragPicture | null) => call<void>('drag_output', { id, picture });
+export const dragLibraryFile = (id: number, picture: DragPicture | null) => call<void>('drag_library_file', { id, picture });
+/** 커서를 따라다닐 그림. `rgba`는 base64다 */
+export interface DragPicture {
+  width: number;
+  height: number;
+  rgba: string;
+}
 export const openLibraryFile = (id: number) => call<void>('open_library_file', { id });
 /** 탐색기에서 보인다. 파일이 없으면 폴더를 연다 */
 export const revealLibraryFile = (id: number) => call<void>('reveal_library_file', { id });

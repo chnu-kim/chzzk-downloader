@@ -1,11 +1,14 @@
 // 토스트 동시 표시(UI 개편 M9, DC-60 T60.11~T60.14)와 지우기 되돌리기(DC-54 T54.3).
 // 복사 실패(danger)와 지우기([되돌리기])는 둘 다 닫을 때까지 남아 두 장이 쌓인다
+import type { AppError } from '../src/lib/bindings';
 import { clipGraphemes } from '../src/lib/format/display';
 import { job } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { t } from './copy';
 import { expect, openWithJobs, test, type App } from './fixtures';
 
+/** src/test/download.ts는 컴포넌트를 끌어와 여기서 쓸 수 없다 */
+const INTERNAL: AppError = { code: 'internal', message: 'internal', stage: null, resumable: false, payload: null };
 const A = '받은 영상 하나';
 const B = '받은 영상 둘';
 const done = (id: number, title: string) => job(id, { id, title, status: 'completed', finalBytes: 10, createdAt: 10 - id });
@@ -169,14 +172,16 @@ test('T60.14: 창 높이 768 → 231 → 768 왕복에서 보이던 장을 숨�
   const C = '받은 영상 셋';
   await page.setViewportSize({ width: 1366, height: 768 });
   await openWithJobs(app, { jobs: [done(1, A), done(2, B), done(3, C)] });
-  // 세 장: 복사 실패 둘 + 지우기 되돌리기
+  // 세 장: 서로 다른 실패 둘 + 지우기 되돌리기(같은 글의 실패는 한 장이다, app.md 구현 중 변경 1010)
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('합성 거부')) } });
   });
-  for (const title of [A, C]) {
-    await page.getByRole('button', { name: t('a11y.more', { title }) }).click();
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: t('a11y.more', { title: A }) }).click();
     await page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
   }
+  await app.ctl((c, e) => c.failNext('reveal_output', e), INTERNAL);
+  await page.getByRole('article', { name: jobRowName(C) }).locator('[data-action="openFolder"]').click();
   await page.getByRole('article', { name: jobRowName(B) }).focus();
   await page.keyboard.press('Delete');
   await expect.poll(async () => (await geometry(app)).cards.length).toBe(3);

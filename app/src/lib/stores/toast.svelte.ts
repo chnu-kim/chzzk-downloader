@@ -2,7 +2,8 @@
 // - 보이는 장(`visible`)은 오래된 것부터 새 것 순(새 것이 아래 가장자리). 기다리는 장(`queue`)은 FIFO이고, 보류된 장은 맨 앞이다.
 // - 정보·완료 토스트(danger 아님, action 없음)는 묶음 안에 최대 1장이다. 새 정보·완료 토스트가 오면 옛 것(보이든 기다리든)은
 //   `replaced`로 닫힌다(교체 계기는 새 정보·완료 토스트뿐, DC-60 ①).
-// - danger·동작 토스트(되돌리기 포함)는 대체되지 않고 1000ms 안에 보인다(DC-61): 자리가 없으면 보이는 정보 장을 `replaced`로
+// - 같은 글의 동작 없는 danger가 또 오면 옛 장을 대신한다: 되풀이한 실패를 한 장씩 닫게 하지 않는다(app.md 구현 중 변경 1010).
+// - 그 밖의 danger·동작 토스트(되돌리기 포함)는 대체되지 않고 1000ms 안에 보인다(DC-61): 자리가 없으면 보이는 정보 장을 `replaced`로
 //   닫아 자리를 만들고, 그것도 없으면 가장 오래 보인 동작·danger 장을 보류(대기열 맨 앞, onclose·확정 없음)로 돌린다(DC-60 ⑯).
 //   보류된 장의 수명 타이머는 멈추지 않는다: 시간으로 닫히는 장(`timed`, 편집자 빼기)은 보류 중에도 제때 닫혀 회수를 확정한다
 //   (DC-61 예외 "회수가 닫을 때까지 밀리면 안 된다"가 ⑯ "보류 = 타이머 없음"보다 앞선다, app.md 구현 중 변경 172 ⑱). 닫을 때까지 남는 장은 원래 타이머가 없다.
@@ -151,6 +152,7 @@ export class ToastStore {
       const host = this.visible.find((i) => this.#merge.get(i.id)?.key === merge.key);
       if (host) return this.#mergeInto(host, merge, message, action, onclose);
     }
+    if (kind === 'danger' && !action && !onclose) this.#dropSame(message);
     const id = this.#next++;
     const item: ToastItem = { id, kind, message };
     if (action) item.action = { label: action.label, run: () => this.#runAll(id) };
@@ -184,6 +186,16 @@ export class ToastStore {
     }
     this.#show(item);
     return id;
+  }
+
+  /** 같은 말만 하는 옛 오류 장을 뺀다. 동작이나 확정이 있는 장은 저마다 다른 일이라 둔다 */
+  #dropSame(message: string) {
+    const same = this.items.filter((i) => i.kind === 'danger' && i.message === message && !i.action && !this.#parts.get(i.id)?.some((p) => p.onclose));
+    if (same.length === 0) return;
+    const old = new Set(same.map((i) => i.id));
+    this.visible = this.visible.filter((i) => !old.has(i.id));
+    this.queue = this.queue.filter((i) => !old.has(i.id));
+    for (const id of old) this.#closed(id, 'replaced');
   }
 
   dismiss(id: number, reason: ToastCloseReason = 'dismiss') {

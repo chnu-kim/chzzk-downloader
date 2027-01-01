@@ -26,7 +26,7 @@
     type JobAction,
     type JobBlock,
   } from '../../jobs';
-  import { fileDrag } from '../../fileDrag';
+  import { fileDrag, type DragOut } from '../../fileDrag';
   import { noticeHelp } from '../../help';
   import { jobs } from '../../stores/jobs.svelte';
   import { kindTone } from '../../receive';
@@ -49,7 +49,7 @@
 
   interface Props {
     /** 완료한 줄을 창 밖으로 끌면 */
-    ondragout?: () => Promise<unknown>;
+    ondragout?: DragOut;
     job: JobDto;
     progress: ProgressDto | null;
     /** 이 작업이 지금까지 보인 가장 큰 퍼센트(P-4). 스토어가 작업별로 기억한다 */
@@ -174,7 +174,7 @@
   );
   const body = $derived(bodyLine(job, progress, { base, recovered }));
   const missing = $derived(job.status === 'completed' && job.missing);
-  const drag = $derived(fileDrag(job.status === 'completed' && !job.missing && ondragout ? ondragout : null));
+  const drag = $derived(fileDrag(job.status === 'completed' && !job.missing && ondragout ? ondragout : null, job.title));
   // 행 접근 이름(patterns.md §14.3, content.md §10): `‘제목’: 상태`. 상태 줄 전체가 아니라 **바뀌지 않는 조각**만 쓴다.
   // 상태 줄의 속도·남은 시간(`runningLine`)·상대 시각(`whenText`)은 매초 바뀌어 포커스 둔 행의 이름이 계속 바뀐다(K6, ADR-0033).
   // 퍼센트도 넣지 않는다: 진행 퍼센트는 행 안 progressbar(`aria-valuenow` = 화면 `.job-pct`)가 맡는다(UI 개편 DC-57)

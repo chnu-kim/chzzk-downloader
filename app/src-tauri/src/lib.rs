@@ -12,6 +12,8 @@ pub mod deep_link;
 mod drag_out;
 #[cfg(feature = "e2e")]
 pub mod e2e;
+#[cfg(windows)]
+mod file_frame;
 mod logging;
 pub mod menu;
 mod notify_copy;

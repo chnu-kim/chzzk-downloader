@@ -95,6 +95,7 @@ pub struct LibraryRecord {
     /// 없으면 전체
     #[serde(default)]
     pub range: Option<TimeRange>,
+    #[serde(deserialize_with = "crate::jobs::native_path")]
     pub output: PathBuf,
     #[serde(default)]
     pub bytes: Option<u64>,

@@ -209,7 +209,7 @@ describe('줄의 동작', () => {
       states[1] = 'missing';
       throw appError('fileMissing');
     });
-    await userEvent.click(within(document.querySelector<HTMLElement>('[data-file="1"]')!).getByRole('button'));
+    await userEvent.click(within(document.querySelector<HTMLElement>('[data-file="1"]')!).getAllByRole('button')[0]);
     const lost = await screen.findByRole('button', { name: new RegExp(`^${t('file.notFound')}`) });
     expect(toasts.visible[0].kind).toBe('danger');
     expect(lost).toHaveFocus();

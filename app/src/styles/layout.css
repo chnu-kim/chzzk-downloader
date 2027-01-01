@@ -160,6 +160,9 @@
   .home-ctl {
     position: static;
   }
+  .file-picks {
+    position: static;
+  }
   .card-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
   }
@@ -395,6 +398,9 @@
   max-width: 50%;
 }
 :root[data-text-scale="x-large"] .home-ctl {
+  position: static;
+}
+:root[data-text-scale="x-large"] .file-picks {
   position: static;
 }
 :root[data-text-scale="x-large"] .card-grid {

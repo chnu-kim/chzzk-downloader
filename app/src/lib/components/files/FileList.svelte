@@ -217,7 +217,7 @@
 {/snippet}
 
 <div class="list" bind:this={root}>
-  <div class="list-head layer-sticky">
+  <div class="file-picks layer-sticky">
     <Checkbox label={t('list.selectAll')} value={all} state={chosen.length > 0 && !all ? 'mixed' : undefined} variant={chosen.length > 0 ? 'bare' : 'line'} onchange={pickAll} />
     {#if chosen.length > 0}
       <span class="picked num">{t('list.selected', { n: formatCount(chosen.length) })}</span>
@@ -250,16 +250,11 @@
   .list > section {
     gap: var(--space-8);
   }
-  /* 길게 내려가며 골라도 [목록에서 지우기]가 보인다 */
-  .list-head {
-    position: sticky;
-    top: 0;
+  .file-picks {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--space-12);
-    /* 확인란이 줄의 확인란과 같은 세로선에 선다: 테두리는 상자의 것만큼이다 */
-    border-inline: 1px solid transparent;
     padding: var(--space-4) var(--space-12);
     margin-block-end: calc(-1 * var(--space-12));
     background: var(--bg);

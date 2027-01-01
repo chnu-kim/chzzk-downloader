@@ -598,6 +598,34 @@ async fn removed_library_record_does_not_come_back() {
     assert!(file.is_file());
 }
 
+/// 휴지통으로 보낸 것의 기록만 지운다. 저장하지 못하면 기록이 남는다: 파일은 이미 갔으니 오류로 만들지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_trashed_files_are_forgotten() {
+    use chzzk_shell::dto::{LibraryTrashDto, TrashFailure};
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let file = t.path().join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let app = open_with_completed(t.path(), &server, &file);
+    app.manager.flush();
+    let id = app.list_library().unwrap()[0].id;
+    let done = |failure| [LibraryTrashDto { id, failure }];
+    app.forget_trashed(&done(Some(TrashFailure::NoTrash))).await;
+    assert_eq!(app.list_library().unwrap().len(), 1);
+
+    // 같은 이름의 폴더가 있으면 그 파일을 쓰지 못한다
+    let path = t.path().join("data").join("library.json");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir_all(path.join("x")).unwrap();
+    app.forget_trashed(&done(None)).await;
+    assert_eq!(app.list_library().unwrap().len(), 1);
+    std::fs::remove_dir(path.join("x")).unwrap();
+    std::fs::remove_dir(&path).unwrap();
+    app.forget_trashed(&done(None)).await;
+    assert!(app.list_library().unwrap().is_empty());
+    assert!(app.manager.list().is_empty());
+}
+
 /// 받은 기록을 저장하지 못하면 지우지 않는다: 오류를 돌려주고 기록이 다시 보이며, 다시 켜도 그대로다. 저장할 수 있게 되면
 /// 지워진다. 작업 목록만 저장하지 못했으면 지운 것이고, 옛 작업 목록으로 다시 켜도 되살아나지 않는다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

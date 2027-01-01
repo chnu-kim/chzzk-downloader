@@ -510,6 +510,26 @@ async fn only_a_file_that_is_surely_there_goes_to_the_trash() {
     }
 }
 
+/// 같은 자리에 다시 받는 중이면 휴지통으로 보내지 않는다.
+#[tokio::test(start_paused = true)]
+async fn a_file_being_written_does_not_go_to_the_trash() {
+    let lab = Lab::new(LIMITS);
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    let (id, out) = (lab.records()[0].id, lab.h.output("a"));
+    let hold = Script::new().bytes(1, None).until_cancelled();
+    lab.h
+        .fake
+        .script_for(&out, hold.fails(chzzk_core::Error::Cancelled));
+    let mut req = request("a");
+    req.on_existing = OnExisting::Overwrite;
+    let job = lab.h.mgr.enqueue(req, &lab.h.defaults()).unwrap().id;
+    until("받는 중", || lab.h.status(job) == JobStatus::Running).await;
+    let never = |_: &Path| panic!("보내면 안 된다");
+    let got = lab.files.trash(&[id], &never).unwrap();
+    assert_eq!(got[0].failure, Some(TrashFailure::Busy));
+    assert!(out.is_file());
+}
+
 /// 드라이브를 빼면 파일이 없는 것이 아니고, 꽂으면 돌아온다.
 #[tokio::test(start_paused = true)]
 async fn unplugged_drive_is_not_a_missing_file() {

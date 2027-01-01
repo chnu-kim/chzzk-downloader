@@ -2150,6 +2150,33 @@ async fn refresh_survives_a_busy_server() {
     assert_eq!(recorded_msns(&out), [0, 1, 2, 3, 4, 5]);
 }
 
+/// 조용할 때 하는 조회가 계속 실패하면 끝없이 기다리지 않는다. 받은 `.part`는 남는다.
+#[tokio::test]
+async fn idle_checks_that_keep_failing_end_the_recording() {
+    let s = Stream::start(
+        |_| window(0, 2, false),
+        |n| {
+            if n == 0 {
+                Detail::Open(1)
+            } else {
+                Detail::Status(500)
+            }
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let r = tokio::time::timeout(Duration::from_secs(30), record(&s, &out, None))
+        .await
+        .expect("끝나야 한다");
+    assert!(
+        matches!(r, Err(Error::HttpStatus { status: 500, .. })),
+        "{r:?}"
+    );
+    let (part, _) = part_files(&out);
+    assert!(part.exists(), "`.part`가 지워졌다");
+}
+
 /// 조용할 때 한 조회가 실패하면 그만두지 않고 계속 읽는다. 그사이 온 조각을 놓치지 않는다.
 #[tokio::test]
 async fn idle_check_failure_keeps_recording() {

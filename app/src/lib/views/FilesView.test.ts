@@ -1,9 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { libraryRecord as rec } from '../../test/fixtures';
-import type { AppError, LibraryFileState, LibraryRecordDto } from '../bindings';
+import type { AppError, LibraryFileState, LibraryRecordDto, TrashFailure } from '../bindings';
 import { t } from '../copy/ko';
 import { formatFileSize, sizeBaseOf } from '../format/bytes';
 import { announcer } from '../stores/announce.svelte';
@@ -20,6 +20,8 @@ vi.mock(import('../api'), async (actual) => ({
   checkLibraryFiles: vi.fn(),
   revealLibraryFile: vi.fn(),
   scanLibraryFolder: vi.fn(),
+  trashLibraryFiles: vi.fn(),
+  dragLibraryFile: vi.fn(),
 }));
 const api = vi.mocked(await import('../api'));
 const { default: FilesView } = await import('./FilesView.svelte');
@@ -268,4 +270,132 @@ it.each([
   expect(busy).toHaveFocus();
   done(null);
   await waitFor(() => expect(scan()).not.toBeNull());
+});
+
+describe('고른 줄', () => {
+  const box = (title: string) => screen.getByRole('checkbox', { name: title });
+  const button = (name: string) => screen.queryByRole('button', { name });
+  const dialog = () => screen.getByRole('alertdialog');
+  const says = () => toasts.items.map((x) => x.message);
+  const trashed = (bad: Record<number, TrashFailure> = {}) =>
+    api.trashLibraryFiles.mockImplementation(async (ids) => ids.map((id) => ({ id, failure: bad[id] ?? null })));
+  async function ask() {
+    await userEvent.click(button(t('file.trash'))!);
+    await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog()).getByRole('button', { name: t('file.trash') }));
+  }
+
+  it('전체 선택은 거른 줄만 고르고, 기록을 한꺼번에 지운 뒤 초점은 남은 줄로 간다', async () => {
+    await show(SAMPLE);
+    await userEvent.type(search(), '달빛');
+    await waitFor(() => expect(rows()).toEqual([2, 3]));
+    await userEvent.click(box(t('list.selectAll')));
+    expect(screen.getByText(t('list.selected', { n: 2 }))).toBeVisible();
+    await userEvent.click(box('첫 소절'));
+    expect(box(t('list.selectAll'))).toBePartiallyChecked();
+    await userEvent.click(button(t('action.remove'))!);
+    await waitFor(() => expect(rows()).toEqual([3]));
+    expect(api.removeLibraryRecord.mock.calls).toEqual([[2, 'hold']]);
+    expect(document.querySelector('[data-file="3"]')).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('지우지 못하면 알리고 줄은 고른 채로 남는다', async () => {
+    await show(SAMPLE);
+    api.removeLibraryRecord.mockRejectedValue(appError('settings'));
+    await userEvent.click(box('첫 소절'));
+    await userEvent.click(button(t('action.remove'))!);
+    await waitFor(() => expect(says()).toHaveLength(1));
+    expect(rows()).toEqual([2, 1, 3, 4]);
+    expect(box('첫 소절')).toBeChecked();
+  });
+
+  it('휴지통으로 보내기 전에 묻고, 그대로 두면 아무것도 보내지 않는다', async () => {
+    trashed();
+    await show(SAMPLE);
+    await userEvent.click(box('첫 소절'));
+    await userEvent.click(button(t('file.trash'))!);
+    await screen.findByRole('alertdialog');
+    expect(dialog()).toHaveAccessibleName(t('dialog.trash.title'));
+    expect(dialog()).toHaveTextContent('첫 소절');
+    await userEvent.click(within(dialog()).getByRole('button', { name: t('dialog.cancel.keepPaused') }));
+    expect(api.trashLibraryFiles).not.toHaveBeenCalled();
+    expect(rows()).toEqual([2, 1, 3, 4]);
+  });
+
+  it('보낸 줄만 사라지고, 넣을 수 없는 파일은 고른 채로 남는다', async () => {
+    trashed({ 1: 'noTrash' });
+    await show(SAMPLE);
+    await userEvent.click(box('비 오는 날'));
+    await userEvent.click(box('금요일 신작'));
+    await ask();
+    await waitFor(() => expect(rows()).toEqual([1, 3, 4]));
+    expect(api.trashLibraryFiles).toHaveBeenCalledWith([2, 1]);
+    expect(says()).toEqual(expect.arrayContaining([t('toast.trashed', { title: '비 오는 날' }), t('toast.trash.noTrash', { n: 1 })]));
+    expect(box('금요일 신작')).toBeChecked();
+  });
+
+  it('통째로 거부되면 알리고 모두 남는다', async () => {
+    api.trashLibraryFiles.mockRejectedValue(appError('settings'));
+    await show(SAMPLE);
+    await userEvent.click(box('첫 소절'));
+    await ask();
+    await waitFor(() => expect(says()).toHaveLength(1));
+    expect(rows()).toEqual([2, 1, 3, 4]);
+  });
+
+  it('없는 파일만 고르면 휴지통 단추가 없고, 기록은 지울 수 있다', async () => {
+    states = { 3: 'missing' };
+    await show(SAMPLE);
+    await screen.findByText(t('file.notFound'));
+    await userEvent.click(box('첫 소절'));
+    expect(button(t('file.trash'))).toBeNull();
+    expect(button(t('action.remove'))).toBeVisible();
+  });
+
+  it('고른 줄을 끌면 고른 파일이 함께, 고르지 않은 줄을 끌면 그것만 나간다(Windows)', async () => {
+    platform.set('windows');
+    try {
+      states = { 4: 'missing' };
+      await show(SAMPLE);
+      await screen.findByText(t('file.notFound'));
+      for (const title of ['비 오는 날', '첫 소절', '겨울 방송']) await userEvent.click(box(title));
+      const pull = (id: number) => fireEvent.dragStart(document.querySelector(`[data-file="${id}"]`)!);
+      await pull(3);
+      await waitFor(() => expect(api.dragLibraryFile).toHaveBeenLastCalledWith([2, 3], null));
+      await pull(1);
+      await waitFor(() => expect(api.dragLibraryFile).toHaveBeenLastCalledWith([1], null));
+    } finally {
+      platform.set('macos');
+    }
+  });
+});
+
+describe('보이는 줄만', () => {
+  it('보이는 줄의 파일만 확인하고, 끝이 가까우면 더 그린다', async () => {
+    const all: { see: (el: Element, on: boolean) => void; els: Set<Element> }[] = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      els = new Set<Element>();
+      constructor(call: (e: { target: Element; isIntersecting: boolean }[]) => void) {
+        all.push({ els: this.els, see: (target, isIntersecting) => call([{ target, isIntersecting }]) });
+      }
+      observe = (el: Element) => void this.els.add(el);
+      unobserve = (el: Element) => void this.els.delete(el);
+      disconnect = () => this.els.clear();
+    });
+    try {
+      await show(Array.from({ length: PAGE + 5 }, (_, i) => rec(i + 1, { finishedAt: at(28) - i })));
+      const row = document.querySelector('[data-file="3"]')!;
+      const watcher = all.find((o) => o.els.has(row))!;
+      watcher.see(row, true);
+      await waitFor(() => expect(api.checkLibraryFiles).toHaveBeenCalled());
+      expect(new Set(api.checkLibraryFiles.mock.calls.flatMap(([ids]) => ids))).toEqual(new Set([3]));
+      watcher.see(row, false);
+      expect(rows()).toHaveLength(PAGE);
+      const end = all.find((o) => o.els.size === 1)!;
+      end.see([...end.els][0], true);
+      await waitFor(() => expect(rows()).toHaveLength(PAGE + 5));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

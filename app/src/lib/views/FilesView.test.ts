@@ -357,9 +357,11 @@ describe('고른 줄', () => {
     try {
       states = { 4: 'missing' };
       await show(SAMPLE);
-      await screen.findByText(t('file.notFound'));
+      // 앞 시험에서 본 상태가 남아 있을 수 있어 이 시험의 답을 기다린다
+      const line = (id: number) => document.querySelector<HTMLElement>(`[data-file="${id}"]`)!;
+      await waitFor(() => expect([1, 2, 3, 4].map((id) => line(id).draggable)).toEqual([true, true, true, false]));
       for (const title of ['비 오는 날', '첫 소절', '겨울 방송']) await userEvent.click(box(title));
-      const pull = (id: number) => fireEvent.dragStart(document.querySelector(`[data-file="${id}"]`)!);
+      const pull = (id: number) => fireEvent.dragStart(line(id));
       await pull(3);
       await waitFor(() => expect(api.dragLibraryFile).toHaveBeenLastCalledWith([2, 3], null));
       await pull(1);

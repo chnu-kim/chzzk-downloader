@@ -666,9 +666,9 @@ export const NON_CODE = [/^docs\//, /^[^/]+\.md$/, /^\.claude\//, /^LICENSE(\.[^
 export const NON_CODE_GLOBS = ['docs/**', '*.md', '.claude/**', 'LICENSE', 'LICENSE.*'];
 
 // 영역과 무관하게 늘 도는 lint·scripts-windows만 읽는 경로: 문서, scripts-test만 실행하는 테스트 파일(무거운 작업은 import·실행하지
-// 않는다, scope.test.mjs). fuzz/는 여기 없다: 루트 워크스페이스 밖이어도 app 영역 supply의 `cargo machete`가 디렉터리를 훑어
+// 않는다, scope.test.mjs), 작업할 때 사람이 부르는 도구(scripts/dev/, 시험은 scripts-test가 돈다. 구현 중 변경 152). fuzz/는 여기 없다: 루트 워크스페이스 밖이어도 app 영역 supply의 `cargo machete`가 디렉터리를 훑어
 // fuzz/Cargo.toml과 target 소스를 본다(scope.test.mjs WALKERS)
-const LINT_ONLY = [...NON_CODE, /^scripts\/.+\.test\.mjs$/];
+const LINT_ONLY = [...NON_CODE, /^scripts\/.+\.test\.mjs$/, /^scripts\/dev\//];
 
 // PR 영역(docs/design/cicd.md 구현 중 변경 110). 영역마다 "그 영역의 작업이 읽지 않는 경로"만 적는다. 바뀐 파일이 하나라도 그 목록
 // 밖이면 그 영역은 true다. 두 영역이 함께 읽는 파일(scripts/ci 공통·tools.json·ci/ratchet.json·release/·.github/ 등)과 모르는 경로는

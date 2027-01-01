@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { leftovers } from './leftover.mjs';
 
 export const RULES = ['CLAUDE.md', '.claude'];
 
@@ -34,6 +35,10 @@ export function checkFresh(dirs, { base = 'origin/master', fetch = true } = {}) 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dirs = process.argv.slice(2);
   const { bad, note } = checkFresh(dirs.length ? dirs : ['.']);
+  // 만들다 둔 기능을 모르고 새로 만든 적이 있다(2027-01-01 끌어 놓기)
+  // 커밋 전의 변경도 알린다: 두 세션이 같은 파일을 함께 고친 적이 있다
+  const others = leftovers(dirs[0] ?? '.').filter((l) => l.startsWith('브랜치 ') || l.includes('커밋하지 않은 파일'));
+  note.push(...others.map((l) => `${l}: 같은 일이 아닌지 본다`));
   for (const line of note) console.log(`알림: ${line}`);
   for (const line of bad) console.error(`낡음: ${line}`);
   if (!bad.length) console.log('최신');

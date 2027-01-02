@@ -138,6 +138,17 @@ test('스킬이 가리키는 스크립트가 있고 이름이 폴더와 같다',
   }
 });
 
+test('ci-wait: 실패한 까닭만 뽑고 같은 줄은 한 번만 적는다', async () => {
+  const { reasons } = await import('./ci-wait.mjs');
+  const at = '2026-01-01T00:00:00.0000000Z ';
+  const log = [
+    '✔ 통과한 시험 (1.2ms)', '✖ 떨어진 시험 (12.3ms)', '✖ failing tests:', '✖ 떨어진 시험 (12.3ms)', '\x1b[31m FAIL \x1b[39m src/a.test.ts > 가',
+    '  1) [chromium] › e2e/a.spec.ts:3:1 › 나 ─────', 'test core::b ... FAILED', '##[error][worker] 실패(exit 1): 다', '##[error]Process completed with exit code 1.',
+  ].map((l) => at + l).join('\n');
+  assert.deepEqual(reasons(log), ['떨어진 시험', 'src/a.test.ts > 가', '[chromium] › e2e/a.spec.ts:3:1 › 나', 'core::b', '[worker] 실패(exit 1): 다']);
+  assert.deepEqual(reasons(log, 2).at(-1), '그 밖에 3개');
+});
+
 test('ci-wait: 맥만 남으면 끝난 것으로 보고, 진짜 실패와 밀려난 실행을 가른다', async () => {
   const { judge } = await import('./ci-wait.mjs');
   const j = (name, conclusion, status = conclusion ? 'completed' : 'queued') => ({ name, status, conclusion: conclusion ?? null });

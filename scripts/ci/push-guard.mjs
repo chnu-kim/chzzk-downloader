@@ -65,14 +65,20 @@ export function scanRanges(cwd, remote, refs) {
     .map((r) => ({ ref: r.remoteRef, args: [r.localSha, '--not-remote', pub, '--ref', r.remoteRef] }));
 }
 
-/** push 범위의 새 커밋들이 건드린 경로(pre-push의 조건부 gate용). merge 커밋은 -m으로 부모마다 비교한다(충돌 해결도 잡는다, 넘치는 쪽이 안전). */
+/** push 범위의 새 커밋들이 건드린 경로(pre-push의 조건부 gate용). merge 커밋은 -m으로 부모마다 비교한다(충돌 해결도 잡는다, 넘치는 쪽이 안전).
+ * 원격 master와 내용이 같은 파일은 뺀다: master를 합치기만 해도 거기서 이미 검사한 파일 전부가 바뀐 것으로 잡혔다. */
 export function pushedPaths(cwd, remote, refs) {
   const pub = publicRemote(cwd, remote);
   const out = new Set();
+  const master = `refs/remotes/${pub}/master`;
+  const known = lines(git(cwd, ['for-each-ref', '--format=%(refname)', master])).includes(master);
   for (const r of refs) {
     if (ZERO.test(r.localSha)) continue;
     const t = git(cwd, ['log', '--no-show-signature', '-m', '--format=', '--name-only', '-z', r.localSha, '--not', `--remotes=${pub}`, '--']);
-    for (const f of t.split('\0')) if (f.trim()) out.add(f.trim());
+    // 갈라진 곳과 비교한다: master만 앞서 나간 파일은 이 push의 변경이 아니다
+    const base = known ? lines(git(cwd, ['merge-base', master, r.localSha]))[0] : null;
+    const own = base ? new Set(git(cwd, ['diff', '--name-only', '--no-renames', '-z', base, r.localSha]).split('\0')) : null;
+    for (const f of t.split('\0').map((x) => x.trim())) if (f && (!own || own.has(f))) out.add(f);
   }
   return [...out];
 }

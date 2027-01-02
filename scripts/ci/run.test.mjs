@@ -94,7 +94,7 @@ test('classify: 홈페이지 원천·생성기는 앱을, 앱 문구 규칙·검
     [['scripts/dev/x.sh', 'app/src/App.svelte'], on(true, true, false)],
     [['scripts/design/shots.mjs'], on(true, true, true)],
     [['scripts/design/icons.mjs'], on(false, false, true)],
-    [['release/notes/9.9.9.md'], on(true, true, false)],
+    [['release/notes/9.9.9.md'], on(true, true, true)],
     [['scripts/ci/e2e-native.mjs', 'app/src/lib/copy/ko.ts'], on(true, true, false)],
   ];
   for (const [files, want] of table) assert.deepEqual(classify(files), want, String(files));

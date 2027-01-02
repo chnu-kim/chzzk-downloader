@@ -29,6 +29,10 @@ description: 이 저장소에서 새 작업·단계·위임을 시작할 때 쓴
 ## 명령 도구
 - `sh scripts/dev/x.sh <명령>`: node와 pnpm을 찾아 넣고 돌린다. 백그라운드 명령에도 쓴다.
 - `node scripts/dev/commit.mjs --title "..." [--body "..."] [--trailer "..."] -- <경로>...`: 적은 경로만 커밋한다.
+- `node scripts/dev/check.mjs`: 커밋한 뒤 push 전에 돌린다. 바뀐 파일에 맞는 검사를 골라 나란히 돌리고, 통과하면 그냥 `git push`한다. gate를 하나씩 골라 적거나 `CHZZK_HOOK_FAST=1`로 건너뛰지 않는다. 마지막 줄의 "여기서 안 돌린 것"은 CI에서 처음 결과가 나온다.
+- `node scripts/dev/bump.mjs <버전> --note "..."`: 버전 파일과 바뀐 점·날짜·릴리스 노트 페이지를 한 번에 바꾼다. 바뀐 점은 사용자가 답한 문장만 넣는다.
+- `node scripts/dev/prod-check.mjs <버전> <커밋>`: 배포 뒤 운영 서버·릴리스 노트·설치 파일을 확인한다(몇 분, 백그라운드로).
+- 같은 확인 스크립트를 두 번째로 쓰게 되면 임시 폴더에 다시 쓰지 말고 `scripts/dev/`에 넣는다.
 - `node scripts/dev/ci-wait.mjs <실행 id | 커밋 sha>`: GitHub 실행이 끝날 때까지 기다린다(백그라운드로). 대기 명령을 새로 짜지 않는다.
 
 ## 배포 전

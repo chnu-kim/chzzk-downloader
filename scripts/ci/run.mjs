@@ -19,6 +19,8 @@ import { delimiter, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { AREA_ONLY, AREA_SKIP, AREAS, CODE_GATED_JOBS, COMMANDS, GATES, HOOKS, MASTER_ONLY_JOBS, ROOT } from './gates.mjs';
+import { useLocalTools } from './local-tools.mjs';
+import { proven, treeOf } from './proof.mjs';
 import { isPrivateTarget, parseLines, pushedPaths, scanRanges } from './push-guard.mjs';
 import { runHookGates } from './snapshot.mjs';
 
@@ -322,10 +324,7 @@ function cmdHook(hook, args, env = process.env) {
   const ranges = scanRanges(ROOT, remote, refs);
   const code = runAll(ranges.map((r) => ['scan-range', r.args]), env);
   if (code !== 0) return code;
-  if (fast) {
-    console.warn('pre-push: CHZZK_HOOK_FAST=1 — 빌드·테스트 gate를 건너뛴다(CI가 검사한다)');
-    return 0;
-  }
+  if (fast) console.warn('pre-push: CHZZK_HOOK_FAST=1 — 빌드·테스트 gate를 건너뛴다(CI가 검사한다)');
   // 커밋마다(같은 커밋은 한 번) 그 커밋이 새로 가져오는 경로로 gate를 고르고 그 커밋의 트리에서 돌린다
   const bySha = new Map();
   for (const r of refs) {
@@ -335,7 +334,10 @@ function cmdHook(hook, args, env = process.env) {
     bySha.set(sha, gates);
   }
   for (const [sha, gates] of bySha) {
-    const ordered = h.when.map((w) => w.gate).filter((g) => gates.has(g));
+    const done = proven(ROOT, treeOf(ROOT, sha));
+    const wanted = h.when.filter((w) => gates.has(w.gate) && (!fast || w.light)).map((w) => w.gate);
+    const ordered = wanted.filter((g) => !done.has(g));
+    if (ordered.length < wanted.length) console.log(`pre-push: 같은 내용에서 이미 통과했다(scripts/dev/check.mjs): ${wanted.filter((g) => done.has(g)).join(', ')}`);
     const c = runHookGates(ROOT, { sha }, ordered, env, snapOpts(env));
     if (c !== 0) return c;
   }
@@ -514,6 +516,7 @@ export function main(argv, env = process.env) {
 
 // 심볼릭 링크 경로(/tmp → /private/tmp 등)로 불러도 main이 돌도록 실제 경로로 비교한다. 안 돌면 조용히 0으로 끝난다.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (!inCI()) useLocalTools(ROOT);
   Promise.resolve(main(process.argv.slice(2))).then(
     (code) => process.exit(code),
     (e) => {

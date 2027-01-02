@@ -194,6 +194,28 @@ test('pushedPaths: merge 커밋에서만 바뀐 파일(충돌 해결·evil merge
   g('checkout', '-q', 'master');
 });
 
+test('pushedPaths: master를 합치며 그대로 들어온 파일은 세지 않고, 합치면서 고친 파일은 센다', () => {
+  const old = g('rev-parse', 'refs/remotes/origin/master');
+  g('checkout', '-q', '-b', 'up', old);
+  commit('from-master.txt', 'm\n', 'feat: master');
+  const tip = commit('both.txt', 'm\n', 'feat: master 둘');
+  g('checkout', '-q', '-b', 'mine', old);
+  commit('mine.txt', '1\n', 'feat: mine');
+  g('merge', '-q', '--no-ff', '--no-commit', 'up');
+  writeFileSync(join(work, 'both.txt'), '고침\n');
+  g('add', 'both.txt');
+  g('commit', '-q', '-m', 'Merge up');
+  const refs = parseLines(`refs/heads/mine ${g('rev-parse', 'HEAD')} refs/heads/mine ${Z}\n`);
+  g('update-ref', 'refs/remotes/origin/master', g('rev-parse', 'up'));
+  try {
+    assert.deepEqual(pushedPaths(work, 'origin', refs).sort(), ['both.txt', 'mine.txt']);
+  } finally {
+    g('update-ref', 'refs/remotes/origin/master', old);
+    g('checkout', '-q', 'master');
+  }
+  assert.notEqual(tip, old);
+});
+
 test('실제 git push: pre-push 훅이 비공개 이력을 막고 공개 브랜치는 보낸다', () => {
   const hooks = join(d, 'hooks');
   mkdirSync(hooks, { recursive: true });

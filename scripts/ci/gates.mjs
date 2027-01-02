@@ -588,7 +588,7 @@ const HOOK_FILES = [/^\.githooks\//, /^\.gitattributes$/, /^\.github\//, /^scrip
 export const PUBKEY_FILES = [/^release\/notes\//, /^release\/updater\.pub$/, /^release\/tauri\.release\.json$/, /^app\/src-tauri\/tauri(\.[a-z0-9-]+)?\.conf\.json$/];
 // release-selftest가 기대는 파일: xtask, release/ 표, release.mjs와 그 상대 import 전부, 배포 설정 원본(worker/wrangler.jsonc, tools.json의 wrangler 버전)(release.test.mjs가 import 그래프로
 // 이 목록이 빠짐없는지 확인한다, 리뷰 G6), Cargo.lock(xtask 의존성)
-export const RELEASE_SELFTEST_FILES = [/^xtask\//, /^release\//, /^scripts\/ci\/(release|s3-fake|bundle|smoke|version-check|gates|run|push-guard|snapshot|public-scan|worker-deploy|worker-stub|loopback-port)\.mjs$/, /^scripts\/ci\/tools\.json$/, /^worker\/wrangler\.jsonc$/, /^Cargo\.lock$/];
+export const RELEASE_SELFTEST_FILES = [/^xtask\//, /^release\//, /^scripts\/ci\/(release|s3-fake|bundle|smoke|version-check|gates|run|push-guard|snapshot|public-scan|worker-deploy|worker-stub|loopback-port|local-tools|proof)\.mjs$/, /^scripts\/ci\/tools\.json$/, /^worker\/wrangler\.jsonc$/, /^Cargo\.lock$/];
 const VERSION_FILES = [/(^|\/)Cargo\.(toml|lock)$/, /^app\/package\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/];
 // design-tokens가 읽는 원천·생성물·패리티 문서·상수 파일(governance.md §2.1)
 const DESIGN_TOKENS_FILES = [
@@ -633,7 +633,7 @@ export const HOOKS = {
       // pre-commit에는 넣지 않는다(무겁다). release/ 표는 W5 계약 테스트가 읽는다(worker.md §13.2). semver 벡터는 worker vitest가
       // xtask와 함께 읽는다(worker.md 구현 중 변경 14 (다), cicd.md 구현 중 변경 87). tauri.conf.json productName은 랜딩 xattr 경로의 원천이다(worker-config checkLandingAppName)
       // tools.json(wrangler 버전)·app/package.json(packageManager)은 worker-config가 대조한다
-      { gate: 'worker', paths: [/^worker\//, /^help\//, /^site\//, /^scripts\/design\/(worker-gen|markdown|gen-error)\.mjs$/, /^scripts\/ci\/worker-(config|deploy)\.mjs$/, /^release\/(latest\.schema|expected-artifacts)\.json$/, /^xtask\/testdata\/semver-vectors\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/package\.json$/, /^scripts\/ci\/tools\.json$/] },
+      { gate: 'worker', paths: [/^worker\//, /^help\//, /^site\//, /^scripts\/design\/(worker-gen|markdown|gen-error)\.mjs$/, /^scripts\/ci\/worker-(config|deploy)\.mjs$/, /^release\/(latest\.schema|expected-artifacts|note-dates)\.json$/, /^release\/notes\//, /^xtask\/testdata\/semver-vectors\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/package\.json$/, /^scripts\/ci\/tools\.json$/] },
       // release.test.mjs가 worker/test/deploy-contract.mjs(배포 뒤 검사 계약 표)를 import한다
       // 스텁 테스트가 루프백 KAT(worker/test/vectors/)를 읽는다(cicd.md 111)
       // scripts/design/*.test.mjs는 토큰 원천(design/)·시스템 문서(spec-check·adr.test·pr-template.test)·근거 문서·PR 템플릿을 읽는다
@@ -642,7 +642,8 @@ export const HOOKS = {
       // 코어 API 변경이 fuzz target을 깨뜨린다(crates/core)
       { gate: 'fuzz-lock', paths: [/^Cargo\.lock$/, /(^|\/)Cargo\.toml$/, /^fuzz\//, /^crates\/core\//] },
       // 앱 오픈소스 고지 지문(third-party --check)이 lock·런타임 의존성과 맞는지(사이트 개편 4회차). 나머지 design-icons 입력은 pre-commit이 본다
-      { gate: 'design-icons', paths: [/^Cargo\.lock$/, /^app\/pnpm-lock\.yaml$/, /^app\/package\.json$/] },
+      // light: 몇 초라 CHZZK_HOOK_FAST=1에서도 돈다. 빠른 push로 건너뛰어 CI에서 떨어지곤 했다(2027-01-02 회고)
+      { gate: 'design-icons', light: true, paths: [/^Cargo\.lock$/, /^app\/pnpm-lock\.yaml$/, /^app\/package\.json$/] },
     ],
   },
 };
@@ -695,9 +696,9 @@ export const AREA_SKIP = {
   // Worker(worker·worker-e2e). semver 벡터는 worker vitest가, packageManager·productName은 worker-config가 함께 읽는다
   worker: [...LINT_ONLY, /^fuzz\//, /^crates\//, /^testdata\//, /^\.cargo\//, /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/,
     /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$|src\/lib\/licenses\.ts$)/,
-    // worker-gen.mjs가 끌어오는 것(icons·copy·allow·markdown·gen-error)과 shots.mjs만 남긴다. 릴리스 노트는 앱 업데이트 배너에만 쓴다
+    // worker-gen.mjs가 끌어오는 것(icons·copy·allow·markdown·gen-error)과 shots.mjs만 남긴다. 릴리스 노트는 홈페이지 릴리스 노트의 원천이라 빼지 않는다
     /^design\//, /^scripts\/design\/(app-ico|check-tokens|contrast|css|icons-blur|lint|spec-check|stem|third-party|tokens)\.mjs$/, /^scripts\/design\/allow\.json$/,
-    /^release\/notes\//, /^scripts\/ci\/(e2e-native|nsis-plugin)\.mjs$/],
+    /^scripts\/ci\/(e2e-native|nsis-plugin)\.mjs$/],
 };
 // 켜는 경로를 적는 영역(cicd.md 구현 중 변경 127). AREA_SKIP과 반대로 목록의 경로가 하나라도 바뀌어야 켜진다. PR에서만 의미가 있다:
 // push·dispatch(목록 없음)는 다른 영역처럼 늘 켠다. 이 영역의 작업은 PR에서 그 경로를 먼저 확인하려고 더 도는 것이라, 목록에 빠진

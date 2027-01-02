@@ -181,6 +181,8 @@ export type Scenario = {
   openChannel?: string | null;
   /** editors_list 결과. 없으면 편집자 없음·맡은 채널은 auth.delegatedChannels(since 없음)·한도 10/20 */
   editors?: EditorsDto;
+  /** 채널 목록(`list_channels`)이 `setChannelsError(null)`까지 늘 이 오류다: 앱이 켜지면서 두 번 읽는다 */
+  channelsError?: AppError;
   /** 다음 한 번의 호출을 이 오류로 실패시킨다(command 이름 → 오류). editors_*·delegations_leave·ownership_recheck, 채널 목록, 받은 기록 */
   fail?: Partial<
     Record<
@@ -332,6 +334,8 @@ export interface E2EController {
   setDelegated(channels: ChannelRefDto[]): Promise<void>;
   /** 다음 한 번의 그 command를 실패시킨다 */
   failNext(cmd: string, error: AppError): void;
+  /** 채널 목록의 오류를 바꾼다(null이면 읽힌다) */
+  setChannelsError(error: AppError | null): void;
   /** 가짜 WorkerApi가 받은 크래시 보고 본문들(보낸 순서, AC-F2-14: 미리 보기 글 == 받은 본문) */
   crashSent(): string[];
   /** main 창 포커스를 바꾼다(Rust `window-focus` 이벤트 흉내, `WindowFocusPayload`) */
@@ -580,6 +584,7 @@ export function install(scenario: Scenario = {}): E2EController {
   let index = 0;
   /** 다음 한 번씩만 실패시킬 command(failNext·scenario.fail) */
   const failures: Record<string, AppError | undefined> = { ...scenario.fail };
+  let channelsError = scenario.channelsError ?? null;
   const takeFail = (cmd: string) => {
     const e = failures[cmd];
     if (!e) return;
@@ -911,10 +916,11 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     watch_close: () => null,
     // 셸 흉내(channel-library.md §5.8): 본인이 앞, 맡은 채널이 뒤. 그 밖의 채널은 notOwnContent
-    list_channels: (): MyChannelDto[] =>
-      auth.channelId == null
-        ? []
-        : [{ channelId: auth.channelId, channelName: auth.channelName ?? '', own: true, photo: scenario.photos?.[auth.channelId] ?? null }, ...auth.delegatedChannels.map((d) => ({ ...d, own: false, photo: scenario.photos?.[d.channelId] ?? null }))],
+    list_channels: (): MyChannelDto[] => {
+      if (channelsError) throw channelsError;
+      if (auth.channelId == null) return [];
+      return [{ channelId: auth.channelId, channelName: auth.channelName ?? '', own: true, photo: scenario.photos?.[auth.channelId] ?? null }, ...auth.delegatedChannels.map((d) => ({ ...d, own: false, photo: scenario.photos?.[d.channelId] ?? null }))];
+    },
     list_channel_videos: (a) =>
       forChannel(
         a.channelId,
@@ -1550,6 +1556,9 @@ export function install(scenario: Scenario = {}): E2EController {
       const e = editorsNow();
       e.delegatedChannels = channels.map((c) => e.delegatedChannels.find((d) => d.channelId === c.channelId) ?? { ...c, since: null });
       return emit('auth-changed', auth);
+    },
+    setChannelsError(error) {
+      channelsError = error;
     },
     failNext(cmd, error) {
       failures[cmd] = error;

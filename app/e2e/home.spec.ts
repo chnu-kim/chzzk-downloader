@@ -377,6 +377,44 @@ test.describe('목록을 불러오지 못했을 때', () => {
     await expect(cards(page)).toHaveCount(30);
   });
 
+  test('채널 목록을 못 읽으면 기다리게 두지 않고, [다시 시도]가 그것부터 읽는다', async ({ app }) => {
+    const { page } = app;
+    const e = err('network');
+    await app.open({ ...base, channelsError: e });
+    for (const key of ['home.tab.videos', 'kind.clip'] as const) {
+      await tab(page, key).click();
+      await expect(line(page)).toHaveText(t('home.failed.network'));
+      await expect(band(page)).toContainText(errorCopy(e, { place: 'resolve' }).title);
+      await expect(page.locator('.tail')).toHaveCount(0);
+    }
+    await tab(page, 'home.tab.videos').click();
+    await band(page).getByRole('button', { name: t('action.retry') }).click();
+    await expect(band(page)).toBeVisible();
+    await app.ctl((c) => c.setChannelsError(null), null);
+    await band(page).getByRole('button', { name: t('action.retry') }).click();
+    await expect(cards(page)).toHaveCount(30);
+    await expect(band(page)).toHaveCount(0);
+  });
+
+  test('클립을 두 쪽 본 뒤 새로고침해도 본 만큼 남는다', async ({ app }) => {
+    const { page } = app;
+    await open(app, {
+      channels: { [MY_CHANNEL_ID]: { videos: channelVideos(nos(3)), clips: [{ clips: clips(0, 30), nextCursor: 'p1' }, { clips: clips(30, 30), nextCursor: 'p2' }, { clips: clips(60, 30) }] } },
+    });
+    await tab(page, 'kind.clip').click();
+    await main(page).evaluate((m) => (m.scrollTop = m.scrollHeight));
+    await expect.poll(() => cards(page).count()).toBeGreaterThanOrEqual(60);
+    const [n, y] = [await cards(page).count(), await top(main(page))];
+    // 막 받은 목록은 다시 부르지 않는다
+    await page.waitForTimeout(3100);
+    const answered = page.locator('.home-head [aria-busy="true"]');
+    await page.keyboard.press('F5');
+    await expect(answered).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await cards(page).count()).toBeGreaterThanOrEqual(n);
+    await near(page, y);
+  });
+
   test('클립 두 쪽: 끝까지 내리면 더 불러오고, 실패하면 [다시 시도]로 마저 불러온다', async ({ app }) => {
     const { page } = app;
     await open(app, {

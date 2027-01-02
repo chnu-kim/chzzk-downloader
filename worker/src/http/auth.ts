@@ -22,6 +22,7 @@ import type { ConsumeResult, FinishResult, LoginLogHint } from "../store/types";
 import { COPY } from "./copy";
 import { flashCookie } from "./flash";
 import { inviteGonePage } from "./invite-view";
+import { doneLocation } from "./web-session";
 import { busyPage, type DoneR, donePage, linkGonePage, linkUsedPage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, TERMS_PATH, termsGonePage, termsPage } from "./pages";
 import { oneField, readForm, readJsonObject, sameOriginPost } from "./request";
 import { errorJson, iso, json } from "./respond";
@@ -257,7 +258,7 @@ function afterFinish(ctx: Ctx, f: FinishResult, invite: string | null = null): R
       // 웹 로그인은 세션 쿠키를 심고 F를 지운다(콜백이 state를 이미 소비했다). 다음 GET /가 한 번 알림을 보인다(flash).
       // 초대에서 시작한 로그인은 초대 화면으로 돌아간다(ADR-1001): 확인·내 채널의 초대·한도·쓸 수 없음은 그 화면이 가른다
       const headers: [string, string][] = [
-        ["Location", invite === null ? "/me" : `/invite/${invite}`],
+        ["Location", f.joined !== undefined ? doneLocation(f.joined) : invite === null ? "/me" : `/invite/${invite}`],
         ["Referrer-Policy", "no-referrer"],
         ["Set-Cookie", setCookie(ctx.cookies, "session", f.cookieToken)],
         ["Set-Cookie", clearCookie(ctx.cookies, "flow")],

@@ -223,6 +223,52 @@ describe('클립 더 부르기', () => {
   });
 });
 
+describe('여러 쪽을 펼친 클립을 다시 부르기', () => {
+  const ids = (s: InstanceType<typeof ChannelsStore>) => s.clips!.clips.map((c) => c.clipId);
+  async function opened() {
+    api.listChannelClips.mockImplementation(async (id, cursor) => (cursor === null ? clips(id, ['a', 'b'], 'p2') : cursor === 'p2' ? clips(id, ['c', 'd'], 'p3') : clips(id, ['e'], null)));
+    const s = await open();
+    await s.loadMoreClips();
+    expect(ids(s)).toEqual(['a', 'b', 'c', 'd']);
+    return s;
+  }
+
+  it('보이던 만큼 다시 부른 뒤 한 번에 바꾼다', async () => {
+    const s = await opened();
+    const second = later<ChannelClipsDto>();
+    api.listChannelClips.mockImplementation((id, cursor) => (cursor === null ? Promise.resolve(clips(id, ['new', 'a'], 'q2')) : second.promise));
+    const p = s.refresh();
+    await flush();
+    expect(ids(s)).toEqual(['a', 'b', 'c', 'd']);
+    second.resolve(clips('me', ['b', 'c'], 'q3'));
+    await p;
+    expect(ids(s)).toEqual(['new', 'a', 'b', 'c']);
+    expect([s.clips?.nextCursor, s.clipsMoreError, s.clipsLoading]).toEqual(['q3', null, false]);
+  });
+
+  it('뒤쪽을 못 부르면 보이던 것은 남고 못 부른 데서 이어 부른다', async () => {
+    for (const fail of [() => Promise.reject(appError('network')), (id: string) => Promise.resolve(clips(id, [], null, { error: appError('network') }))]) {
+      const s = await opened();
+      api.listChannelClips.mockImplementation((id, cursor) => (cursor === null ? Promise.resolve(clips(id, ['new', 'a'], 'q2')) : fail(id)));
+      await s.refresh();
+      expect(ids(s)).toEqual(['new', 'a', 'b', 'c', 'd']);
+      expect([s.clips?.nextCursor, s.clipsError, s.clipsMoreError?.code]).toEqual(['q2', null, 'network']);
+    }
+  });
+
+  it('부르는 사이 채널을 바꾸면 버린다', async () => {
+    const s = await opened();
+    const second = later<ChannelClipsDto>();
+    api.listChannelClips.mockImplementation((id, cursor) => (id === 'b' ? Promise.resolve(clips(id, ['z'])) : cursor === null ? Promise.resolve(clips(id, ['a'], 'q2')) : second.promise));
+    const p = s.refresh();
+    await flush();
+    await s.select('b');
+    second.resolve(clips('me', ['b'], null));
+    await p;
+    expect(ids(s)).toEqual(['z']);
+  });
+});
+
 describe('볼 수 없게 된 채널', () => {
   it('목록이 거부되면 채널 목록을 다시 부르고 본인 채널로 옮긴 뒤 알린다', async () => {
     const s = await open('b');
@@ -308,6 +354,15 @@ describe('채널 목록을 못 읽음·잠김', () => {
     expect([s.listError?.code, s.current?.channelId, s.list.length]).toEqual(['internal', 'b', 3]);
     await s.load();
     expect(s.listError).toBeNull();
+  });
+
+  it('처음부터 못 읽었으면 다시 시도가 채널 목록부터 읽고, 원하던 채널을 고른다', async () => {
+    api.listChannels.mockRejectedValueOnce(appError('network'));
+    const s = await open('b');
+    expect([s.current, s.listError?.code, s.listLoading]).toEqual([null, 'network', false]);
+    await s.again();
+    expect([s.current?.channelId, s.listError, s.videos?.channelId]).toEqual(['b', null, 'b']);
+    expect(api.listChannels).toHaveBeenCalledTimes(2);
   });
 
   it('reset은 모두 비우고 가던 답을 버린다', async () => {

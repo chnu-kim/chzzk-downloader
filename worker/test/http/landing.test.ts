@@ -386,7 +386,7 @@ describe("맥 줄 분리(구현 중 변경 138)", () => {
       expect(t).toContain(hex);
       expect(t).not.toContain(`/releases/${V3}/${file(V3, "darwin-aarch64.dmg")}`);
       const own = ua === UA_MAC ? COPY.latestLine(V2, "2029. 12. 1.") : COPY.latestLine(V3, "2030. 1. 1.");
-      expect(/<p class="meta num">([^<]*)<\/p>/.exec(t)?.[1]).toBe(own);
+      expect(/<p class="meta num">([^<]*?)(?: · <a [^>]*>[^<]*<\/a>)?<\/p>/.exec(t)?.[1]).toBe(own);
     }
     // 화면의 링크가 실제로 열린다
     const dl = await new Browser().get(macHref);

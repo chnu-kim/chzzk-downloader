@@ -195,6 +195,20 @@ impl JobRecord {
         self.partial_total_bytes = self.partial_bytes.and_then(|_| partial_total_bytes(self));
     }
 
+    /// `refresh_partial`과 같되 오래 기다리지 않는다: 디스크가 제때 답하지 않으면 알던 값을 그대로 둔다.
+    /// 작업 목록의 잠금을 쥔 채 부를 때 쓴다
+    pub(crate) fn refresh_partial_soon(&mut self) {
+        let mut r = self.clone();
+        let read = crate::probe::ask(&self.output, move || {
+            r.refresh_partial();
+            (r.partial_bytes, r.partial_total_bytes)
+        });
+        if let Some((bytes, total)) = read {
+            self.partial_bytes = bytes;
+            self.partial_total_bytes = total;
+        }
+    }
+
     /// 받은 부분이 없다고 둔다(받기 시작·처음부터·완료)
     pub fn clear_partial(&mut self) {
         self.partial_bytes = None;

@@ -91,7 +91,7 @@ describe("/docs/:slug", () => {
     });
   }
 
-  it("버전별 바뀐 점: 새 버전이 맨 위이고 버전마다 날짜와 노트가 있다. 차례는 없다(ADR-0815)", async () => {
+  it("릴리스 노트: 새 버전이 맨 위이고 버전마다 날짜와 노트가 있다. 차례는 없다(ADR-0815)", async () => {
     const page = docOf(CHANGES_SLUG);
     const vs = page?.blocks.flatMap((b) => (b.t === "h2" ? [b.text] : [])) ?? [];
     expect(vs.length).toBeGreaterThan(1);
@@ -198,7 +198,7 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
 
     it(`${page.slug}: 요지·수정일·관련 문서 1~4개가 있고, 위치 줄의 첫 칸이 문서 목록으로 가는 유일한 지름길이다`, async () => {
       expect(page.summary).not.toBeNull();
-      // 버전별 바뀐 점은 버전마다 날짜가 있어 수정일을 따로 적지 않는다
+      // 릴리스 노트은 버전마다 날짜가 있어 수정일을 따로 적지 않는다
       if (page.slug !== CHANGES_SLUG) expect(page.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(page.related.length).toBeGreaterThanOrEqual(1);
       expect(page.related.length).toBeLessThanOrEqual(4);

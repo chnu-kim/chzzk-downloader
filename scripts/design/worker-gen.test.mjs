@@ -653,7 +653,7 @@ test('저장소: /help 단축키 절이 patterns.md §8의 \`/help\` 행과 같�
   assert.ok(patternShortcutKeys(pm).includes('⌘Z/Ctrl+Z'));
 });
 
-test('버전별 바뀐 점: 노트와 날짜의 짝이 맞지 않으면 실패하고, 새 버전부터 제목·날짜·목록을 만든다(ADR-0815)', () => {
+test('릴리스 노트: 노트와 날짜의 짝이 맞지 않으면 실패하고, 새 버전부터 제목·날짜·목록을 만든다(ADR-0815)', () => {
   const root = join(tmp, 'changes');
   const put = (rel, text) => {
     mkdirSync(dirname(join(root, rel)), { recursive: true });

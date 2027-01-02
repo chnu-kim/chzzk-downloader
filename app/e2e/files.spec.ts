@@ -518,6 +518,26 @@ for (const [name, width, textScale] of [['폭 560', 560, 'default'], ['아주 �
   });
 }
 
+test('가장 좁은 창에서도 파일 상태가 달라도 크기와 더 보기가 모든 줄에서 같은 자리다', async ({ app }) => {
+  await app.page.setViewportSize({ width: 720, height: 700 });
+  // 채널 이름과 방송 날짜가 함께 있는 줄이 가장 길다
+  const library = [4, 3, 2, 1].map((id) => rec(id, `영상 ${id}`, { channelName: '테스트 채널', broadcastAt: '2025-12-20 20:00:00' }));
+  await open(app, { library, libraryFiles: { 1: 'different', 2: 'missing', 3: 'driveMissing' } });
+  const middle = (id: number) => row(app, id).evaluate((li) => {
+    const [a, b] = [li.getBoundingClientRect(), li.querySelector('.end')!.getBoundingClientRect()];
+    return { off: Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)), height: a.height, title: li.querySelector('.text')!.getBoundingClientRect().width };
+  });
+  for (const id of [1, 2, 3]) {
+    await row(app, id).scrollIntoViewIfNeeded();
+    await expect(row(app, id).locator('.file-state')).toBeVisible();
+    const [it, plain] = [await middle(id), await middle(4)];
+    expect(it.off).toBeLessThanOrEqual(1);
+    // 빠진 드라이브는 어느 드라이브인지도 적어 글이 한 줄 더 있다
+    if (id !== 3) expect(Math.abs(it.height - plain.height)).toBeLessThanOrEqual(1);
+    expect(it.title).toBeGreaterThanOrEqual(150);
+  }
+});
+
 test('긴 채널 이름이 있어도 거르기 줄은 한 줄이고, 펼친 목록에서는 이름이 다 보인다', async ({ app }) => {
   const channelName = '달빛 아래 라디오 다시듣기 채널 그리고 더 길게 이어지는 이름';
   await open(app, { library: [...FEW, rec(9, '긴 이름의 영상', { channelId: 'z', channelName })] });

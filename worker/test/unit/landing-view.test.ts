@@ -220,6 +220,8 @@ describe("설치 파일 /download(ADR-0045)", () => {
     inOrder(mainOf(t), [`<h1>${COPY.downloadsTitle}</h1>`, `btn-primary btn-xl" href="/releases/${V}/${FILES.setup}"`, COPY.latestLine(V, "2030. 1. 1."), COPY.landing.otherOs, '<h3 id="macos">', '<h3 id="linux">', 'id="checksums"']);
     expect(count(t, /btn-primary/g)).toBe(1);
     expect(count(t, /<li class="os-item">/g)).toBe(2);
+    // 최신 버전 줄에서 바뀐 점으로 바로 간다
+    expect(mainOf(t)).toContain(`${COPY.latestLine(V, "2030. 1. 1.")} · <a href="/docs/changes">릴리스 노트</a></p>`);
     // 큰 단추와 같은 파일을 가리키는 링크를 되풀이하지 않는다
     expect(count(mainOf(t), new RegExp(`href="/releases/${V}/${FILES.setup}"`, "g"))).toBe(1);
     expect(t).toContain(`<a href="/download" aria-current="page">${COPY.downloadsTitle}</a>`);
@@ -279,11 +281,11 @@ describe("설치 파일 /download(ADR-0045)", () => {
     const macLine = COPY.latestLine(MV, "2029. 12. 1.");
     const mainLine = COPY.latestLine(V, "2030. 1. 1.");
     const w = await dl(dlm("windows", SPLIT));
-    expect(/<p class="meta num">([^<]*)</.exec(w)?.[1]).toBe(mainLine);
+    expect(/<p class="meta num">([^<]*?)(?: · )?</.exec(w)?.[1]).toBe(mainLine);
     expect([cardOf(w, "macos").includes(macLine), cardOf(w, "linux").includes("최신 버전")]).toEqual([true, false]);
     inOrder(w, [COPY.filesCaption(V), COPY.filesCaption(MV)]);
     const m = await dl(dlm("mac", SPLIT));
-    expect(/<p class="meta num">([^<]*)</.exec(m)?.[1]).toBe(macLine);
+    expect(/<p class="meta num">([^<]*?)(?: · )?</.exec(m)?.[1]).toBe(macLine);
     expect([cardOf(m, "windows").includes(mainLine), cardOf(m, "linux").includes(mainLine)]).toEqual([true, true]);
     inOrder(m, [COPY.filesCaption(MV), COPY.filesCaption(V)]);
     expect(count(m, /btn-primary/g)).toBe(1);

@@ -696,9 +696,9 @@ export const AREA_SKIP = {
   // Worker(worker·worker-e2e). semver 벡터는 worker vitest가, packageManager·productName은 worker-config가 함께 읽는다
   worker: [...LINT_ONLY, /^fuzz\//, /^crates\//, /^testdata\//, /^\.cargo\//, /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/,
     /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$|src\/lib\/licenses\.ts$)/,
-    // worker-gen.mjs가 끌어오는 것(icons·copy·allow·markdown·gen-error)과 shots.mjs만 남긴다. 릴리스 노트는 앱 업데이트 배너에만 쓴다
+    // worker-gen.mjs가 끌어오는 것(icons·copy·allow·markdown·gen-error)과 shots.mjs만 남긴다. 릴리스 노트는 홈페이지 릴리스 노트의 원천이라 빼지 않는다
     /^design\//, /^scripts\/design\/(app-ico|check-tokens|contrast|css|icons-blur|lint|spec-check|stem|third-party|tokens)\.mjs$/, /^scripts\/design\/allow\.json$/,
-    /^release\/notes\//, /^scripts\/ci\/(e2e-native|nsis-plugin)\.mjs$/],
+    /^scripts\/ci\/(e2e-native|nsis-plugin)\.mjs$/],
 };
 // 켜는 경로를 적는 영역(cicd.md 구현 중 변경 127). AREA_SKIP과 반대로 목록의 경로가 하나라도 바뀌어야 켜진다. PR에서만 의미가 있다:
 // push·dispatch(목록 없음)는 다른 영역처럼 늘 켠다. 이 영역의 작업은 PR에서 그 경로를 먼저 확인하려고 더 도는 것이라, 목록에 빠진

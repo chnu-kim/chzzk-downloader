@@ -29,6 +29,24 @@ export function judge(run, jobs, { waitAll = false } = {}) {
   return { done, code: bad.length ? 1 : 0, lines };
 }
 
+/** 실패한 작업의 로그에서 까닭만 뽑는다: 떨어진 시험 이름, 실패한 gate, 오류 줄 */
+export function reasons(log, max = 8) {
+  const out = new Set();
+  for (const raw of log.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)) {
+    const line = raw.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z /, '').trim();
+    const m = /^(?:✖ (?!failing tests)(.+?)(?: \([\d.]+ms\))?|(?:FAIL|×)\s+(.+)|\d+\) (\[\w+\] › .+?)[ ─]*|test (\S+) \.\.\. FAILED|##\[error\](?!Process completed)(.+))$/.exec(line);
+    const text = m?.slice(1).find(Boolean);
+    if (text) out.add(text.length > 160 ? `${text.slice(0, 160)}…` : text);
+  }
+  const all = [...out];
+  return all.length > max ? [...all.slice(0, max), `그 밖에 ${all.length - max}개`] : all;
+}
+
+function logOf(id) {
+  const r = spawnSync('gh', ['api', '--allow-escape-sequences', `repos/{owner}/{repo}/actions/jobs/${id}/logs`], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  return r.status === 0 ? r.stdout : '';
+}
+
 function gh(args) {
   const r = spawnSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status !== 0) return null; // 502 같은 일시 오류는 다음 바퀴에 다시 읽는다
@@ -59,6 +77,9 @@ async function main(argv) {
       last = judge(run, jobs);
       if (last.done) {
         console.log([`실행 ${id} ${run.head_sha.slice(0, 8)} ${run.run_attempt}번째: ${['막는 실패 없음', '실패', '확인 필요'][last.code]}`, ...last.lines].join('\n'));
+        for (const j of jobs.filter((x) => x.conclusion === 'failure' && x.name !== 'ci-ok' && !DERIVED.test(x.name))) {
+          console.log([`\n${j.name}`, ...reasons(logOf(j.id)).map((l) => `  ${l}`)].join('\n'));
+        }
         return last.code;
       }
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// 배포 뒤 운영을 확인한다: 서버가 그 커밋인지, 릴리스 노트에 바뀐 점이 있는지, 설치 파일을 받아 페이지의 sha256과 같은지, 앞 버전 앱이 업데이트를 받는지.
-//   node scripts/dev/prod-check.mjs <X.Y.Z> <커밋 sha>   모두 맞으면 0
+// 배포 뒤 운영을 확인한다: 서버가 그 커밋인지, 릴리스 노트에 바뀐 점이 있는지, 설치 파일을 받아 페이지의 sha256과 같은지.
+//   node scripts/dev/prod-check.mjs <X.Y.Z> <커밋 sha>   모두 맞으면 0. 설치 파일을 다 받아 몇 분 걸리니 백그라운드로 돌린다
 // 운영 주소는 비공개라 저장소에 없다. 이 PC에 설치된 앱에서 찾고 출력에서는 가린다(Windows만).
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -64,11 +64,9 @@ async function main([version, sha]) {
     const buf = Buffer.from(await r.arrayBuffer());
     say(r.ok && sums.has(createHash('sha256').update(buf).digest('hex')), `${decodeURIComponent(l).split('/').pop()} ${buf.length}바이트, sha256`);
   }));
-  for (const os of ['windows', 'linux', 'darwin']) {
-    const r = await get(`${base}/update/0.25.0?os=${os}`);
-    const v = r.status === 200 ? (await r.json()).version : null;
-    say(v === version, `업데이트 ${os}: ${v ?? r.status}`);
-  }
+  // 업데이트는 로그인한 앱에만 준다. 새 버전이 실제로 나가는지는 release.yml의 verify가 확인용 자격으로 본다
+  const up = await get(`${base}/update/0.25.0?os=windows`);
+  say(up.status === 401, `로그인 없이 부른 업데이트를 거절(${up.status})`);
   console.log(bad ? `틀린 것 ${bad}개` : '운영 확인 끝');
   return bad ? 1 : 0;
 }

@@ -6,7 +6,7 @@
 // 예외 하나: 앱이 수령(redeem ok)한 흐름은 now + 2분으로 앞당긴다(허용 채널의 로그인이 끝난 뒤라 슬롯 순환과 무관, 구현 중 변경 28 (마)).
 import { CHANNEL_ID, NAME_MAX, admission, autoAdmit, autoAdmitCheck, clip, recordDenied, touchAllowedName, touchLastLogin } from "./allowlist";
 import type { Db } from "./db";
-import { claimInvite, claimedInviteOwner, completeClaimed, firstClaimedInvite, inviteView, tracedClaims } from "./delegation";
+import { claimInvite, claimedInviteOwner, completeClaimed, firstClaimedInvite, inviteOwnerId, inviteView, recentDelegationFor, tracedClaims } from "./delegation";
 import { activate, insertUnclaimed, insertWeb, type TokenPair } from "./sessions";
 import { consentState, recordConsent } from "./terms";
 import type {
@@ -214,14 +214,18 @@ export function finish(
   let denyReason: DenyReason | null = null;
   let capInvalid = false;
   let autoAllowed = false;
+  // 이 초대로 기다리던 편집자가 지금 허가되어 편집자가 됐으면 그 주인. 초대는 이미 쓰여 초대 화면으로 돌아갈 수 없다
+  let joined: string | null = null;
   if (!adm.allowed && adminsOk) {
     const traced = tracedClaims(db, outcome.channelId);
+    const owner = row.invite_hash !== null && traced.includes(row.invite_hash) ? inviteOwnerId(db, row.invite_hash) : null;
     const a = autoAdmit(db, outcome.channelId, name, admins, now);
     if (a.ok) {
       completeClaimed(db, outcome.channelId, traced, admins, now);
       db.run("DELETE FROM denied WHERE channel_id = ?", outcome.channelId);
       adm = admission(db, outcome.channelId, admins);
       autoAllowed = true;
+      if (owner !== null && recentDelegationFor(db, outcome.channelId, owner, admins, now) !== null) joined = owner;
     } else {
       denyReason = a.reason;
       capInvalid = a.capInvalid;
@@ -270,7 +274,7 @@ export function finish(
   const expiresAt = insertWeb(db, { id: issued.sessionId, channelId: outcome.channelId, channelName: name, cookieHash: issued.cookie.hash, csrf: issued.csrf }, now);
   // 초대에서 시작했어도 여기서 수락하지 않는다: 초대 화면으로 돌아가 [편집자 되기]를 눌러야 편집자가 된다(ADR-1001)
   db.run("DELETE FROM flow WHERE id = ?", row.id);
-  return logged({ type: "web", cookieToken: issued.cookie.token, csrf: issued.csrf, expiresAt });
+  return logged({ type: "web", cookieToken: issued.cookie.token, csrf: issued.csrf, expiresAt, ...(joined === null ? {} : { joined }) });
 }
 
 type WaitingRow = { id: string; channel_id: string; channel_name: string | null; invite_hash: string | null };

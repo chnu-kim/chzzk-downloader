@@ -796,3 +796,31 @@ describe("IV16 배포 호환(106 (차) ⑤)", () => {
     }
   });
 });
+
+describe("하루 상한으로 기다리는 편집자", () => {
+  it("같은 초대 주소를 다시 열면 초대 화면이고, 자정이 지나 그 주소로 로그인하면 편집자가 된다. 다른 채널은 쓸 수 없다", async () => {
+    const access = await ownerAccess();
+    await allowedChannel(C3, A1);
+    const t = await makeInvite(access);
+    await store().setAutoAllowCap(1, A1, Date.now());
+    // 오늘의 자리를 다른 새 채널이 쓴다
+    await webLoginHttp(fake, "e5");
+    const b = new Browser();
+    expect((await inviteLogin(b, t.token, "d4")).headers.get("Location")).toBe("/auth/done?r=denied");
+    const again = await b.get(`/invite/${t.token}`);
+    expect(again.status).toBe(200);
+    expect(h1Of(await again.text())).toBe(COPY.invite.title(NAME.b2));
+    // 같은 날 다시 로그인해도 기다리는 초대는 그대로다
+    expect((await inviteLogin(b, t.token, "d4")).headers.get("Location")).toBe("/auth/done?r=denied");
+    expect(await (await b.get("/auth/done?r=denied")).text()).toContain(COPY.doneDenied.dailyLimit.wait);
+    // 주소를 아는 다른 채널은 로그인해도 쓸 수 없다
+    const other = new Browser();
+    await inviteLogin(other, t.token, "c3");
+    expect((await other.get(`/invite/${t.token}`)).status).toBe(404);
+    advance(24 * 60 * 60_000);
+    const done = await inviteLogin(b, t.token, "d4");
+    expect(done.headers.get("Location")).toBe(`/me/delegations/done/${B2}`);
+    const page = await b.get(`/me/delegations/done/${B2}`);
+    expect([page.status, h1Of(await page.text())]).toEqual([200, COPY.inviteDone.title(NAME.b2)]);
+  });
+});

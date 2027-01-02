@@ -444,7 +444,7 @@ describe("청구·자동 완성(finish 경로)", () => {
     expect((await webLogin(stub, { channelId: A1 })).cookieToken).toBeTruthy();
   });
 
-  it("CL5 startWebInvite gone: 무효·청구됨·모르는 해시, flow 행 0", async () => {
+  it("CL5 startWebInvite gone: 무효·모르는 해시, flow 행 0. 기다리는 편집자의 초대는 다시 시작할 수 있다", async () => {
     const stub = await closedStub();
     await allowAt(stub, B2, T0);
     const inv = await invite(stub, B2, T0 + 1);
@@ -457,9 +457,11 @@ describe("청구·자동 완성(finish 경로)", () => {
     await allowAt(s2, B2, T0);
     const inv2 = await invite(s2, B2, T0 + 1);
     await inviteLogin(s2, inv2.hash, E5, T0 + 2);
-    expect(await s2.startWebInvite(inv2.hash, "203.0.113.30", 1000, ADMINS, T0 + 3)).toEqual({ ok: false, code: "gone" });
     expect(await query(stub, "SELECT id FROM flow")).toHaveLength(0);
-    expect((await query(s2, "SELECT id FROM flow WHERE status = 'redirected'")).length).toBe(0);
+    const before = await invites(s2);
+    expect(await inviteLogin(s2, inv2.hash, E5, T0 + 3)).toEqual({ type: "denied", invitePending: "주인" });
+    expect(await inviteLogin(s2, inv2.hash, F6, T0 + 4)).toEqual({ type: "denied" });
+    expect(await invites(s2)).toEqual(before);
   });
 
   async function claimed(stub: Stub) {
@@ -555,7 +557,7 @@ describe("청구·자동 완성(finish 경로)", () => {
     const stub = await closedStub();
     await allowAt(stub, B2, T0);
     const inv = await invite(stub, B2, T0 + 1);
-    // 청구 전에 흐름 셋을 열어 둔다(청구된 초대는 startWebInvite가 gone으로 막는다)
+    // 청구 전에 흐름 셋을 열어 둔다(늦게 끝난 로그인이 겹쳐도 같다)
     const flows: string[] = [];
     for (let n = 0; n < 3; n++) {
       const s = await stub.startWebInvite(inv.hash, "203.0.113.31", 1000, ADMINS, T0 + 2);

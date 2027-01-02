@@ -41,8 +41,8 @@
   const clips = $derived(home.tab === 'clips');
   const cards = $derived(clips ? home.clipCards : home.videoCards);
   const listState = $derived(clips ? home.clipsState : home.listState);
-  const error = $derived(clips ? channels.clipsError : channels.videosError);
-  const refreshing = $derived(clips ? channels.clipsLoading : channels.videosLoading);
+  const error = $derived(clips ? home.clipsError : home.videosError);
+  const refreshing = $derived(channels.listLoading || (clips ? channels.clipsLoading : channels.videosLoading));
   const shown = $derived(home.waiting ? [] : sortCards(filterCards(cards, home.shownFilter, home.query), home.shownFilter === 'all' ? 'published' : home.sort));
   /** 더 부르면 맞는 카드가 나올 수 있다 */
   const more = $derived(clips && channels.clips !== null && !channels.clipsDone);

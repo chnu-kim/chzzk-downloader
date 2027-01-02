@@ -8,6 +8,8 @@ if ! command -v node >/dev/null 2>&1; then
     if [ -x "$d/node" ] || [ -x "$d/node.exe" ]; then PATH="$d:$PATH"; break; fi
   done
 fi
+# 이미 찾은 node도 앞에 둔다: Windows PATH에 짝 안 맞는 따옴표가 있으면 cmd로 도는 pnpm은 그 뒤의 칸을 읽지 못한다
+n=$(command -v node 2>/dev/null) && PATH="$(dirname "$n"):$PATH"
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
 if [ -n "$common" ]; then
   root=$(dirname "$common")

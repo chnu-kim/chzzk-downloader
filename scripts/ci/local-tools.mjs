@@ -18,7 +18,13 @@ export function localToolDirs(toolsRoot, pnpmVersion) {
   return out;
 }
 
-/** env의 PATH 앞에 로컬 도구를, 뒤에 지금 node의 폴더를 둔다(절대 경로로 부른 node는 PATH에 없을 수 있다) */
+/** PATH 앞에 로컬 도구와 지금 node의 폴더를 둔다. 짝 안 맞는 따옴표가 든 칸은 뺀다: cmd.exe가 그 뒤의 칸을 모두 못 읽어 pnpm이 node를 찾지 못했다 */
+export function fixPath(value, front, sep = delimiter) {
+  const rest = value.split(sep).filter((d) => d && (d.match(/"/g) ?? []).length % 2 === 0 && !front.includes(d));
+  return [...new Set(front), ...rest].join(sep);
+}
+
+/** env의 PATH를 고친다 */
 export function useLocalTools(root, env = process.env) {
   const git = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root, encoding: 'utf8' });
   let version = null;
@@ -29,8 +35,6 @@ export function useLocalTools(root, env = process.env) {
   }
   const dirs = git.status === 0 ? localToolDirs(join(dirname(git.stdout.trim()), 'work', 'tools'), version) : [];
   const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
-  const now = (env[key] ?? '').split(delimiter);
-  const nodeDir = dirname(process.execPath);
-  env[key] = [...dirs.filter((d) => !now.includes(d)), ...now, ...(now.includes(nodeDir) ? [] : [nodeDir])].filter(Boolean).join(delimiter);
+  env[key] = fixPath(env[key] ?? '', [...dirs, dirname(process.execPath)]);
   return dirs;
 }

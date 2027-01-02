@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { HOOKS } from '../ci/gates.mjs';
-import { localToolDirs } from '../ci/local-tools.mjs';
+import { fixPath, localToolDirs } from '../ci/local-tools.mjs';
 import { cleanTree, proven, record, treeOf } from '../ci/proof.mjs';
 import { gitEnv } from '../ci/test-git.mjs';
 import { koreaToday, plan } from './bump.mjs';
@@ -48,6 +48,10 @@ test('local-tools: packageManager가 적은 pnpm만 고르고 다른 판은 쓰�
   assert.deepEqual(localToolDirs(dir, '12.30.1'), [join(dir, 'pnpm-12.30.1', 'package'), join(dir, 'typos', 'bin')]);
   assert.deepEqual(localToolDirs(dir, '13.0.0'), [join(dir, 'typos', 'bin')]);
   assert.deepEqual(localToolDirs(join(dir, '없음'), '12.30.1'), []);
+});
+
+test('local-tools: node를 앞에 두고 짝 안 맞는 따옴표가 든 칸을 뺀다', () => {
+  assert.equal(fixPath('a;.?";b;"c d";n;;t', ['t', 'n'], ';'), 't;n;a;b;"c d"');
 });
 
 test('check: 늘 도는 검사에 바뀐 경로의 훅 검사를 더하고, 안 돌린 것을 알린다', () => {

@@ -62,6 +62,8 @@ async function main(argv) {
   if (unknown.length || !(jobs >= 1)) throw new Error(unknown.length ? `모르는 gate: ${unknown.join(', ')}` : '--jobs는 1 이상이다');
   const base = spawnSync('git', ['merge-base', 'origin/master', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
   if (!base) throw new Error('origin/master와 갈라진 곳을 찾지 못했다');
+  const torn = git('diff', '--name-only', '--diff-filter=U', '-z');
+  if (torn.length) throw new Error(`합치다 만 파일이 있다: ${torn.join(', ')}`);
   const files = [...new Set([...git('diff', '--name-only', '--no-renames', '-z', base), ...git('ls-files', '--others', '--exclude-standard', '-z')])];
   const gates = pick(files, extra);
   console.log(`바뀐 파일 ${files.length}개 → ${gates.join(', ')}`);

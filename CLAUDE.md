@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `crates/core/examples/dl.rs` | 실서버 수동 스모크 CLI |
 | `testdata/{hls,vod,clip,synthetic}/` | 합성 fixture(`testdata/README.md`, 생성기 `scripts/fixtures/gen-fixtures.mjs`). 바이트 그대로 체크아웃한다(`.gitattributes`의 `-text`) |
 | `scripts/ci/` | CI 스크립트: 단일 진입점 `run.mjs`(gate 표 `gates.mjs`), 공개 누출 검사 `public-scan.mjs`, 비공개 이력 가드 `push-guard.mjs`, 릴리스 `release.mjs`. 파일별 상세는 `docs/repo-map.md` |
-| `.claude/skills/`, `scripts/dev/` | 작업 절차 스킬(`start-work` 시작 전 확인, `check-screen` 화면 확인, `research-evidence` 근거 조사, `report-done` 완료 보고, `wrap-up` 대화 마무리)과 거기서 쓰는 도구: `x.sh`(node·pnpm을 찾아 명령 실행), `fresh.mjs`(규칙 문서·작업 폴더가 최신인지), `worktree.mjs`(바로 쓸 작업 폴더), `commit.mjs`(적은 경로만 커밋), `shoot.mjs`(앱 화면 촬영·시안과 나란히), `table.mjs`(조사 표·완료 표의 빈칸), `leftover.mjs`(커밋·push 안 한 것) |
+| `.claude/skills/`, `scripts/dev/` | 작업 절차 스킬(`start-work` 시작 전 확인, `check-screen` 화면 확인, `research-evidence` 근거 조사, `report-done` 완료 보고, `wrap-up` 대화 마무리)과 거기서 쓰는 도구: `x.sh`(node·pnpm을 찾아 명령 실행. `run.mjs`와 훅은 스스로 찾으므로 `pnpm`을 직접 부를 때만), `fresh.mjs`(규칙 문서·작업 폴더가 최신인지), `worktree.mjs`(바로 쓸 작업 폴더), `commit.mjs`(적은 경로만 커밋), **`check.mjs`(push 전에 바뀐 파일에 맞는 검사를 나란히 돌리고 통과를 기록한다)**, `ci-wait.mjs`(GitHub 실행 대기), `bump.mjs`(버전 올리기), `prod-check.mjs`(배포 뒤 운영 확인), `shoot.mjs`(앱 화면 촬영·시안과 나란히), `table.mjs`(조사 표·완료 표의 빈칸), `leftover.mjs`(커밋·push 안 한 것) |
 | `crates/shell/` | **`chzzk-shell`**(Tauri 비의존 앱 셸). `auth/`(AuthService·driver)·`gate.rs`(command 허용 목록). DTO·오류 DTO(ts-rs bindings), `Backend` trait, `DownloadManager`(큐·상태 머신·`jobs.json`), `SettingsService`, `App`(command 몸통)·`update`(업데이트 판단, updater seam). 앱 로그인 `auth/`(`SessionStore`·`classify_verify`·`WorkerApi`/`HttpWorkerApi`·`AuthService`, Phase 3b A1). 테스트는 `tests/`(가짜 Backend `tests/common/fake.rs`) |
 | `app/` | Vite + Svelte 5 + TS 프런트(`pnpm`, `packageManager`로 버전 고정). `src/lib/api.ts`(command 래퍼), `src/lib/bindings/`(생성물, 손대지 않는다), `src/lib/copy/`(copy deck), `src/lib/components/`·`views/`, vitest는 `*.test.ts` |
 | `app/src-tauri/` | **`chzzk-app`**(lib `chzzk_app_lib`, bin `chzzk-app`). Tauri Builder·플러그인·command 배선·`ChannelSink`·로그·창 닫기 가드, `build.rs`가 `build_rules.rs`로 Worker 주소(`CHZZK_WORKER_BASE`)를 검사한다(릴리스는 없으면 컴파일 실패), `src/auth_io.rs`(로그인 주소 열기·복사 seam), invoke 처리기가 AuthGate(`chzzk_shell::gate`)를 먼저 거친다, `capabilities/default.json`, `tests/ipc.rs`(mock 런타임 IPC) |
@@ -76,7 +76,8 @@ node scripts/ci/release.mjs next-version   # HEAD 기준 다음 릴리스의 최
 node scripts/ci/run.mjs doctor               # 로컬 도구 유무·버전(tools.json). 없는 도구의 gate는 로컬에서 건너뛰고 CI가 본다
 node scripts/ci/run.mjs install-hooks        # 훅 켜기(core.hooksPath=.githooks). 클론마다 한 번. pre-commit·commit-msg·pre-push가
                                              #   run.mjs hook <이름>으로 gates.mjs HOOKS를 돈다(pre-push의 push-guard·scan-range는 끌 수 없다.
-                                             #   CHZZK_HOOK_FAST=1이면 빌드·테스트만 건너뛴다)
+                                             #   CHZZK_HOOK_FAST=1이면 빌드·테스트만 건너뛴다. check.mjs로 통과한 내용은 훅이 다시 돌리지 않으니 쓸 일이 없다)
+node scripts/dev/check.mjs                   # push 전: 커밋한 뒤 이것 하나면 바뀐 파일에 맞는 gate를 나란히 돌린다(오래 걸리는 화면 시험은 --with e2e-web)
 
 UPDATE_BINDINGS=1 cargo test -p chzzk-shell --test bindings   # DTO를 바꾼 뒤 app/src/lib/bindings 다시 만들기
 

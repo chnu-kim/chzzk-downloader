@@ -633,7 +633,7 @@ export const HOOKS = {
       // pre-commit에는 넣지 않는다(무겁다). release/ 표는 W5 계약 테스트가 읽는다(worker.md §13.2). semver 벡터는 worker vitest가
       // xtask와 함께 읽는다(worker.md 구현 중 변경 14 (다), cicd.md 구현 중 변경 87). tauri.conf.json productName은 랜딩 xattr 경로의 원천이다(worker-config checkLandingAppName)
       // tools.json(wrangler 버전)·app/package.json(packageManager)은 worker-config가 대조한다
-      { gate: 'worker', paths: [/^worker\//, /^help\//, /^site\//, /^scripts\/design\/(worker-gen|markdown|gen-error)\.mjs$/, /^scripts\/ci\/worker-(config|deploy)\.mjs$/, /^release\/(latest\.schema|expected-artifacts)\.json$/, /^xtask\/testdata\/semver-vectors\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/package\.json$/, /^scripts\/ci\/tools\.json$/] },
+      { gate: 'worker', paths: [/^worker\//, /^help\//, /^site\//, /^scripts\/design\/(worker-gen|markdown|gen-error)\.mjs$/, /^scripts\/ci\/worker-(config|deploy)\.mjs$/, /^release\/(latest\.schema|expected-artifacts|note-dates)\.json$/, /^release\/notes\//, /^xtask\/testdata\/semver-vectors\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/package\.json$/, /^scripts\/ci\/tools\.json$/] },
       // release.test.mjs가 worker/test/deploy-contract.mjs(배포 뒤 검사 계약 표)를 import한다
       // 스텁 테스트가 루프백 KAT(worker/test/vectors/)를 읽는다(cicd.md 111)
       // scripts/design/*.test.mjs는 토큰 원천(design/)·시스템 문서(spec-check·adr.test·pr-template.test)·근거 문서·PR 템플릿을 읽는다
@@ -642,7 +642,8 @@ export const HOOKS = {
       // 코어 API 변경이 fuzz target을 깨뜨린다(crates/core)
       { gate: 'fuzz-lock', paths: [/^Cargo\.lock$/, /(^|\/)Cargo\.toml$/, /^fuzz\//, /^crates\/core\//] },
       // 앱 오픈소스 고지 지문(third-party --check)이 lock·런타임 의존성과 맞는지(사이트 개편 4회차). 나머지 design-icons 입력은 pre-commit이 본다
-      { gate: 'design-icons', paths: [/^Cargo\.lock$/, /^app\/pnpm-lock\.yaml$/, /^app\/package\.json$/] },
+      // light: 몇 초라 CHZZK_HOOK_FAST=1에서도 돈다. 빠른 push로 건너뛰어 CI에서 떨어지곤 했다(2027-01-02 회고)
+      { gate: 'design-icons', light: true, paths: [/^Cargo\.lock$/, /^app\/pnpm-lock\.yaml$/, /^app\/package\.json$/] },
     ],
   },
 };

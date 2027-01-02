@@ -10,7 +10,7 @@ import { fixPath, localToolDirs } from '../ci/local-tools.mjs';
 import { cleanTree, proven, record, treeOf } from '../ci/proof.mjs';
 import { gitEnv } from '../ci/test-git.mjs';
 import { koreaToday, plan } from './bump.mjs';
-import { pick, unseen } from './check.mjs';
+import { needGb, pick, unseen } from './check.mjs';
 import { files, hider, plain } from './prod-check.mjs';
 
 const temp = (t) => {
@@ -61,6 +61,7 @@ test('check: 늘 도는 검사에 바뀐 경로의 훅 검사를 더하고, 안 
   assert.equal(pick(['app/src/App.svelte'], ['e2e-web'])[0], 'e2e-web');
   assert.deepEqual(unseen(['app/src/App.svelte'], ['frontend', 'e2e-web']), ['design-shots']);
   assert.deepEqual(unseen(['scripts/dev/check.mjs'], []), []);
+  assert.ok(needGb(['scan', 'rust']) > needGb(['scan']));
 });
 
 test('훅: 빠른 push에서도 가벼운 검사는 돈다', () => {

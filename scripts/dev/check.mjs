@@ -3,7 +3,7 @@
 //   node scripts/dev/check.mjs [--list] [--jobs 4] [--with e2e-web,tauri]...
 // 커밋한 뒤에 돌린다(커밋 안 한 파일이 있으면 검사는 하지만 기록은 남기지 않는다). 로그는 target/dev-check/<gate>.log.
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, mkdirSync, readFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readFileSync, statfsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GATES, HOOKS, ROOT } from '../ci/gates.mjs';
@@ -13,6 +13,9 @@ import { hookGates } from '../ci/run.mjs';
 
 // 경로와 상관없이 늘 돈다: 문서나 잠금 파일만 바꿔도 걸린 적이 있다
 const ALWAYS = ['scan', 'versions', 'scripts-test'];
+// 디스크가 차면 컴파일러가 엉뚱한 오류를 낸다(2027-01-02: 1.9MB 남았는데 링크 실패로만 보였다)
+const NEED_GB = { rust: 15, 'e2e-web': 3 };
+export const needGb = (gates) => Math.max(2, ...gates.map((g) => NEED_GB[g] ?? 0));
 // 오래 걸리는 것부터 시작해야 전체가 빨리 끝난다
 const LONG = ['e2e-web', 'rust', 'frontend', 'worker', 'scripts-test'];
 
@@ -68,6 +71,9 @@ async function main(argv) {
   const gates = pick(files, extra);
   console.log(`바뀐 파일 ${files.length}개 → ${gates.join(', ')}`);
   if (argv.includes('--list')) return 0;
+  const disk = statfsSync(ROOT);
+  const free = (disk.bavail * disk.bsize) / 2 ** 30;
+  if (free < needGb(gates)) throw new Error(`디스크 공간이 ${free.toFixed(1)}GB뿐이다(${needGb(gates)}GB 필요). 끝난 작업 폴더에서 cargo clean을 한다`);
   useLocalTools(ROOT);
   const dir = join(ROOT, 'target', 'dev-check');
   mkdirSync(dir, { recursive: true });
